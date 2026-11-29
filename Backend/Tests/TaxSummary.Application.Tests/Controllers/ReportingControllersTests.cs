@@ -163,6 +163,7 @@ public class ReportingControllersTests
                 It.IsAny<ReportFilterParametersDto>(),
                 ExportFormat.Excel,
                 null,
+                "Admin",
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success(bytes));
 

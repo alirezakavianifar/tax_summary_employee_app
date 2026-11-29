@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AutoMapper;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -299,5 +300,108 @@ public class ExecutiveReportingServiceTests
         // Assert
         Assert.True(result.IsFailure);
         Assert.Contains("مهلت اعتبار", result.Error);
+    }
+
+    [Fact]
+    public async Task ExportStandardReportAsync_PreservesColumnFiltersAndUserRole_AndIncludesPersianLabelsInSummary()
+    {
+        // Arrange
+        var cfg = new CustomDatasetConfigJsonDto
+        {
+            SourceType = "SqlServer",
+            SqlSource = new SqlServerReportSourceConfigDto
+            {
+                ConnectionId = Guid.NewGuid(),
+                ConnectionName = "TestSql",
+                SchemaName = "dbo",
+                ObjectName = "tblAnbare1404",
+                ObjectType = "TABLE"
+            },
+            Columns = new List<CustomDatasetColumnDto>
+            {
+                new() { FieldName = "c_01", OriginalHeader = "InitialOffice", PersianLabel = "اداره-اولیه", DataType = "string", IsVisible = true }
+            }
+        };
+
+        var report = ReportDefinition.Create(
+            "REP_SQL_TBLANBARE1404",
+            "گزارش انباره ۱۴۰۴",
+            "توضیح",
+            ReportDomainSource.TaxAudit,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            JsonSerializer.Serialize(cfg),
+            requiredRole: "Admin");
+
+        _reportingRepoMock
+            .Setup(r => r.GetReportDefinitionByCodeAsync("REP_SQL_TBLANBARE1404", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(report);
+
+        var filteredRows = new List<Dictionary<string, object?>>
+        {
+            new() { ["c_01"] = "اداره امور مالیاتی ۱۶۰۱ اهواز" }
+        };
+        var summary = new Dictionary<string, object?>();
+
+        ReportFilterParametersDto? capturedParams = null;
+        _sqlServerReportServiceMock
+            .Setup(s => s.QuerySqlServerReportAsync(
+                "REP_SQL_TBLANBARE1404",
+                It.IsAny<ReportFilterParametersDto>(),
+                It.IsAny<List<Guid>?>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<string, ReportFilterParametersDto, List<Guid>?, CancellationToken>((_, p, _, _) => capturedParams = p)
+            .ReturnsAsync(Result.Success((filteredRows, summary, 1)));
+
+        string? capturedFilterSummary = null;
+        _exportServiceMock
+            .Setup(e => e.ExportToExcelAsync(
+                It.IsAny<string>(),
+                "REP_SQL_TBLANBARE1404",
+                It.IsAny<List<ReportColumnMetadataDto>>(),
+                filteredRows,
+                summary,
+                It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<string, string, List<ReportColumnMetadataDto>, List<Dictionary<string, object?>>, Dictionary<string, object?>?, string?, CancellationToken>(
+                (_, _, _, _, _, fs, _) => capturedFilterSummary = fs)
+            .ReturnsAsync(Result.Success(new byte[] { 1, 2, 3 }));
+
+        var service = new ExecutiveReportingService(
+            _dbContext,
+            _analyticsRepoMock.Object,
+            _reportingRepoMock.Object,
+            _exportServiceMock.Object,
+            _cache,
+            _mapper,
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
+
+        var inputParams = new ReportFilterParametersDto
+        {
+            PageNumber = 2,
+            PageSize = 15,
+            ColumnFilters = new Dictionary<string, string>
+            {
+                ["c_01"] = "اداره امور مالیاتی ۱۶۰۱ اهواز"
+            }
+        };
+
+        // Act
+        var result = await service.ExportStandardReportAsync(
+            "REP_SQL_TBLANBARE1404",
+            inputParams,
+            ExportFormat.Excel,
+            userAssignedOfficeIds: null,
+            userRole: "Admin");
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(capturedParams);
+        Assert.Equal(1, capturedParams!.PageNumber);
+        Assert.Equal(100000, capturedParams.PageSize);
+        Assert.NotNull(capturedParams.ColumnFilters);
+        Assert.Equal("اداره امور مالیاتی ۱۶۰۱ اهواز", capturedParams.ColumnFilters!["c_01"]);
+        Assert.Contains("اداره-اولیه: اداره امور مالیاتی ۱۶۰۱ اهواز", capturedFilterSummary);
     }
 }

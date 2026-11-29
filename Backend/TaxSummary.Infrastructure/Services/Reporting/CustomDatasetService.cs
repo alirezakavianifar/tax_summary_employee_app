@@ -742,6 +742,21 @@ public class CustomDatasetService : ICustomDatasetService
                 }
             }
 
+            // 7. Dynamic Column Quick Filters
+            if (parameters.ColumnFilters != null && parameters.ColumnFilters.Count > 0)
+            {
+                int cfIdx = 0;
+                foreach (var (fieldKey, rawVal) in parameters.ColumnFilters)
+                {
+                    if (string.IsNullOrWhiteSpace(fieldKey) || string.IsNullOrWhiteSpace(rawVal)) continue;
+                    if (!validColumns.TryGetValue(fieldKey, out var col)) continue;
+
+                    var pName = $"@cf_{cfIdx++}";
+                    whereClauses.Add($"TRIM(CAST([{col.FieldName}] AS TEXT)) = {pName}");
+                    sqlParams.Add(new SqliteParameter(pName, rawVal.Trim()));
+                }
+            }
+
             var whereSql = string.Join(" AND ", whereClauses);
 
             // A. Count Query

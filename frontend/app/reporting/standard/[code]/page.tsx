@@ -32,6 +32,8 @@ import {
   Plus,
   Database,
   BarChart3,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react'
 import { ReportTweakDrawer } from '@/components/reporting/ReportTweakDrawer'
 import { DeleteReportModal } from '@/components/reporting/DeleteReportModal'
@@ -55,6 +57,7 @@ export default function StandardReportDetailPage() {
 
   const initialView = searchParams.get('view') as 'table' | 'performance' | 'kpi' | null
   const initialAuditor = searchParams.get('auditor')
+  const initialFullscreen = searchParams.get('fullscreen') === '1'
 
   const [reportDef, setReportDef] = useState<ReportDefinition | null>(null)
   const [executionResult, setExecutionResult] = useState<ReportExecutionResult | null>(null)
@@ -63,6 +66,7 @@ export default function StandardReportDetailPage() {
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null)
   const [isTweakOpen, setIsTweakOpen] = useState(false)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
+  const [isTableFullscreen, setIsTableFullscreen] = useState(initialFullscreen)
   const [activeView, setActiveView] = useState<'table' | 'performance' | 'kpi' | 'sql_summary'>(initialView || 'table')
   const [quickFilterOptions, setQuickFilterOptions] = useState<QuickFilterOption[]>([])
   const [autoRefreshSeconds, setAutoRefreshSeconds] = useState<number>(0)
@@ -326,6 +330,66 @@ export default function StandardReportDetailPage() {
     reportDef?.domainSource === 6 ||
     code.toUpperCase().startsWith('REP_CUSTOM_')
 
+  const hasActiveFilters = Boolean(
+    filters.searchTerm ||
+      filters.auditorName ||
+      filters.department ||
+      filters.shamsiDateFrom ||
+      filters.shamsiDateTo ||
+      Object.values(filters.columnFilters || {}).some(Boolean)
+  )
+
+  const filterBarElement = (
+    <ReportFilterBar
+      filters={filters}
+      onChange={(newFilters) => setFilters(newFilters)}
+      onApply={execute}
+      onReset={() => setFilters({ pageNumber: 1, pageSize: 15 })}
+      onSavePreset={handleSavePreset}
+      quickFilterOptions={quickFilterOptions}
+      isLoading={isLoading}
+    />
+  )
+
+  const fullscreenToolbarActions = (
+    <>
+      <ExportActionMenu
+        onExportExcel={handleExportExcel}
+        disabled={isLoading || !executionResult}
+        label="خروجی"
+      />
+
+      {isSqlServer && (
+        <div className="flex items-center gap-1.5 bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-blue-300">
+          <Clock className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+          <select
+            value={autoRefreshSeconds}
+            onChange={(e) => setAutoRefreshSeconds(Number(e.target.value))}
+            aria-label="بروزرسانی خودکار داده‌ها از SQL Server"
+            className="bg-transparent font-bold text-blue-200 text-xs focus:outline-none cursor-pointer"
+          >
+            <option value={0} className="bg-slate-900 text-white">خاموش</option>
+            <option value={30} className="bg-slate-900 text-white">هر ۳۰ ثانیه</option>
+            <option value={60} className="bg-slate-900 text-white">هر ۱ دقیقه</option>
+            <option value={300} className="bg-slate-900 text-white">هر ۵ دقیقه</option>
+          </select>
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={execute}
+        disabled={isLoading}
+        title="تازه‌سازی داده‌های گزارش"
+        aria-label="تازه‌سازی داده‌های گزارش"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors disabled:opacity-50 cursor-pointer"
+      >
+        <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-amber-400' : ''}`} />
+        <span className="hidden md:inline">تازه‌سازی</span>
+      </button>
+    </>
+  )
+
   return (
     <div className="space-y-3.5 print-landscape">
       {/* Explicit A4 Landscape Orientation for Multi-Column Standard Reports */}
@@ -526,6 +590,18 @@ export default function StandardReportDetailPage() {
             </div>
           )}
 
+          {activeView === 'table' && (
+            <IconTooltipAction
+              size="md"
+              onClick={() => setIsTableFullscreen((prev) => !prev)}
+              label={isTableFullscreen ? 'خروج از تمام‌صفحه' : 'نمایش تمام‌صفحه جدول'}
+              ariaLabel={isTableFullscreen ? 'خروج از حالت تمام‌صفحه جدول' : 'نمایش تمام‌صفحه جدول گزارش'}
+              className="bg-slate-900 text-white hover:bg-slate-800 border border-slate-800 shadow-2xs"
+            >
+              {isTableFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </IconTooltipAction>
+          )}
+
           <IconTooltipAction
             size="md"
             onClick={execute}
@@ -647,15 +723,7 @@ export default function StandardReportDetailPage() {
         <>
           {/* Filter Parameters Bar */}
           <div className="no-print">
-            <ReportFilterBar
-              filters={filters}
-              onChange={(newFilters) => setFilters(newFilters)}
-              onApply={execute}
-              onReset={() => setFilters({ pageNumber: 1, pageSize: 15 })}
-              onSavePreset={handleSavePreset}
-              quickFilterOptions={quickFilterOptions}
-              isLoading={isLoading}
-            />
+            {filterBarElement}
           </div>
 
           {/* Active Supervisor / Auditor Filter Notification Banner */}
@@ -769,6 +837,14 @@ export default function StandardReportDetailPage() {
             onPageSizeChange={(newSize) => setFilters((prev) => ({ ...prev, pageSize: newSize, pageNumber: 1 }))}
             onRowClick={(row, rowNumber) => setInspectedRow({ row, rowNumber })}
             isLoading={isLoading}
+            isFullscreen={isTableFullscreen}
+            onFullscreenChange={setIsTableFullscreen}
+            reportTitle={reportDef?.title || executionResult?.reportTitle}
+            reportCode={reportDef?.code || code}
+            fullscreenActions={fullscreenToolbarActions}
+            fullscreenFilterPanel={filterBarElement}
+            hasActiveFilters={hasActiveFilters}
+            canExitOnEscape={!inspectedRow && !isTweakOpen && !isDeleteModalOpen}
           />
 
           {/* Official Print Signatures Block (Print Only) */}

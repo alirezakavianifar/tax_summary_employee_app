@@ -292,6 +292,7 @@ public class ExecutiveReportingService : IExecutiveReportingService
         ReportFilterParametersDto parameters, 
         ExportFormat format, 
         List<Guid>? userAssignedOfficeIds, 
+        string? userRole = null,
         CancellationToken ct = default)
     {
         try
@@ -310,18 +311,19 @@ public class ExecutiveReportingService : IExecutiveReportingService
                 SearchTerm = parameters.SearchTerm,
                 SortBy = parameters.SortBy,
                 SortDescending = parameters.SortDescending,
+                ColumnFilters = parameters.ColumnFilters,
                 PageNumber = 1,
                 PageSize = Math.Max(parameters.PageSize > 0 ? parameters.PageSize : 100000, 100000)
             };
 
-            var executionResult = await ExecuteStandardReportAsync(reportCode, exportParams, userAssignedOfficeIds, userRole: null, ct: ct);
+            var executionResult = await ExecuteStandardReportAsync(reportCode, exportParams, userAssignedOfficeIds, userRole: userRole, ct: ct);
             if (!executionResult.IsSuccess || executionResult.Value == null)
             {
                 return Result.Failure<byte[]>(executionResult.Error ?? "خطا در استخراج اطلاعات گزارش جهت خروجی");
             }
 
             var data = executionResult.Value;
-            string filterSummary = BuildFilterSummary(parameters);
+            string filterSummary = BuildFilterSummary(parameters, data.Columns);
 
             if (format == ExportFormat.Pdf)
             {
@@ -1276,7 +1278,9 @@ public class ExecutiveReportingService : IExecutiveReportingService
         return new List<ReportColumnMetadataDto>();
     }
 
-    private static string BuildFilterSummary(ReportFilterParametersDto p)
+    private static string BuildFilterSummary(
+        ReportFilterParametersDto p,
+        IReadOnlyList<ReportColumnMetadataDto>? columns = null)
     {
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(p.Department)) parts.Add($"اداره: {p.Department}");
@@ -1287,6 +1291,30 @@ public class ExecutiveReportingService : IExecutiveReportingService
         if (!string.IsNullOrWhiteSpace(p.AuditorName)) parts.Add($"حسابرس/مجری: {p.AuditorName}");
         if (!string.IsNullOrWhiteSpace(p.CaseStatus)) parts.Add($"وضعیت: {p.CaseStatus}");
         if (!string.IsNullOrWhiteSpace(p.TaxSourceCode)) parts.Add($"منبع: {p.TaxSourceCode}");
+
+        if (p.ColumnFilters != null && p.ColumnFilters.Count > 0)
+        {
+            var labelByField = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (columns != null)
+            {
+                foreach (var c in columns)
+                {
+                    if (string.IsNullOrWhiteSpace(c.FieldName) || labelByField.ContainsKey(c.FieldName))
+                        continue;
+                    labelByField[c.FieldName] = string.IsNullOrWhiteSpace(c.PersianLabel) ? c.FieldName : c.PersianLabel;
+                }
+            }
+
+            foreach (var (fieldKey, rawVal) in p.ColumnFilters)
+            {
+                if (string.IsNullOrWhiteSpace(fieldKey) || string.IsNullOrWhiteSpace(rawVal)) continue;
+                var label = labelByField.TryGetValue(fieldKey, out var persian)
+                    ? persian
+                    : fieldKey;
+                parts.Add($"{label}: {rawVal.Trim()}");
+            }
+        }
+
         return parts.Count > 0 ? string.Join(" | ", parts) : "بدون فیلتر (کل سوابق)";
     }
 

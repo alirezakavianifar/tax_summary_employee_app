@@ -35,6 +35,7 @@ public interface IExecutiveReportingService
         ReportFilterParametersDto parameters, 
         ExportFormat format, 
         List<Guid>? userAssignedOfficeIds,
+        string? userRole = null,
         CancellationToken ct = default);
 
     /// <summary>

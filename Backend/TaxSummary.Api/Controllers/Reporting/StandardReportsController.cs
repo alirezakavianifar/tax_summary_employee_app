@@ -156,8 +156,9 @@ public class StandardReportsController : ReportingControllerBase
     {
         var stopwatch = Stopwatch.StartNew();
         var userAssignedOffices = GetUserAssignedOfficeIds();
+        var role = GetCurrentUserRole();
 
-        var result = await _reportingService.ExportStandardReportAsync(code, parameters, ExportFormat.Excel, userAssignedOffices, ct);
+        var result = await _reportingService.ExportStandardReportAsync(code, parameters, ExportFormat.Excel, userAssignedOffices, role, ct);
         stopwatch.Stop();
 
         if (result.IsFailure)

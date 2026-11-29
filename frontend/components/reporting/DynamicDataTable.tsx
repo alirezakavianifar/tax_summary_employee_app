@@ -1,8 +1,21 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { ReportColumnMetadata } from '@/types/reporting'
-import { ArrowUpDown, ArrowUp, ArrowDown, ChevronRight, ChevronLeft, Award, Eye } from 'lucide-react'
+import {
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  ChevronRight,
+  ChevronLeft,
+  Award,
+  Eye,
+  Maximize2,
+  Minimize2,
+  Filter,
+  Monitor,
+  WrapText,
+} from 'lucide-react'
 import { toPersianDigits } from '@/lib/jalali'
 import { AuditorScorecardDrawer } from './AuditorScorecardDrawer'
 
@@ -22,6 +35,15 @@ interface DynamicDataTableProps {
   onRowClick?: (row: Record<string, any>, rowNumber: number) => void
   isLoading?: boolean
   emptyMessage?: string
+  allowFullscreen?: boolean
+  isFullscreen?: boolean
+  onFullscreenChange?: (fullscreen: boolean) => void
+  reportTitle?: string
+  reportCode?: string
+  fullscreenActions?: React.ReactNode
+  fullscreenFilterPanel?: React.ReactNode
+  hasActiveFilters?: boolean
+  canExitOnEscape?: boolean
 }
 
 export function DynamicDataTable({
@@ -40,8 +62,88 @@ export function DynamicDataTable({
   onRowClick,
   isLoading = false,
   emptyMessage = 'هیچ رکوردی منطبق با فیلترهای مشخص‌شده یافت نشد',
+  allowFullscreen = true,
+  isFullscreen,
+  onFullscreenChange,
+  reportTitle,
+  reportCode,
+  fullscreenActions,
+  fullscreenFilterPanel,
+  hasActiveFilters = false,
+  canExitOnEscape = true,
 }: DynamicDataTableProps) {
   const [selectedAuditor, setSelectedAuditor] = useState<string | null>(null)
+  const [internalFullscreen, setInternalFullscreen] = useState(false)
+  const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false)
+  const [canUseBrowserFullscreen, setCanUseBrowserFullscreen] = useState(false)
+  const [showFullscreenFilters, setShowFullscreenFilters] = useState(false)
+  const [singleLineCells, setSingleLineCells] = useState(false)
+
+  const isControlledFullscreen = isFullscreen !== undefined
+  const effectiveFullscreen = allowFullscreen && (isControlledFullscreen ? isFullscreen : internalFullscreen)
+
+  const setFullscreen = useCallback(
+    (next: boolean) => {
+      if (!isControlledFullscreen) {
+        setInternalFullscreen(next)
+      }
+      onFullscreenChange?.(next)
+      if (!next) {
+        setShowFullscreenFilters(false)
+        if (typeof document !== 'undefined' && document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {})
+        }
+      }
+    },
+    [isControlledFullscreen, onFullscreenChange]
+  )
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    setCanUseBrowserFullscreen(
+      Boolean(document.fullscreenEnabled && document.documentElement?.requestFullscreen)
+    )
+    const handleFsChange = () => {
+      setIsBrowserFullscreen(Boolean(document.fullscreenElement))
+    }
+    document.addEventListener('fullscreenchange', handleFsChange)
+    return () => document.removeEventListener('fullscreenchange', handleFsChange)
+  }, [])
+
+  useEffect(() => {
+    if (!effectiveFullscreen || typeof document === 'undefined') return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prevOverflow
+    }
+  }, [effectiveFullscreen])
+
+  useEffect(() => {
+    if (!effectiveFullscreen || typeof document === 'undefined') return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (document.fullscreenElement) return
+      if (selectedAuditor || !canExitOnEscape) return
+      setFullscreen(false)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [effectiveFullscreen, selectedAuditor, canExitOnEscape, setFullscreen])
+
+  const toggleBrowserFullscreen = async () => {
+    if (typeof document === 'undefined') return
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen()
+      } else if (document.documentElement?.requestFullscreen) {
+        await document.documentElement.requestFullscreen()
+      }
+    } catch {
+      // Ignore fullscreen API permission denials
+    }
+  }
+
   const visibleColumns = columns.filter((c) => c.isVisible !== false)
 
   const isNonGroupedDigitsField = (col: ReportColumnMetadata, val?: any) => {
@@ -180,211 +282,344 @@ export function DynamicDataTable({
     }
   }
 
+  const wrapClass = effectiveFullscreen && singleLineCells ? 'whitespace-nowrap' : ''
+
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden flex flex-col">
-      {/* Table Container */}
-      <div className="relative overflow-x-auto min-h-[300px]">
-        {isLoading && (
-          <div className="absolute inset-0 bg-white/70 backdrop-blur-xs flex items-center justify-center z-20">
-            <div className="flex items-center gap-2 text-xs font-bold text-amber-600 bg-white px-4 py-2 rounded-xl shadow-md border border-slate-100">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping" />
-              در حال فراخوانی داده‌ها...
+    <div
+      className={
+        effectiveFullscreen
+          ? 'fixed inset-0 z-[45] bg-white flex flex-col print:static print:inset-auto print:h-auto print:w-auto print:p-0 print:bg-white print:overflow-visible'
+          : ''
+      }
+    >
+      <div
+        className={`bg-white overflow-hidden flex flex-col ${
+          effectiveFullscreen
+            ? 'flex-1 min-h-0 print:overflow-visible'
+            : 'rounded-2xl border border-slate-200/90 shadow-xs'
+        }`}
+      >
+        {/* Fullscreen Top Toolbar */}
+        {effectiveFullscreen && (
+          <div className="flex items-center justify-between flex-wrap gap-2 px-4 py-2.5 bg-slate-900 text-white border-b border-slate-800 shrink-0 no-print">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 shrink-0">
+                <Maximize2 className="w-3.5 h-3.5" />
+              </span>
+              <h2 className="text-xs sm:text-sm font-black truncate">
+                {reportTitle || 'نمای تمام‌صفحه جدول گزارش'}
+              </h2>
+              {reportCode && (
+                <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-800 text-amber-300 border border-slate-700 shrink-0">
+                  {reportCode}
+                </span>
+              )}
+              <span className="hidden sm:inline-flex items-center text-[11px] font-semibold text-slate-300 bg-slate-800/80 px-2 py-0.5 rounded-md shrink-0">
+                {toPersianDigits(totalRowCount.toLocaleString('fa-IR'))} رکورد
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap shrink-0">
+              {fullscreenFilterPanel && (
+                <button
+                  type="button"
+                  onClick={() => setShowFullscreenFilters((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    showFullscreenFilters || hasActiveFilters
+                      ? 'bg-amber-500 text-slate-950 border-amber-400 hover:bg-amber-400'
+                      : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                  }`}
+                  title="نمایش یا مخفی‌سازی فیلترهای گزارش"
+                >
+                  <Filter className="w-3.5 h-3.5" />
+                  <span>فیلترها</span>
+                  {hasActiveFilters && !showFullscreenFilters && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-slate-950" />
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSingleLineCells((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  singleLineCells
+                    ? 'bg-sky-500/20 text-sky-300 border-sky-400/40 hover:bg-sky-500/30'
+                    : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                }`}
+                title={singleLineCells ? 'بازگشت به نمایش چندخطی سلول‌ها' : 'نمایش تک‌خطی بدون شکست خط'}
+              >
+                <WrapText className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">
+                  {singleLineCells ? 'چندخطی' : 'تک‌خطی'}
+                </span>
+              </button>
+
+              {fullscreenActions}
+
+              {canUseBrowserFullscreen && (
+                <button
+                  type="button"
+                  onClick={toggleBrowserFullscreen}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    isBrowserFullscreen
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40 hover:bg-emerald-500/30'
+                      : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                  }`}
+                  title={isBrowserFullscreen ? 'خروج از تمام‌صفحه مرورگر' : 'تمام‌صفحه واقعی مرورگر (حذف نوار مرورگر)'}
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">
+                    {isBrowserFullscreen ? 'خروج از نمایشگر' : 'تمام‌صفحه مرورگر'}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setFullscreen(false)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer"
+                title="خروج از حالت تمام‌صفحه (Esc)"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>خروج</span>
+                <kbd className="hidden sm:inline-block text-[10px] font-mono bg-rose-700/80 px-1.5 py-0.5 rounded text-rose-100">
+                  Esc
+                </kbd>
+              </button>
             </div>
           </div>
         )}
 
-        <table className="w-full text-xs text-right border-collapse print-table">
-          <thead>
-            <tr className="bg-slate-900 text-white select-none">
-              <th className="py-3 px-3.5 text-center font-bold text-[11px] text-slate-400 w-12 border-b border-slate-800">
-                #
-              </th>
-              {visibleColumns.map((col) => {
-                const isCurrentSort = sortBy?.toLowerCase() === col.fieldName.toLowerCase()
-                return (
-                  <th
-                    key={col.fieldName}
-                    onClick={() => col.isSortable !== false && onSortChange && onSortChange(col.fieldName)}
-                    className={`py-3 px-4 font-bold text-[11px] border-b border-slate-800 ${getAlignmentClass(
-                      col.alignment
-                    )} ${
-                      col.isSortable !== false && onSortChange
-                        ? 'cursor-pointer hover:bg-slate-800/80 transition-colors'
-                        : ''
-                    }`}
-                  >
-                    <div className={`inline-flex items-center gap-1.5 ${getAlignmentClass(col.alignment)}`}>
-                      <span>{col.persianLabel}</span>
-                      {col.isSortable !== false && onSortChange && (
-                        <span className="text-slate-400 no-print">
-                          {isCurrentSort ? (
-                            sortDescending ? (
-                              <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
-                            ) : (
-                              <ArrowUp className="w-3.5 h-3.5 text-amber-400" />
-                            )
-                          ) : (
-                            <ArrowUpDown className="w-3 h-3 opacity-40 hover:opacity-100" />
-                          )}
-                        </span>
-                      )}
-                    </div>
-                  </th>
-                )
-              })}
-            </tr>
-          </thead>
+        {/* Collapsible Filter Panel inside Fullscreen */}
+        {effectiveFullscreen && showFullscreenFilters && fullscreenFilterPanel && (
+          <div className="px-4 pt-3 pb-1 bg-slate-50 border-b border-slate-200 max-h-[42vh] overflow-y-auto shrink-0 no-print">
+            {fullscreenFilterPanel}
+          </div>
+        )}
 
-          <tbody className="divide-y divide-slate-100">
-            {rows.length === 0 ? (
-              <tr>
-                <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-400">
-                  {emptyMessage}
-                </td>
-              </tr>
-            ) : (
-              rows.map((row, rIdx) => {
-                const rowNumber = (pageNumber - 1) * pageSize + rIdx + 1
-                return (
-                  <tr
-                    key={rIdx}
-                    onClick={(e) => {
-                      if (!onRowClick) return
-                      const target = e.target as HTMLElement
-                      if (target.closest('button, a, input, select')) return
-                      onRowClick(row, rowNumber)
-                    }}
-                    className={`hover:bg-amber-50/40 transition-colors odd:bg-white even:bg-slate-50/50 ${
-                      onRowClick ? 'cursor-pointer' : ''
-                    }`}
-                  >
-                    <td className="py-2.5 px-3.5 text-center font-mono text-[11px] text-slate-400">
-                      <div className="inline-flex items-center justify-center gap-1">
-                        <span>{rowNumber}</span>
-                        {onRowClick && (
-                          <button
-                            type="button"
-                            onClick={() => onRowClick(row, rowNumber)}
-                            title="مشاهده جزئیات کامل رکورد"
-                            className="p-0.5 rounded text-slate-400 hover:text-amber-700 hover:bg-amber-100/70 transition-colors no-print cursor-pointer"
-                          >
-                            <Eye className="w-3 h-3" />
-                          </button>
+        {/* Table Container */}
+        <div
+          className={`relative overflow-x-auto ${
+            effectiveFullscreen
+              ? 'flex-1 min-h-0 overflow-y-auto print:overflow-visible'
+              : 'min-h-[300px]'
+          }`}
+        >
+          {isLoading && (
+            <div className="absolute inset-0 bg-white/70 backdrop-blur-xs flex items-center justify-center z-20">
+              <div className="flex items-center gap-2 text-xs font-bold text-amber-600 bg-white px-4 py-2 rounded-xl shadow-md border border-slate-100">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping" />
+                در حال فراخوانی داده‌ها...
+              </div>
+            </div>
+          )}
+
+          <table className="w-full text-xs text-right border-collapse print-table">
+            <thead className={effectiveFullscreen ? 'sticky top-0 z-10 shadow-xs' : ''}>
+              <tr className="bg-slate-900 text-white select-none">
+                <th className="py-3 px-3.5 text-center font-bold text-[11px] text-slate-400 w-12 border-b border-slate-800 whitespace-nowrap">
+                  #
+                </th>
+                {visibleColumns.map((col) => {
+                  const isCurrentSort = sortBy?.toLowerCase() === col.fieldName.toLowerCase()
+                  return (
+                    <th
+                      key={col.fieldName}
+                      onClick={() => col.isSortable !== false && onSortChange && onSortChange(col.fieldName)}
+                      className={`py-3 px-4 font-bold text-[11px] border-b border-slate-800 ${wrapClass} ${getAlignmentClass(
+                        col.alignment
+                      )} ${
+                        col.isSortable !== false && onSortChange
+                          ? 'cursor-pointer hover:bg-slate-800/80 transition-colors'
+                          : ''
+                      }`}
+                    >
+                      <div className={`inline-flex items-center gap-1.5 ${getAlignmentClass(col.alignment)}`}>
+                        <span>{col.persianLabel}</span>
+                        {col.isSortable !== false && onSortChange && (
+                          <span className="text-slate-400 no-print">
+                            {isCurrentSort ? (
+                              sortDescending ? (
+                                <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
+                              ) : (
+                                <ArrowUp className="w-3.5 h-3.5 text-amber-400" />
+                              )
+                            ) : (
+                              <ArrowUpDown className="w-3 h-3 opacity-40 hover:opacity-100" />
+                            )}
+                          </span>
                         )}
                       </div>
-                    </td>
-                    {visibleColumns.map((col) => (
-                      <td
-                        key={col.fieldName}
-                        className={`py-2.5 px-4 text-xs ${getAlignmentClass(col.alignment)}`}
-                      >
-                        {formatCellValue(row[col.fieldName], col)}
-                      </td>
-                    ))}
-                  </tr>
-                )
-              })
-            )}
-          </tbody>
-
-          {/* Sticky Total Summary Aggregate Row */}
-          {rows.length > 0 && summaryAggregates && Object.keys(summaryAggregates).length > 0 && (
-            <tfoot>
-              <tr className="bg-slate-100/90 font-bold border-t-2 border-double border-slate-300 text-slate-900">
-                <td className="py-3 px-3.5 text-center text-amber-700">∑</td>
-                {visibleColumns.map((col, idx) => {
-                  const aggregateVal = summaryAggregates[col.fieldName]
-                  return (
-                    <td
-                      key={col.fieldName}
-                      className={`py-3 px-4 text-xs ${getAlignmentClass(col.alignment)}`}
-                    >
-                      {idx === 0 && !aggregateVal ? (
-                        <span className="text-slate-800 font-extrabold">جمع کل</span>
-                      ) : aggregateVal !== undefined ? (
-                        formatCellValue(aggregateVal, col)
-                      ) : (
-                        <span className="text-slate-300">-</span>
-                      )}
-                    </td>
+                    </th>
                   )
                 })}
               </tr>
-            </tfoot>
-          )}
-        </table>
-      </div>
+            </thead>
 
-      {/* Pagination & Row Count Footer */}
-      <div className="flex items-center justify-between flex-wrap gap-3 px-5 py-3.5 bg-slate-50/80 border-t border-slate-200/80 text-xs text-slate-600 no-print">
-        <div className="flex items-center gap-2">
-          <span>نمایش ردیف‌های</span>
-          <span className="font-mono font-bold text-slate-800">
-            {totalRowCount > 0 ? (pageNumber - 1) * pageSize + 1 : 0}
-          </span>
-          <span>تا</span>
-          <span className="font-mono font-bold text-slate-800">
-            {Math.min(pageNumber * pageSize, totalRowCount)}
-          </span>
-          <span>از مجموع</span>
-          <span className="font-mono font-bold text-amber-700">{totalRowCount.toLocaleString('fa-IR')}</span>
-          <span>رکورد</span>
+            <tbody className="divide-y divide-slate-100">
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-400">
+                    {emptyMessage}
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row, rIdx) => {
+                  const rowNumber = (pageNumber - 1) * pageSize + rIdx + 1
+                  return (
+                    <tr
+                      key={rIdx}
+                      onClick={(e) => {
+                        if (!onRowClick) return
+                        const target = e.target as HTMLElement
+                        if (target.closest('button, a, input, select')) return
+                        onRowClick(row, rowNumber)
+                      }}
+                      className={`hover:bg-amber-50/40 transition-colors odd:bg-white even:bg-slate-50/50 ${
+                        onRowClick ? 'cursor-pointer' : ''
+                      }`}
+                    >
+                      <td className="py-2.5 px-3.5 text-center font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                        <div className="inline-flex items-center justify-center gap-1">
+                          <span>{rowNumber}</span>
+                          {onRowClick && (
+                            <button
+                              type="button"
+                              onClick={() => onRowClick(row, rowNumber)}
+                              title="مشاهده جزئیات کامل رکورد"
+                              className="p-0.5 rounded text-slate-400 hover:text-amber-700 hover:bg-amber-100/70 transition-colors no-print cursor-pointer"
+                            >
+                              <Eye className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      {visibleColumns.map((col) => (
+                        <td
+                          key={col.fieldName}
+                          className={`py-2.5 px-4 text-xs ${wrapClass} ${getAlignmentClass(col.alignment)}`}
+                        >
+                          {formatCellValue(row[col.fieldName], col)}
+                        </td>
+                      ))}
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+
+            {/* Sticky Total Summary Aggregate Row */}
+            {rows.length > 0 && summaryAggregates && Object.keys(summaryAggregates).length > 0 && (
+              <tfoot className={effectiveFullscreen ? 'sticky bottom-0 z-10 shadow-[0_-2px_8px_rgba(15,23,42,0.08)]' : ''}>
+                <tr className="bg-slate-100 font-bold border-t-2 border-double border-slate-300 text-slate-900">
+                  <td className="py-3 px-3.5 text-center text-amber-700 whitespace-nowrap">∑</td>
+                  {visibleColumns.map((col, idx) => {
+                    const aggregateVal = summaryAggregates[col.fieldName]
+                    return (
+                      <td
+                        key={col.fieldName}
+                        className={`py-3 px-4 text-xs ${wrapClass} ${getAlignmentClass(col.alignment)}`}
+                      >
+                        {idx === 0 && !aggregateVal ? (
+                          <span className="text-slate-800 font-extrabold">جمع کل</span>
+                        ) : aggregateVal !== undefined ? (
+                          formatCellValue(aggregateVal, col)
+                        ) : (
+                          <span className="text-slate-300">-</span>
+                        )}
+                      </td>
+                    )
+                  })}
+                </tr>
+              </tfoot>
+            )}
+          </table>
         </div>
 
-        <div className="flex items-center gap-4">
-          {onPageSizeChange && (
-            <div className="flex items-center gap-1.5">
-              <span>تعداد در صفحه:</span>
-              <select
-                value={pageSize}
-                onChange={(e) => onPageSizeChange(Number(e.target.value))}
-                className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-amber-500"
-              >
-                <option value={15}>۱۵</option>
-                <option value={30}>۳۰</option>
-                <option value={50}>۵۰</option>
-                <option value={100}>۱۰۰</option>
-              </select>
-            </div>
-          )}
+        {/* Pagination & Row Count Footer */}
+        <div className="flex items-center justify-between flex-wrap gap-3 px-5 py-3.5 bg-slate-50/90 border-t border-slate-200/80 text-xs text-slate-600 shrink-0 no-print">
+          <div className="flex items-center gap-2">
+            <span>نمایش ردیف‌های</span>
+            <span className="font-mono font-bold text-slate-800">
+              {totalRowCount > 0 ? (pageNumber - 1) * pageSize + 1 : 0}
+            </span>
+            <span>تا</span>
+            <span className="font-mono font-bold text-slate-800">
+              {Math.min(pageNumber * pageSize, totalRowCount)}
+            </span>
+            <span>از مجموع</span>
+            <span className="font-mono font-bold text-amber-700">{totalRowCount.toLocaleString('fa-IR')}</span>
+            <span>رکورد</span>
+          </div>
 
-          {onPageChange && totalPages > 1 && (
-            <div className="flex items-center gap-1" dir="ltr">
+          <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
+            {onPageSizeChange && (
+              <div className="flex items-center gap-1.5">
+                <span>تعداد در صفحه:</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => onPageSizeChange(Number(e.target.value))}
+                  className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-amber-500"
+                >
+                  <option value={15}>۱۵</option>
+                  <option value={30}>۳۰</option>
+                  <option value={50}>۵۰</option>
+                  <option value={100}>۱۰۰</option>
+                </select>
+              </div>
+            )}
+
+            {onPageChange && totalPages > 1 && (
+              <div className="flex items-center gap-1" dir="ltr">
+                <button
+                  type="button"
+                  disabled={pageNumber <= 1}
+                  onClick={() => onPageChange(pageNumber - 1)}
+                  className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                  title="صفحه قبل"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+
+                <span className="px-2 font-mono font-bold text-slate-700">
+                  {pageNumber} / {totalPages}
+                </span>
+
+                <button
+                  type="button"
+                  disabled={pageNumber >= totalPages}
+                  onClick={() => onPageChange(pageNumber + 1)}
+                  className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                  title="صفحه بعد"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {allowFullscreen && !effectiveFullscreen && (
               <button
                 type="button"
-                disabled={pageNumber <= 1}
-                onClick={() => onPageChange(pageNumber - 1)}
-                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                title="صفحه قبل"
+                onClick={() => setFullscreen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-amber-50 hover:text-amber-800 hover:border-amber-300 font-bold transition-colors cursor-pointer shadow-2xs"
+                title="نمایش تمام‌صفحه جدول"
               >
-                <ChevronLeft className="w-4 h-4" />
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>تمام‌صفحه</span>
               </button>
-
-              <span className="px-2 font-mono font-bold text-slate-700">
-                {pageNumber} / {totalPages}
-              </span>
-
-              <button
-                type="button"
-                disabled={pageNumber >= totalPages}
-                onClick={() => onPageChange(pageNumber + 1)}
-                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                title="صفحه بعد"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
-      </div>
 
-      {/* Auditor 360 Scorecard Drawer */}
-      {selectedAuditor && (
-        <AuditorScorecardDrawer
-          auditorName={selectedAuditor}
-          onClose={() => setSelectedAuditor(null)}
-        />
-      )}
+        {/* Auditor 360 Scorecard Drawer */}
+        {selectedAuditor && (
+          <AuditorScorecardDrawer
+            auditorName={selectedAuditor}
+            onClose={() => setSelectedAuditor(null)}
+          />
+        )}
+      </div>
     </div>
   )
 }
