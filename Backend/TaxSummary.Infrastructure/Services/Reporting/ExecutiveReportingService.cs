@@ -31,6 +31,7 @@ public class ExecutiveReportingService : IExecutiveReportingService
     private readonly IMemoryCache _cache;
     private readonly IMapper _mapper;
     private readonly ICustomDatasetService _customDatasetService;
+    private readonly ISqlServerReportService _sqlServerReportService;
 
     public ExecutiveReportingService(
         TaxSummaryDbContext db,
@@ -39,7 +40,8 @@ public class ExecutiveReportingService : IExecutiveReportingService
         IReportExportService exportService,
         IMemoryCache cache,
         IMapper mapper,
-        ICustomDatasetService customDatasetService)
+        ICustomDatasetService customDatasetService,
+        ISqlServerReportService sqlServerReportService)
     {
         _db = db;
         _analyticsRepository = analyticsRepository;
@@ -48,6 +50,7 @@ public class ExecutiveReportingService : IExecutiveReportingService
         _cache = cache;
         _mapper = mapper;
         _customDatasetService = customDatasetService;
+        _sqlServerReportService = sqlServerReportService;
     }
 
     public async Task<Result<ExecutiveDashboardDto>> GetExecutiveDashboardOverviewAsync(
@@ -206,7 +209,19 @@ public class ExecutiveReportingService : IExecutiveReportingService
             Dictionary<string, object?> summaryAggregates;
             int totalCount;
 
-            if (report.DomainSource == ReportDomainSource.CustomUploadedDataset || report.Code.StartsWith("REP_CUSTOM_", StringComparison.OrdinalIgnoreCase))
+            var sourceKind = DetermineSourceKind(report);
+            if (sourceKind == "SqlServer")
+            {
+                var sqlRes = await _sqlServerReportService.QuerySqlServerReportAsync(report.Code, parameters, effectiveOfficeIds, ct);
+                if (!sqlRes.IsSuccess)
+                {
+                    return Result.Failure<ReportExecutionResultDto>(sqlRes.Error ?? "خطا در اجرای کوئری زنده SQL Server");
+                }
+                rows = sqlRes.Value.Rows;
+                summaryAggregates = sqlRes.Value.Summary;
+                totalCount = sqlRes.Value.TotalCount;
+            }
+            else if (sourceKind == "Excel")
             {
                 var customRes = await _customDatasetService.QueryCustomDatasetAsync(report.Code, parameters, ct);
                 if (!customRes.IsSuccess)
@@ -260,7 +275,8 @@ public class ExecutiveReportingService : IExecutiveReportingService
                 SummaryAggregates = summaryAggregates,
                 TotalRowCount = totalCount,
                 PageNumber = parameters.PageNumber,
-                PageSize = parameters.PageSize
+                PageSize = parameters.PageSize,
+                QueryDurationMs = sw.ElapsedMilliseconds
             };
 
             return Result.Success<ReportExecutionResultDto>(result);
@@ -349,9 +365,13 @@ public class ExecutiveReportingService : IExecutiveReportingService
             foreach (var dto in dtos)
             {
                 var report = reports.FirstOrDefault(r => r.Id == dto.Id);
-                if (report != null && !string.IsNullOrWhiteSpace(report.ConfigurationJson))
+                if (report != null)
                 {
-                    dto.Columns = ParseColumnsFromConfigurationJson(report.ConfigurationJson);
+                    dto.SourceKind = DetermineSourceKind(report);
+                    if (!string.IsNullOrWhiteSpace(report.ConfigurationJson))
+                    {
+                        dto.Columns = ParseColumnsFromConfigurationJson(report.ConfigurationJson);
+                    }
                 }
             }
 
@@ -424,8 +444,17 @@ public class ExecutiveReportingService : IExecutiveReportingService
             if (report == null)
                 return Result.Failure<bool>($"گزارش با کد '{cleanCode}' یافت نشد.");
 
-            // 1. If custom dataset report, delegate to CustomDatasetService (drops SQLite physical table & removes row)
-            if (report.DomainSource == ReportDomainSource.CustomUploadedDataset || cleanCode.StartsWith("REP_CUSTOM_"))
+            var sourceKind = DetermineSourceKind(report);
+
+            // 1. If SQL Server live report, delete ReportDefinition only (never touch external SQL Server table)
+            if (sourceKind == "SqlServer")
+            {
+                await _reportingRepository.DeleteReportDefinitionAsync(report.Id, ct);
+                return Result.Success(true);
+            }
+
+            // 2. If custom Excel dataset report, delegate to CustomDatasetService (drops SQLite physical table & removes row)
+            if (sourceKind == "Excel")
             {
                 var customDeleteResult = await _customDatasetService.DeleteCustomDatasetAsync(cleanCode, ct);
                 if (customDeleteResult.IsFailure)
@@ -1130,6 +1159,49 @@ public class ExecutiveReportingService : IExecutiveReportingService
             Timestamp = a.Timestamp,
             ShamsiTimestamp = $"{pc.GetYear(a.Timestamp):0000}/{pc.GetMonth(a.Timestamp):00}/{pc.GetDayOfMonth(a.Timestamp):00} {a.Timestamp:HH:mm}"
         }).ToList();
+    }
+
+    private static string DetermineSourceKind(ReportDefinition report)
+    {
+        if (!string.IsNullOrWhiteSpace(report.ConfigurationJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(report.ConfigurationJson);
+                var root = doc.RootElement;
+
+                if ((root.TryGetProperty("sourceType", out var st) || root.TryGetProperty("SourceType", out st)) &&
+                    string.Equals(st.GetString(), "SqlServer", StringComparison.OrdinalIgnoreCase))
+                {
+                    return "SqlServer";
+                }
+
+                if ((root.TryGetProperty("sqlSource", out var ss) || root.TryGetProperty("SqlSource", out ss)) &&
+                    ss.ValueKind == JsonValueKind.Object)
+                {
+                    return "SqlServer";
+                }
+
+                if ((root.TryGetProperty("datasetTableName", out var dtn) || root.TryGetProperty("DatasetTableName", out dtn)) &&
+                    dtn.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(dtn.GetString()))
+                {
+                    return "Excel";
+                }
+            }
+            catch
+            {
+                // Ignore malformed JSON and fall back to enum/code convention
+            }
+        }
+
+        if (report.DomainSource == ReportDomainSource.CustomUploadedDataset ||
+            report.Code.StartsWith("REP_CUSTOM_", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Excel";
+        }
+
+        return "System";
     }
 
     private static List<ReportColumnMetadataDto> ParseColumnsFromConfigurationJson(string json)

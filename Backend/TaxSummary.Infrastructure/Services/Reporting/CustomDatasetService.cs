@@ -115,7 +115,7 @@ public class CustomDatasetService : ICustomDatasetService
                     }
                 }
 
-                var dataType = InferDataType(persianLabel, sampleValues);
+                var dataType = CustomDatasetFieldHelper.InferDataType(persianLabel, sampleValues);
                 var isCurrency = dataType == "currency";
                 var isIdOrYear = dataType is "id" or "year";
 
@@ -147,14 +147,14 @@ public class CustomDatasetService : ICustomDatasetService
                 foreach (var col in columns)
                 {
                     dict.TryGetValue(col.OriginalHeader, out var cellVal);
-                    sampleRow[col.FieldName] = FormatSampleCellValue(cellVal, col.DataType);
+                    sampleRow[col.FieldName] = CustomDatasetFieldHelper.FormatSampleCellValue(cellVal, col.DataType);
                 }
 
                 sampleRows.Add(sampleRow);
             }
 
             var cleanBaseName = Path.GetFileNameWithoutExtension(fileName);
-            var suggestedCode = GenerateSafeReportCode(cleanBaseName);
+            var suggestedCode = CustomDatasetFieldHelper.GenerateSafeReportCode(cleanBaseName);
             var suggestedTitle = $"گزارش {cleanBaseName}";
 
             var result = new ExcelInspectionResultDto
@@ -198,7 +198,7 @@ public class CustomDatasetService : ICustomDatasetService
             if (request.Columns == null || request.Columns.Count == 0)
                 return Result.Failure<ReportDefinitionDto>("تعریف ستون‌های گزارش الزامی است.");
 
-            var cleanCode = GenerateSafeReportCode(request.ReportCode);
+            var cleanCode = CustomDatasetFieldHelper.GenerateSafeReportCode(request.ReportCode);
 
             // Check if code already exists
             var existing = await _reportingRepository.GetReportDefinitionByCodeAsync(cleanCode, ct);
@@ -242,6 +242,7 @@ public class CustomDatasetService : ICustomDatasetService
             // 4. Build Configuration JSON
             var configDto = new CustomDatasetConfigJsonDto
             {
+                SourceType = "Excel",
                 DatasetTableName = tableName,
                 OriginalFileName = fileName,
                 UploadedSheetName = targetSheet,
@@ -295,6 +296,7 @@ public class CustomDatasetService : ICustomDatasetService
                 Category = report.Category,
                 Type = report.Type,
                 IsSystemReport = report.IsSystemReport,
+                SourceKind = "Excel",
                 IsActive = report.IsActive,
                 RequiredRole = report.RequiredRole,
                 ExpiresAt = report.ExpiresAt,
@@ -347,6 +349,26 @@ public class CustomDatasetService : ICustomDatasetService
             existingConfig.QuickFilterColumns = request.QuickFilterColumns ?? new List<string>();
             existingConfig.Columns = request.Columns ?? existingConfig.Columns;
 
+            if (existingConfig.SqlSource != null)
+            {
+                if (request.BaseFilters != null)
+                    existingConfig.SqlSource.BaseFilters = request.BaseFilters;
+
+                if (request.OfficeScopeColumnName != null)
+                    existingConfig.SqlSource.OfficeScopeColumnName = string.IsNullOrWhiteSpace(request.OfficeScopeColumnName)
+                        ? null
+                        : request.OfficeScopeColumnName.Trim();
+
+                if (!string.IsNullOrWhiteSpace(request.CustomSqlQuery) &&
+                    string.Equals(existingConfig.SqlSource.QueryMode, "CustomSelect", StringComparison.OrdinalIgnoreCase))
+                {
+                    var qv = SqlServerReportService.ValidateReadOnlySelectQuery(request.CustomSqlQuery);
+                    if (qv.IsFailure)
+                        return Result.Failure<ReportDefinitionDto>(qv.Error);
+                    existingConfig.SqlSource.CustomSqlQuery = qv.Value;
+                }
+            }
+
             var updatedConfigJson = JsonSerializer.Serialize(existingConfig, JsonOptions);
 
             DateTime? newExpiresAt = report.ExpiresAt;
@@ -398,6 +420,7 @@ public class CustomDatasetService : ICustomDatasetService
                 Category = report.Category,
                 Type = report.Type,
                 IsSystemReport = report.IsSystemReport,
+                SourceKind = string.Equals(existingConfig.SourceType, "SqlServer", StringComparison.OrdinalIgnoreCase) ? "SqlServer" : "Excel",
                 IsActive = report.IsActive,
                 RequiredRole = report.RequiredRole,
                 ExpiresAt = report.ExpiresAt,
@@ -440,7 +463,13 @@ public class CustomDatasetService : ICustomDatasetService
                 return Result.Failure<int>($"گزارش با کد '{reportCode}' یافت نشد.");
 
             var config = JsonSerializer.Deserialize<CustomDatasetConfigJsonDto>(report.ConfigurationJson, JsonOptions);
-            if (config == null || string.IsNullOrWhiteSpace(config.DatasetTableName))
+            if (config == null)
+                return Result.Failure<int>("پیکربندی جدول داده این گزارش نامعتبر است.");
+
+            if (string.Equals(config.SourceType, "SqlServer", StringComparison.OrdinalIgnoreCase) || config.SqlSource != null)
+                return Result.Failure<int>("امکان افزودن فایل اکسل برای گزارش‌های متصل به SQL Server وجود ندارد.");
+
+            if (string.IsNullOrWhiteSpace(config.DatasetTableName))
                 return Result.Failure<int>("پیکربندی جدول داده این گزارش نامعتبر است.");
 
             Stream workStream = stream;
@@ -494,7 +523,13 @@ public class CustomDatasetService : ICustomDatasetService
                 return Result.Failure<int>($"گزارش با کد '{reportCode}' یافت نشد.");
 
             var config = JsonSerializer.Deserialize<CustomDatasetConfigJsonDto>(report.ConfigurationJson, JsonOptions);
-            if (config == null || string.IsNullOrWhiteSpace(config.DatasetTableName))
+            if (config == null)
+                return Result.Failure<int>("پیکربندی جدول داده این گزارش نامعتبر است.");
+
+            if (string.Equals(config.SourceType, "SqlServer", StringComparison.OrdinalIgnoreCase) || config.SqlSource != null)
+                return Result.Failure<int>("امکان افزودن فایل اکسل برای گزارش‌های متصل به SQL Server وجود ندارد.");
+
+            if (string.IsNullOrWhiteSpace(config.DatasetTableName))
                 return Result.Failure<int>("پیکربندی جدول داده این گزارش نامعتبر است.");
 
             // Clear existing rows
@@ -650,8 +685,8 @@ public class CustomDatasetService : ICustomDatasetService
                 if (deptCol != null)
                 {
                     var rawDept = parameters.Department.Trim();
-                    var normalizedEn = ToEnglishDigits(rawDept);
-                    var normalizedFa = ToPersianDigits(rawDept);
+                    var normalizedEn = CustomDatasetFieldHelper.ToEnglishDigits(rawDept);
+                    var normalizedFa = CustomDatasetFieldHelper.ToPersianDigits(rawDept);
 
                     var match = Regex.Match(normalizedEn, @"\d{3,5}");
                     if (match.Success)
@@ -804,7 +839,7 @@ public class CustomDatasetService : ICustomDatasetService
                         else
                         {
                             var rawVal = reader.GetValue(readerIdx);
-                            row[col.FieldName] = FormatTypedValue(rawVal, col.DataType);
+                            row[col.FieldName] = CustomDatasetFieldHelper.FormatTypedValue(rawVal, col.DataType);
                         }
                     }
 
@@ -833,6 +868,8 @@ public class CustomDatasetService : ICustomDatasetService
             if (config == null)
                 return Result.Failure<CustomDatasetConfigJsonDto>("پیکربندی این گزارش خالی است.");
 
+            config.Title = report.Title;
+            config.Description = report.Description;
             config.DomainSource = (int)report.DomainSource;
             config.RequiredRole = report.RequiredRole;
 
@@ -969,35 +1006,6 @@ public class CustomDatasetService : ICustomDatasetService
         }
     }
 
-    private static string ToEnglishDigits(string input)
-    {
-        if (string.IsNullOrEmpty(input)) return input;
-        var sb = new StringBuilder(input.Length);
-        foreach (var ch in input)
-        {
-            if (ch >= '۰' && ch <= '۹') sb.Append((char)('0' + (ch - '۰')));
-            else if (ch >= '٠' && ch <= '٩') sb.Append((char)('0' + (ch - '٠')));
-            else if (ch == 'ي') sb.Append('ی');
-            else if (ch == 'ك') sb.Append('ک');
-            else sb.Append(ch);
-        }
-        return sb.ToString().Trim();
-    }
-
-    private static string ToPersianDigits(string input)
-    {
-        if (string.IsNullOrEmpty(input)) return input;
-        var sb = new StringBuilder(input.Length);
-        foreach (var ch in input)
-        {
-            if (ch >= '0' && ch <= '9') sb.Append((char)('۰' + (ch - '0')));
-            else if (ch == 'ي') sb.Append('ی');
-            else if (ch == 'ك') sb.Append('ک');
-            else sb.Append(ch);
-        }
-        return sb.ToString().Trim();
-    }
-
     private static object NormalizeInsertValue(object? rawVal, string dataType)
     {
         if (rawVal == null || rawVal == DBNull.Value) return DBNull.Value;
@@ -1020,216 +1028,6 @@ public class CustomDatasetService : ICustomDatasetService
             default:
                 return str;
         }
-    }
-
-    private static object? FormatTypedValue(object? rawVal, string dataType)
-    {
-        if (rawVal == null || rawVal == DBNull.Value) return null;
-
-        switch (dataType.ToLowerInvariant())
-        {
-            case "currency":
-            case "number":
-                if (rawVal is decimal d) return d;
-                if (rawVal is double dbl) return (decimal)dbl;
-                if (rawVal is long l) return (decimal)l;
-                if (rawVal is int i) return (decimal)i;
-                if (decimal.TryParse(rawVal.ToString(), out var parsedDec)) return parsedDec;
-                return rawVal;
-
-            case "year":
-                if (rawVal is int y) return y;
-                if (rawVal is long yl) return (int)yl;
-                if (int.TryParse(rawVal.ToString(), out var py)) return py;
-                return rawVal;
-
-            default:
-                return rawVal.ToString();
-        }
-    }
-
-    private static object? FormatSampleCellValue(object? val, string dataType)
-    {
-        if (val == null) return null;
-        var s = val.ToString()?.Trim();
-        if (string.IsNullOrWhiteSpace(s)) return null;
-
-        if (dataType == "currency" || dataType == "number")
-        {
-            var clean = Regex.Replace(s, @"[,،٬\s]", "");
-            if (decimal.TryParse(clean, out var dec)) return dec;
-        }
-
-        if (dataType == "year")
-        {
-            var clean = Regex.Replace(s, @"[,،٬\s]", "");
-            if (int.TryParse(clean, out var yr)) return yr;
-        }
-
-        return s;
-    }
-
-    private static string InferDataType(string header, List<string> sampleValues)
-    {
-        var lowerHeader = header.Trim().ToLowerInvariant();
-
-        // 1. Year
-        if (lowerHeader.Contains("سال") || lowerHeader.Contains("fiscal") || lowerHeader.Contains("year"))
-            return "year";
-
-        // 2. Date
-        if (lowerHeader.Contains("تاریخ") || lowerHeader.Contains("date") || lowerHeader.Contains("صدور") || lowerHeader.Contains("سررسید") || lowerHeader.Contains("مهلت"))
-            return "date";
-
-        // 3. Explicit Person Name / Full Name (takes precedence over embedded ID keywords)
-        if ((lowerHeader.Contains("نام و نام خانوادگی") || lowerHeader.Contains("نام خانوادگی") || lowerHeader.StartsWith("نام ") || lowerHeader.Contains(" نام ")) &&
-            !lowerHeader.Contains("ثبت نام") && !lowerHeader.Contains("سامانه"))
-        {
-            return "string";
-        }
-
-        // 4. Explicit Currency Amounts (مبلغ always takes precedence over پرونده/مالیات)
-        if (lowerHeader.Contains("مبلغ") ||
-            lowerHeader.Contains("درآمد") ||
-            lowerHeader.Contains("درامد") ||
-            lowerHeader.Contains("مأخذ") ||
-            lowerHeader.Contains("ماخذ") ||
-            lowerHeader.Contains("ریال") ||
-            lowerHeader.Contains("حقوق") ||
-            lowerHeader.Contains("هزینه") ||
-            lowerHeader.Contains("جریمه") ||
-            lowerHeader.Contains("عوارض") ||
-            lowerHeader.Contains("بدهی") ||
-            lowerHeader.Contains("تعدیل") ||
-            lowerHeader.Contains("amount") ||
-            lowerHeader.Contains("salary"))
-        {
-            return "currency";
-        }
-
-        // 5. Validation flag / status (اعتبارسنجی)
-        if (lowerHeader.Contains("اعتبارسنجی") || lowerHeader.Contains("اعتبار سنجی"))
-        {
-            return "badge";
-        }
-
-        // 6. ID / Tracking / Declaration / National Code / Docket / Key / Code
-        if (lowerHeader.StartsWith("کد") ||
-            lowerHeader.Contains(" کد ") ||
-            lowerHeader.Contains("کد ") ||
-            lowerHeader.Contains("_کد") ||
-            lowerHeader.Contains("کد_") ||
-            lowerHeader.Contains("شناسه") ||
-            lowerHeader.Contains("کدملی") ||
-            lowerHeader.Contains("کد ملی") ||
-            lowerHeader.Contains("کلاسه") ||
-            lowerHeader.Contains("پرونده") ||
-            lowerHeader.Contains("کلید") ||
-            lowerHeader.Contains("شماره") ||
-            lowerHeader.Contains("ردیف") ||
-            lowerHeader.Contains("سریال") ||
-            lowerHeader.Contains("بارکد") ||
-            lowerHeader.Contains("تین") ||
-            lowerHeader.Contains("شبا") ||
-            lowerHeader.Contains("پستی") ||
-            lowerHeader.Contains("tracking") ||
-            lowerHeader.Contains("nationalid") ||
-            lowerHeader.Contains("tin") ||
-            lowerHeader.Contains("dossier") ||
-            lowerHeader.Contains("key") ||
-            lowerHeader.EndsWith(" id") ||
-            lowerHeader.EndsWith("_id") ||
-            lowerHeader == "id")
-        {
-            return "id";
-        }
-
-        // 7. Name / Title / Department / Description (explicit text fields)
-        if (lowerHeader.Contains("عنوان") ||
-            lowerHeader.Contains("شرح") ||
-            lowerHeader.Contains("توضیح") ||
-            lowerHeader.Contains("متن") ||
-            lowerHeader.Contains("آدرس") ||
-            lowerHeader.Contains("واحد") ||
-            lowerHeader.Contains("اداره") ||
-            lowerHeader.Contains("ثبت نام"))
-        {
-            return "string";
-        }
-
-        // 8. Badge / Category / Status
-        if (lowerHeader.Contains("وضعیت") ||
-            lowerHeader.Contains("نوع") ||
-            lowerHeader.Contains("منبع") ||
-            lowerHeader.Contains("مرحله") ||
-            lowerHeader.Contains("status") ||
-            lowerHeader.Contains("state"))
-        {
-            return "badge";
-        }
-
-        // 9. General Tax mentions (without کد/عنوان/نوع)
-        if (lowerHeader.Contains("مالیات") || lowerHeader.Contains("tax"))
-        {
-            return "currency";
-        }
-
-        // 10. Value-based heuristic across samples
-        if (sampleValues.Count > 0)
-        {
-            bool allNumeric = true;
-            bool hasLargeCurrencyLike = false;
-            bool isNationalIdOrDossier = false;
-            bool allYearRange = true;
-
-            foreach (var val in sampleValues)
-            {
-                var clean = Regex.Replace(val, @"[,،٬\s]", "");
-                if (decimal.TryParse(clean, out var dec))
-                {
-                    if (clean.Length >= 10 && !clean.Contains('.'))
-                    {
-                        isNationalIdOrDossier = true;
-                    }
-                    else if (dec > 100000)
-                    {
-                        hasLargeCurrencyLike = true;
-                    }
-
-                    if (dec < 1300 || dec > 1450) allYearRange = false;
-                }
-                else
-                {
-                    allNumeric = false;
-                    allYearRange = false;
-                    break;
-                }
-            }
-
-            if (allNumeric)
-            {
-                if (allYearRange) return "year";
-                if (isNationalIdOrDossier) return "id";
-                if (hasLargeCurrencyLike) return "currency";
-                return "number";
-            }
-        }
-
-        return "string";
-    }
-
-    private static string GenerateSafeReportCode(string baseName)
-    {
-        var clean = Regex.Replace(baseName, @"[^a-zA-Z0-9_]", "_");
-        clean = Regex.Replace(clean, @"_+", "_").Trim('_');
-        if (string.IsNullOrWhiteSpace(clean)) clean = "CUSTOM_REPORT";
-        if (!clean.StartsWith("REP_", StringComparison.OrdinalIgnoreCase))
-        {
-            clean = "REP_" + clean;
-        }
-
-        if (clean.Length > 50) clean = clean[..50];
-        return clean.ToUpperInvariant();
     }
 
     #endregion

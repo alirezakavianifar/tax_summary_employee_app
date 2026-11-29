@@ -20,6 +20,8 @@ public class SystemSettingTests
         setting.LogoPath.Should().Be("/images/Intamedia_Logo.png");
         setting.ReportingModuleTitle.Should().Be("سامانه آمار و هوش تجاری");
         setting.ReportingModuleSubtitle.Should().Be("اداره کل امور مالیاتی استان خوزستان");
+        setting.ReportingCatalogTitle.Should().Be(SystemSetting.DefaultReportingCatalogTitle);
+        setting.ReportingCatalogSubtitle.Should().Be(SystemSetting.DefaultReportingCatalogSubtitle);
         setting.FooterCopyrightText.Should().Be("تمامی حقوق محفوظ است.");
         setting.FooterVersionText.Should().Be("v2.0");
         setting.FooterBadgeText.Should().Be("سامانه رسمی");
@@ -88,6 +90,8 @@ public class SystemSettingTests
         setting.LogoPath.Should().Be("/images/Intamedia_Logo.png");
         setting.ReportingModuleTitle.Should().Be("سامانه آمار و هوش تجاری");
         setting.ReportingModuleSubtitle.Should().Be("اداره کل امور مالیاتی استان خوزستان");
+        setting.ReportingCatalogTitle.Should().Be(SystemSetting.DefaultReportingCatalogTitle);
+        setting.ReportingCatalogSubtitle.Should().Be(SystemSetting.DefaultReportingCatalogSubtitle);
         setting.FooterCopyrightText.Should().Be("تمامی حقوق محفوظ است.");
         setting.FooterVersionText.Should().Be("v2.0");
         setting.FooterBadgeText.Should().Be("سامانه رسمی");
@@ -129,6 +133,26 @@ public class SystemSettingTests
         // Assert
         setting.ShowReportingSubNav.Should().Be(isVisible);
         setting.UpdatedBy.Should().Be("test_admin");
+    }
+
+    [Fact]
+    public void UpdateReportingCatalogHeader_ShouldUpdateTitleAndAllowEmptySubtitle()
+    {
+        // Arrange
+        var setting = SystemSetting.CreateDefault();
+
+        // Act
+        setting.UpdateReportingCatalogHeader("  عنوان جدید کاتالوگ  ", "", "admin_user");
+
+        // Assert
+        setting.ReportingCatalogTitle.Should().Be("عنوان جدید کاتالوگ");
+        setting.ReportingCatalogSubtitle.Should().BeEmpty();
+        setting.UpdatedBy.Should().Be("admin_user");
+
+        // Reset restores defaults
+        setting.ResetToDefaults("admin_reset");
+        setting.ReportingCatalogTitle.Should().Be(SystemSetting.DefaultReportingCatalogTitle);
+        setting.ReportingCatalogSubtitle.Should().Be(SystemSetting.DefaultReportingCatalogSubtitle);
     }
 }
 

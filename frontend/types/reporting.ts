@@ -100,6 +100,7 @@ export interface ReportDefinition {
   category: ReportCategory
   type: ReportType
   isSystemReport: boolean
+  sourceKind?: 'System' | 'Excel' | 'SqlServer'
   isActive: boolean
   requiredRole?: string | null
   createdAt: string
@@ -134,6 +135,7 @@ export interface ReportFilterParameters {
   pageSize: number
   sortBy?: string
   sortDescending?: boolean
+  columnFilters?: Record<string, string>
 }
 
 export interface ReportExecutionResult {
@@ -146,6 +148,7 @@ export interface ReportExecutionResult {
   totalRowCount: number
   pageNumber: number
   pageSize: number
+  queryDurationMs?: number
   totalPages: number
 }
 

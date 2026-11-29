@@ -10,7 +10,8 @@ public class ReportingMappingProfile : Profile
     public ReportingMappingProfile()
     {
         CreateMap<ReportDefinition, ReportDefinitionDto>()
-            .ForMember(dest => dest.Columns, opt => opt.Ignore());
+            .ForMember(dest => dest.Columns, opt => opt.Ignore())
+            .ForMember(dest => dest.SourceKind, opt => opt.Ignore());
 
         CreateMap<SavedReportPreset, SavedReportPresetDto>()
             .ForMember(dest => dest.ReportCode, opt => opt.MapFrom(src => src.ReportDefinition != null ? src.ReportDefinition.Code : string.Empty));

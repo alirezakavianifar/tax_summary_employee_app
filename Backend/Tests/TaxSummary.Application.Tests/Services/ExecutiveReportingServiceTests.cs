@@ -24,6 +24,7 @@ public class ExecutiveReportingServiceTests
     private readonly Mock<IReportingRepository> _reportingRepoMock;
     private readonly Mock<IReportExportService> _exportServiceMock;
     private readonly Mock<ICustomDatasetService> _customDatasetServiceMock;
+    private readonly Mock<ISqlServerReportService> _sqlServerReportServiceMock;
     private readonly TaxSummaryDbContext _dbContext;
 
     public ExecutiveReportingServiceTests()
@@ -36,6 +37,7 @@ public class ExecutiveReportingServiceTests
         _reportingRepoMock = new Mock<IReportingRepository>();
         _exportServiceMock = new Mock<IReportExportService>();
         _customDatasetServiceMock = new Mock<ICustomDatasetService>();
+        _sqlServerReportServiceMock = new Mock<ISqlServerReportService>();
 
         var options = new DbContextOptionsBuilder<TaxSummaryDbContext>()
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
@@ -81,7 +83,8 @@ public class ExecutiveReportingServiceTests
             _exportServiceMock.Object,
             _cache,
             _mapper,
-            _customDatasetServiceMock.Object);
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
 
         var filter = new DashboardFilterDto { FiscalYear = 1404 };
 
@@ -116,7 +119,8 @@ public class ExecutiveReportingServiceTests
             _exportServiceMock.Object,
             _cache,
             _mapper,
-            _customDatasetServiceMock.Object);
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
 
         var allowedOfficeId = Guid.NewGuid();
         var forbiddenOfficeId = Guid.NewGuid();
@@ -215,7 +219,8 @@ public class ExecutiveReportingServiceTests
             _exportServiceMock.Object,
             _cache,
             _mapper,
-            _customDatasetServiceMock.Object);
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
 
         // Act
         var result = await service.GetCatalogAsync("Manager");
@@ -245,7 +250,8 @@ public class ExecutiveReportingServiceTests
             _exportServiceMock.Object,
             _cache,
             _mapper,
-            _customDatasetServiceMock.Object);
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
 
         // Act
         var result = await service.GetCatalogAsync("User");
@@ -280,7 +286,8 @@ public class ExecutiveReportingServiceTests
             _exportServiceMock.Object,
             _cache,
             _mapper,
-            _customDatasetServiceMock.Object);
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
 
         // Act
         var result = await service.ExecuteStandardReportAsync(

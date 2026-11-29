@@ -16,6 +16,7 @@ interface BrandingContextType {
   updateBranding: (payload: UpdateSystemSettingsPayload) => Promise<void>
   setCollapsedMenuExpandMode: (mode: 'click' | 'hover') => Promise<void>
   setShowReportingSubNav: (visible: boolean) => Promise<void>
+  updateReportingCatalogHeader: (title: string, subtitle: string) => Promise<void>
   uploadLogo: (file: File) => Promise<void>
   resetBranding: () => Promise<void>
 }
@@ -28,6 +29,8 @@ const DEFAULT_BRANDING: SystemSettingsDto = {
   logoPath: '/images/Intamedia_Logo.png',
   reportingModuleTitle: 'سامانه آمار و هوش تجاری',
   reportingModuleSubtitle: 'اداره کل امور مالیاتی استان خوزستان',
+  reportingCatalogTitle: 'کاتالوگ گزارش‌های مصوب و پایگاه‌های داده',
+  reportingCatalogSubtitle: 'مجموعه گزارش‌های استاندارد سازمانی و مجموعه داده‌های بارگذاری شده از اکسل با امکان فیلتر، سفارشی‌سازی و مدیریت چرخه عمر',
   footerCopyrightText: 'تمامی حقوق محفوظ است.',
   footerVersionText: 'v2.0',
   footerBadgeText: 'سامانه رسمی',
@@ -66,6 +69,8 @@ function normalizeBranding(data: SystemSettingsDto): SystemSettingsDto {
   }
   return {
     ...data,
+    reportingCatalogTitle: data.reportingCatalogTitle || DEFAULT_BRANDING.reportingCatalogTitle,
+    reportingCatalogSubtitle: data.reportingCatalogSubtitle ?? DEFAULT_BRANDING.reportingCatalogSubtitle,
     footerCopyrightText: data.footerCopyrightText ?? DEFAULT_BRANDING.footerCopyrightText,
     footerVersionText: data.footerVersionText ?? DEFAULT_BRANDING.footerVersionText,
     footerBadgeText: data.footerBadgeText ?? DEFAULT_BRANDING.footerBadgeText,
@@ -145,6 +150,21 @@ export function BrandingProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
+  const updateReportingCatalogHeader = useCallback(async (title: string, subtitle: string) => {
+    try {
+      setLoading(true)
+      setError(null)
+      const updated = await systemSettingsApi.updateReportingCatalogHeader(title, subtitle)
+      setBranding(normalizeBranding(updated))
+    } catch (err: any) {
+      const msg = err?.response?.data?.error || err?.message || 'خطا در ذخیره عنوان و توضیحات کاتالوگ گزارش‌ها'
+      setError(msg)
+      throw new Error(msg)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
   const uploadLogo = useCallback(async (file: File) => {
     try {
       setLoading(true)
@@ -190,6 +210,7 @@ export function BrandingProvider({ children }: { children: React.ReactNode }) {
         updateBranding,
         setCollapsedMenuExpandMode,
         setShowReportingSubNav,
+        updateReportingCatalogHeader,
         uploadLogo,
         resetBranding,
       }}
@@ -213,6 +234,7 @@ export function useBranding(): BrandingContextType {
       updateBranding: async () => {},
       setCollapsedMenuExpandMode: async () => {},
       setShowReportingSubNav: async () => {},
+      updateReportingCatalogHeader: async () => {},
       uploadLogo: async () => {},
       resetBranding: async () => {},
     }

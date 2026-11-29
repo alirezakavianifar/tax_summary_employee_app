@@ -3,6 +3,7 @@
 import React, { useState } from 'react'
 import { Filter, Search, RotateCcw, BookmarkPlus, ChevronDown, ChevronUp, X, UserCheck } from 'lucide-react'
 import { ReportFilterParameters } from '@/types/reporting'
+import type { QuickFilterOption } from '@/types/sqlServerReport'
 
 interface ReportFilterBarProps {
   filters: ReportFilterParameters
@@ -11,6 +12,7 @@ interface ReportFilterBarProps {
   onReset: () => void
   onSavePreset?: () => void
   departmentsList?: string[]
+  quickFilterOptions?: QuickFilterOption[]
   isLoading?: boolean
 }
 
@@ -21,6 +23,7 @@ export function ReportFilterBar({
   onReset,
   onSavePreset,
   departmentsList = [],
+  quickFilterOptions = [],
   isLoading = false,
 }: ReportFilterBarProps) {
   const [isExpanded, setIsExpanded] = useState(true)
@@ -32,6 +35,22 @@ export function ReportFilterBar({
       pageNumber: 1, // reset page on filter change
     })
   }
+
+  const handleColumnFilterChange = (fieldName: string, value: string) => {
+    const nextMap = { ...(filters.columnFilters || {}) }
+    if (!value) {
+      delete nextMap[fieldName]
+    } else {
+      nextMap[fieldName] = value
+    }
+    onChange({
+      ...filters,
+      columnFilters: nextMap,
+      pageNumber: 1,
+    })
+  }
+
+  const hasActiveColumnFilters = Object.values(filters.columnFilters || {}).some(Boolean)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -45,7 +64,7 @@ export function ReportFilterBar({
         <div className="flex items-center gap-2 text-slate-800 font-bold text-xs sm:text-sm">
           <Filter className="w-4 h-4 text-amber-600" />
           <span>فیلترهای پارامتریک گزارش</span>
-          {(filters.searchTerm || filters.auditorName || filters.shamsiDateFrom || filters.shamsiDateTo || filters.department) && (
+          {(filters.searchTerm || filters.auditorName || filters.shamsiDateFrom || filters.shamsiDateTo || filters.department || hasActiveColumnFilters) && (
             <span className="text-[10px] bg-amber-100 text-amber-800 font-semibold px-2 py-0.5 rounded-full">
               فیلترهای فعال
             </span>
@@ -175,6 +194,31 @@ export function ReportFilterBar({
               />
             </div>
           </div>
+
+          {/* Dynamic Quick Filter Columns */}
+          {quickFilterOptions.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4 pt-3 border-t border-slate-100">
+              {quickFilterOptions.map((opt) => (
+                <div key={opt.fieldName}>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    {opt.persianLabel}
+                  </label>
+                  <select
+                    value={filters.columnFilters?.[opt.fieldName] || ''}
+                    onChange={(e) => handleColumnFilterChange(opt.fieldName, e.target.value)}
+                    className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all bg-white"
+                  >
+                    <option value="">همه مقادیر</option>
+                    {opt.values.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Action buttons */}
           <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">

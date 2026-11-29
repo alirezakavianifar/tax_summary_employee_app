@@ -262,6 +262,14 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Admin,Manager,Employee");
 
+                    b.Property<string>("BadgeText")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ColorTheme")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -288,6 +296,10 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ReportCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Route")
                         .IsRequired()
                         .HasMaxLength(250)
@@ -312,6 +324,8 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("ParentKey");
+
+                    b.HasIndex("ReportCode");
 
                     b.ToTable("MenuSettings", (string)null);
                 });
@@ -1034,6 +1048,9 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                     b.Property<int>("DomainSource")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -1072,6 +1089,9 @@ namespace TaxSummary.Infrastructure.Data.Migrations
 
                     b.HasIndex("DomainSource")
                         .HasDatabaseName("IX_ReportDefinitions_DomainSource");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("IX_ReportDefinitions_ExpiresAt");
 
                     b.HasIndex("IsActive")
                         .HasDatabaseName("IX_ReportDefinitions_IsActive");
@@ -1134,6 +1154,100 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                         .HasDatabaseName("IX_ReportExecutionLogs_UserId");
 
                     b.ToTable("ReportExecutionLogs", (string)null);
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.Reporting.AuditorEvaluationRuleSet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("AdjustmentThreshold")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("AllowNegativeSpeedScore")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AllowedDaysJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("DailyDelayPenalty")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<string>("DefaultEvaluationModel")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("srs");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("EnableLegacySanimModel")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("EnableSrsModel")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<decimal>("GrowthThresholdIndividual")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("GrowthThresholdLegalEntity")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MajorCasesLabel")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("۳۰۰ پرونده مهم");
+
+                    b.Property<string>("MajorCasesTag")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("300Parvande, 100Parvande");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Top300TaxpayersCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("WeightsMatrixJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("AuditorEvaluationRuleSets", (string)null);
                 });
 
             modelBuilder.Entity("TaxSummary.Domain.Entities.Reporting.AuditorPerformanceMetricDefinition", b =>
@@ -1222,6 +1336,140 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                     b.ToTable("AuditorPerformanceMetricDefinitions", (string)null);
                 });
 
+            modelBuilder.Entity("TaxSummary.Domain.Entities.Reporting.ExternalSqlConnection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("SqlAuth");
+
+                    b.Property<int>("ConnectionTimeoutSeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(15);
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DatabaseName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("EncryptConnection")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("EncryptedPassword")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool?>("LastTestSuccess")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("LastTestedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("Port")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ServerAddress")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("TrustServerCertificate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Username")
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ExternalSqlConnections_Name");
+
+                    b.ToTable("ExternalSqlConnections", (string)null);
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.Reporting.ReportDomainCategory", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DisplayOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("IsSystem")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("DisplayOrder");
+
+                    b.HasIndex("IsActive");
+
+                    b.ToTable("ReportCategories", (string)null);
+                });
+
             modelBuilder.Entity("TaxSummary.Domain.Entities.Reporting.SanimAuditAssessment", b =>
                 {
                     b.Property<long>("Id")
@@ -1299,6 +1547,10 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                     b.Property<int>("FiscalYear")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("ImportanceType")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("InitialOfficeName")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -1363,6 +1615,8 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                     b.HasIndex("FinalOfficeName");
 
                     b.HasIndex("FiscalYear");
+
+                    b.HasIndex("ImportanceType");
 
                     b.HasIndex("OfficeId");
 
@@ -1475,6 +1729,103 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                         .HasDatabaseName("IX_SavedReportPresets_User_Report");
 
                     b.ToTable("SavedReportPresets", (string)null);
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.SystemSetting", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CollapsedMenuExpandMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("click");
+
+                    b.Property<string>("FooterBadgeText")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FooterCopyrightText")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FooterLinksJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FooterVersionText")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LogoPath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OrganizationName")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReportingCatalogSubtitle")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("مجموعه گزارش‌های استاندارد سازمانی و مجموعه داده‌های بارگذاری شده از اکسل با امکان فیلتر، سفارشی‌سازی و مدیریت چرخه عمر");
+
+                    b.Property<string>("ReportingCatalogTitle")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("کاتالوگ گزارش‌های مصوب و پایگاه‌های داده");
+
+                    b.Property<string>("ReportingModuleSubtitle")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReportingModuleTitle")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SettingKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("ShowReportingSubNav")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("SystemTitle")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SettingKey")
+                        .IsUnique();
+
+                    b.ToTable("SystemSettings", (string)null);
                 });
 
             modelBuilder.Entity("TaxSummary.Domain.Entities.TaxFinalityStage", b =>
@@ -2170,6 +2521,16 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                 });
 
             modelBuilder.Entity("TaxSummary.Domain.Entities.ReportDefinition", b =>
+                {
+                    b.HasOne("TaxSummary.Domain.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.Reporting.ExternalSqlConnection", b =>
                 {
                     b.HasOne("TaxSummary.Domain.Entities.User", "CreatedByUser")
                         .WithMany()

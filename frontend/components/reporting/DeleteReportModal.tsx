@@ -34,9 +34,13 @@ export function DeleteReportModal({
 
   if (!isOpen || !report) return null
 
+  const isSqlServerReport = report.sourceKind === 'SqlServer'
   const isCustomDataset =
-    report.domainSource === 6 ||
-    report.code.toUpperCase().startsWith('REP_CUSTOM_')
+    !isSqlServerReport &&
+    (report.sourceKind === 'Excel' ||
+      report.domainSource === 6 ||
+      report.code.toUpperCase().startsWith('REP_CUSTOM_'))
+  const isDeletableCustom = isSqlServerReport || isCustomDataset
 
   const handleDelete = async () => {
     setIsProcessing(true)
@@ -84,15 +88,15 @@ export function DeleteReportModal({
       >
         {/* Header */}
         <div className={`flex items-center justify-between border-b px-6 py-4 ${
-          isCustomDataset
+          isDeletableCustom
             ? 'bg-red-50/80 border-red-100 text-red-900'
             : 'bg-amber-50/80 border-amber-100 text-amber-900'
         }`}>
           <div className="flex items-center gap-3">
             <div className={`flex h-10 w-10 items-center justify-center rounded-xl text-white shadow-xs ${
-              isCustomDataset ? 'bg-red-600' : 'bg-amber-600'
+              isDeletableCustom ? 'bg-red-600' : 'bg-amber-600'
             }`}>
-              {isCustomDataset ? (
+              {isDeletableCustom ? (
                 <Trash2 className="h-5 w-5" />
               ) : (
                 <AlertTriangle className="h-5 w-5" />
@@ -100,10 +104,16 @@ export function DeleteReportModal({
             </div>
             <div>
               <h3 className="text-base font-bold">
-                {isCustomDataset ? 'حذف دائمی گزارش و پایگاه داده' : 'مدیریت و بایگانی گزارش سیستمی'}
+                {isSqlServerReport
+                  ? 'حذف گزارش متصل به SQL Server'
+                  : isCustomDataset
+                  ? 'حذف دائمی گزارش و پایگاه داده'
+                  : 'مدیریت و بایگانی گزارش سیستمی'}
               </h3>
               <p className="text-xs opacity-80">
-                {isCustomDataset
+                {isSqlServerReport
+                  ? 'حذف تعریف گزارش از پرتال (بدون تغییر در سرور SQL Server)'
+                  : isCustomDataset
                   ? 'پاک‌سازی کامل جدول SQLite و الگو'
                   : 'تغییر وضعیت نمایش در کاتالوگ پرتال'}
               </p>
@@ -135,11 +145,17 @@ export function DeleteReportModal({
                 {report.code}
               </span>
               <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                isCustomDataset
+                isSqlServerReport
+                  ? 'bg-blue-100 text-blue-700'
+                  : isCustomDataset
                   ? 'bg-purple-100 text-purple-700'
                   : 'bg-blue-100 text-blue-700'
               }`}>
-                {isCustomDataset ? 'داده‌های بارگذاری شده از اکسل' : 'گزارش مصوب پایه سیستمی'}
+                {isSqlServerReport
+                  ? 'گزارش زنده SQL Server'
+                  : isCustomDataset
+                  ? 'داده‌های بارگذاری شده از اکسل'
+                  : 'گزارش مصوب پایه سیستمی'}
               </span>
             </div>
 
@@ -163,7 +179,20 @@ export function DeleteReportModal({
           </div>
 
           {/* Warning / Informational Details */}
-          {isCustomDataset ? (
+          {isSqlServerReport ? (
+            <div className="rounded-xl border border-red-200 bg-red-50/50 p-4 text-xs text-red-800 space-y-2">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-red-600 mt-0.5" />
+                <div className="space-y-1">
+                  <span className="font-bold block">توضیح حذف گزارش SQL Server:</span>
+                  <p className="text-red-700 leading-relaxed">
+                    با تایید این عملیات، تنها تعریف این گزارش از فهرست گزارش‌های پرتال حذف می‌شود و
+                    <strong> هیچ تغییری در جدول یا داده‌های پایگاه داده SQL Server مقصد اعمال نخواهد شد.</strong>
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : isCustomDataset ? (
             <div className="rounded-xl border border-red-200 bg-red-50/50 p-4 text-xs text-red-800 space-y-2">
               <div className="flex items-start gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-red-600 mt-0.5" />
@@ -204,7 +233,7 @@ export function DeleteReportModal({
             انصراف
           </button>
 
-          {isCustomDataset ? (
+          {isDeletableCustom ? (
             <button
               type="button"
               onClick={handleDelete}
@@ -214,12 +243,12 @@ export function DeleteReportModal({
               {isProcessing ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>در حال پاک‌سازی پایگاه داده...</span>
+                  <span>در حال حذف گزارش...</span>
                 </>
               ) : (
                 <>
                   <Trash2 className="h-4 w-4" />
-                  <span>بله، حذف قطعی گزارش و داده‌ها</span>
+                  <span>{isSqlServerReport ? 'بله، حذف گزارش از پرتال' : 'بله، حذف قطعی گزارش و داده‌ها'}</span>
                 </>
               )}
             </button>

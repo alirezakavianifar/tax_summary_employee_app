@@ -75,7 +75,9 @@ public class SystemSettingsService : ISystemSettingsService
                 request.FooterLinksJson,
                 updatedBy,
                 request.CollapsedMenuExpandMode,
-                request.ShowReportingSubNav);
+                request.ShowReportingSubNav,
+                request.ReportingCatalogTitle,
+                request.ReportingCatalogSubtitle);
 
             await _repository.UpdateAsync(setting, cancellationToken);
             _logger.LogInformation("System branding updated by {UpdatedBy}: Org={OrgName}, Title={Title}",
@@ -137,6 +139,47 @@ public class SystemSettingsService : ISystemSettingsService
         {
             _logger.LogError(ex, "خطا در بروزرسانی وضعیت نمایش نوار ناوبری ماژول گزارش‌ها");
             return Result.Failure<SystemSettingsDto>("خطا در بروزرسانی تنظیمات نمایش نوار ناوبری ماژول گزارش‌ها");
+        }
+    }
+
+    public async Task<Result<SystemSettingsDto>> UpdateReportingCatalogHeaderAsync(
+        string title,
+        string? subtitle,
+        string? updatedBy,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var trimmedTitle = title?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(trimmedTitle))
+            {
+                return Result.Failure<SystemSettingsDto>("وارد کردن عنوان کاتالوگ گزارش‌ها الزامی است");
+            }
+            if (trimmedTitle.Length > 250)
+            {
+                return Result.Failure<SystemSettingsDto>("عنوان کاتالوگ گزارش‌ها نمی‌تواند بیش از ۲۵۰ کاراکتر باشد");
+            }
+
+            var trimmedSubtitle = subtitle?.Trim() ?? string.Empty;
+            if (trimmedSubtitle.Length > 500)
+            {
+                return Result.Failure<SystemSettingsDto>("توضیحات کاتالوگ گزارش‌ها نمی‌تواند بیش از ۵۰۰ کاراکتر باشد");
+            }
+
+            var setting = await _repository.GetOrCreateDefaultAsync(cancellationToken);
+            setting.UpdateReportingCatalogHeader(trimmedTitle, trimmedSubtitle, updatedBy);
+
+            await _repository.UpdateAsync(setting, cancellationToken);
+            _logger.LogInformation("Reporting catalog header updated by {UpdatedBy}: Title={Title}",
+                updatedBy ?? "Unknown", setting.ReportingCatalogTitle);
+
+            var dto = MapToDto(setting);
+            return Result.Success(dto);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "خطا در بروزرسانی عنوان و توضیحات کاتالوگ گزارش‌ها");
+            return Result.Failure<SystemSettingsDto>("خطا در بروزرسانی عنوان و توضیحات کاتالوگ گزارش‌ها");
         }
     }
 

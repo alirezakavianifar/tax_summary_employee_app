@@ -19,6 +19,8 @@ public class SystemSettingsDto
     public string LogoPath { get; set; } = string.Empty;
     public string ReportingModuleTitle { get; set; } = string.Empty;
     public string ReportingModuleSubtitle { get; set; } = string.Empty;
+    public string ReportingCatalogTitle { get; set; } = string.Empty;
+    public string ReportingCatalogSubtitle { get; set; } = string.Empty;
     public string FooterCopyrightText { get; set; } = string.Empty;
     public string FooterVersionText { get; set; } = string.Empty;
     public string FooterBadgeText { get; set; } = string.Empty;
@@ -37,6 +39,8 @@ public class UpdateSystemSettingsDto
     public string? LogoPath { get; set; }
     public string ReportingModuleTitle { get; set; } = string.Empty;
     public string ReportingModuleSubtitle { get; set; } = string.Empty;
+    public string? ReportingCatalogTitle { get; set; }
+    public string? ReportingCatalogSubtitle { get; set; }
     public string? FooterCopyrightText { get; set; }
     public string? FooterVersionText { get; set; }
     public string? FooterBadgeText { get; set; }
@@ -53,5 +57,11 @@ public class UpdateMenuExpandModeRequestDto
 public class UpdateReportingSubNavRequestDto
 {
     public bool ShowReportingSubNav { get; set; }
+}
+
+public class UpdateReportingCatalogHeaderRequestDto
+{
+    public string ReportingCatalogTitle { get; set; } = string.Empty;
+    public string? ReportingCatalogSubtitle { get; set; }
 }
 

@@ -1,3 +1,5 @@
+import type { BaseFilterCondition, SqlServerReportSourceConfig } from './sqlServerReport'
+
 export type CustomDatasetDataType = 'string' | 'currency' | 'number' | 'id' | 'year' | 'badge' | 'date'
 
 export interface CustomDatasetColumn {
@@ -53,9 +55,16 @@ export interface TweakCustomReportRequest {
   defaultSortDescending: boolean
   quickFilterColumns: string[]
   columns: CustomDatasetColumn[]
+  baseFilters?: BaseFilterCondition[]
+  officeScopeColumnName?: string | null
+  customSqlQuery?: string | null
 }
 
 export interface CustomDatasetConfig {
+  title?: string
+  description?: string
+  sourceType?: 'Excel' | 'SqlServer'
+  sqlSource?: SqlServerReportSourceConfig | null
   datasetTableName: string
   originalFileName: string
   uploadedSheetName: string

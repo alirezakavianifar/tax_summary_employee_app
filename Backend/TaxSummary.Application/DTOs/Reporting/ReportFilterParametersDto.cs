@@ -16,4 +16,5 @@ public class ReportFilterParametersDto
     public int PageSize { get; set; } = 50;
     public string? SortBy { get; set; }
     public bool SortDescending { get; set; }
+    public Dictionary<string, string>? ColumnFilters { get; set; }
 }

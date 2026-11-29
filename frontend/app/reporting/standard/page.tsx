@@ -24,13 +24,21 @@ import {
   Check,
   AlertTriangle,
   FolderKanban,
+  ChevronUp,
+  ChevronDown,
+  ArrowUpDown,
+  Pencil,
+  Database,
 } from 'lucide-react'
 import { reportCategoriesApi, ReportCategoryItem } from '@/lib/api/reportCategories'
+import { IconTooltipAction, FloatingTooltipBadge } from '@/components/reporting/IconTooltipAction'
 import { ExcelReportUploadModal } from '@/components/reporting/ExcelReportUploadModal'
+import { SqlServerReportModal } from '@/components/reporting/SqlServerReportModal'
 import { ReportTweakDrawer } from '@/components/reporting/ReportTweakDrawer'
 import { DeleteReportModal } from '@/components/reporting/DeleteReportModal'
 import { toPersianDigits, formatIsoToJalali } from '@/lib/jalali'
 import { useAuth } from '@/contexts/AuthContext'
+import { useBranding } from '@/contexts/BrandingContext'
 import { useMenuSettings } from '@/contexts/MenuSettingsContext'
 import { menuSettingsApi } from '@/lib/api/menuSettings'
 
@@ -50,9 +58,62 @@ function formatRemainingTtl(expiresAt?: string | null): string {
   return `${toPersianDigits(diffDays)} روز تا بایگانی`
 }
 
+const CATALOG_HEADER_STORAGE_KEY = 'reporting_standard_catalog_header_expanded'
+const DEFAULT_CATALOG_TITLE = 'کاتالوگ گزارش‌های مصوب و پایگاه‌های داده'
+const DEFAULT_CATALOG_SUBTITLE =
+  'مجموعه گزارش‌های استاندارد سازمانی و مجموعه داده‌های بارگذاری شده از اکسل با امکان فیلتر، سفارشی‌سازی و مدیریت چرخه عمر'
+
 export default function StandardReportsCatalogPage() {
   const { user } = useAuth()
   const isAdmin = user?.role === 'Admin'
+  const { branding, updateReportingCatalogHeader } = useBranding()
+
+  const catalogTitle = branding.reportingCatalogTitle?.trim() || DEFAULT_CATALOG_TITLE
+  const catalogSubtitle = branding.reportingCatalogSubtitle ?? DEFAULT_CATALOG_SUBTITLE
+
+  const [isEditingHeader, setIsEditingHeader] = useState(false)
+  const [headerTitleDraft, setHeaderTitleDraft] = useState('')
+  const [headerSubtitleDraft, setHeaderSubtitleDraft] = useState('')
+  const [savingHeader, setSavingHeader] = useState(false)
+  const [headerEditError, setHeaderEditError] = useState<string | null>(null)
+
+  const handleStartEditHeader = () => {
+    setHeaderTitleDraft(catalogTitle)
+    setHeaderSubtitleDraft(catalogSubtitle)
+    setHeaderEditError(null)
+    setIsEditingHeader(true)
+  }
+
+  const handleCancelEditHeader = () => {
+    setIsEditingHeader(false)
+    setHeaderEditError(null)
+  }
+
+  const handleResetHeaderDraft = () => {
+    setHeaderTitleDraft(DEFAULT_CATALOG_TITLE)
+    setHeaderSubtitleDraft(DEFAULT_CATALOG_SUBTITLE)
+    setHeaderEditError(null)
+  }
+
+  const handleSaveHeader = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmedTitle = headerTitleDraft.trim()
+    const trimmedSubtitle = headerSubtitleDraft.trim()
+    if (!trimmedTitle) {
+      setHeaderEditError('وارد کردن عنوان صفحه الزامی است.')
+      return
+    }
+    try {
+      setSavingHeader(true)
+      setHeaderEditError(null)
+      await updateReportingCatalogHeader(trimmedTitle, trimmedSubtitle)
+      setIsEditingHeader(false)
+    } catch (err: any) {
+      setHeaderEditError(err?.message || 'خطا در ذخیره عنوان و توضیحات صفحه')
+    } finally {
+      setSavingHeader(false)
+    }
+  }
 
   const [reports, setReports] = useState<ReportDefinition[]>([])
   const [categories, setCategories] = useState<ReportCategoryItem[]>([])
@@ -60,15 +121,41 @@ export default function StandardReportsCatalogPage() {
   const [searchTerm, setSearchTerm] = useState<string>('')
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'title'>('newest')
   const [isLoading, setIsLoading] = useState<boolean>(true)
+  const [isHeaderExpanded, setIsHeaderExpanded] = useState<boolean>(true)
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(CATALOG_HEADER_STORAGE_KEY)
+      if (saved !== null) {
+        setIsHeaderExpanded(saved === 'true')
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [])
+
+  const toggleHeaderExpanded = () => {
+    setIsHeaderExpanded((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem(CATALOG_HEADER_STORAGE_KEY, String(next))
+      } catch {
+        // Ignore storage access errors
+      }
+      return next
+    })
+  }
 
   // Modals & Drawers
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false)
+  const [isSqlModalOpen, setIsSqlModalOpen] = useState(false)
   const [tweakReportCode, setTweakReportCode] = useState<string | null>(null)
   const [deleteTargetReport, setDeleteTargetReport] = useState<ReportDefinition | null>(null)
 
   // Menu Settings Integration for Report Assignment
   const { settings, refreshSettings, isActionVisible } = useMenuSettings()
   const canCreateReport = isActionVisible('action_reporting_create_custom_dataset', 'module_reporting')
+  const canCreateSqlReport = isActionVisible('action_reporting_create_sql_report', 'module_reporting')
   const canEditReport = isActionVisible('action_reporting_edit_custom_dataset', 'module_reporting')
   const canDeleteReport = isActionVisible('action_reporting_delete_custom_dataset', 'module_reporting')
   const [pinTargetReport, setPinTargetReport] = useState<ReportDefinition | null>(null)
@@ -150,13 +237,15 @@ export default function StandardReportsCatalogPage() {
   }, [selectedSource, isAdmin])
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && canCreateReport) {
+    if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search)
-      if (params.get('modal') === 'upload') {
+      if (params.get('modal') === 'upload' && canCreateReport) {
         setIsUploadModalOpen(true)
+      } else if (params.get('modal') === 'sql-server' && canCreateSqlReport) {
+        setIsSqlModalOpen(true)
       }
     }
-  }, [canCreateReport])
+  }, [canCreateReport, canCreateSqlReport])
 
   const inactiveCount = reports.filter((r) => !r.isActive).length
 
@@ -218,69 +307,217 @@ export default function StandardReportsCatalogPage() {
   }, [categories, isAdmin, inactiveCount])
 
   return (
-    <div className="space-y-6" dir="rtl">
-      {/* Page Header */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-800 tracking-tight flex items-center gap-2">
-            <FileSpreadsheet className="w-6 h-6 text-amber-600" />
-            کاتالوگ گزارش‌های مصوب و پایگاه‌های داده
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            مجموعه گزارش‌های استاندارد سازمانی و مجموعه داده‌های بارگذاری شده از اکسل با امکان فیلتر، سفارشی‌سازی و مدیریت چرخه عمر
-          </p>
-        </div>
+    <div className={isHeaderExpanded ? 'space-y-6' : 'space-y-3'} dir="rtl">
+      {/* Page Header (Collapsible) */}
+      {isHeaderExpanded ? (
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          {isEditingHeader && isAdmin ? (
+            <form onSubmit={handleSaveHeader} className="flex-1 min-w-0 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="w-5 h-5 text-amber-600 shrink-0" />
+                <input
+                  type="text"
+                  value={headerTitleDraft}
+                  onChange={(e) => setHeaderTitleDraft(e.target.value)}
+                  maxLength={250}
+                  placeholder="عنوان کاتالوگ گزارش‌ها..."
+                  aria-label="عنوان کاتالوگ گزارش‌ها"
+                  autoFocus
+                  className="w-full text-sm sm:text-base font-extrabold text-slate-800 px-3 py-1.5 rounded-xl border border-amber-300 bg-amber-50/30 focus:outline-none focus:ring-2 focus:ring-amber-500/25 focus:border-amber-500"
+                />
+              </div>
 
-        {/* Action Button & Search */}
-        <div className="flex flex-wrap items-center gap-3">
-          {canCreateReport && (
-            <button
-              type="button"
-              onClick={() => setIsUploadModalOpen(true)}
-              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:from-emerald-700 hover:to-teal-700 transition-all cursor-pointer"
-            >
-              <UploadCloud className="h-4 w-4" />
-              <span>ایجاد گزارش جدید از اکسل</span>
-            </button>
+              <textarea
+                rows={2}
+                value={headerSubtitleDraft}
+                onChange={(e) => setHeaderSubtitleDraft(e.target.value)}
+                maxLength={500}
+                placeholder="توضیحات زیرعنوان (اختیاری - برای مخفی‌سازی خالی بگذارید)..."
+                aria-label="توضیحات کاتالوگ گزارش‌ها"
+                className="w-full text-xs text-slate-600 px-3 py-1.5 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 resize-none"
+              />
+
+              {headerEditError && (
+                <div className="text-[11px] font-medium text-rose-600 flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{headerEditError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={savingHeader}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 transition-colors shadow-2xs disabled:opacity-50 cursor-pointer"
+                >
+                  {savingHeader ? (
+                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5" />
+                  )}
+                  <span>ذخیره تغییرات</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={savingHeader}
+                  onClick={handleCancelEditHeader}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>انصراف</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={savingHeader}
+                  onClick={handleResetHeaderDraft}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:text-amber-700 hover:bg-amber-50 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>بازگردانی پیش‌فرض</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-black text-slate-800 tracking-tight flex items-center gap-2 min-w-0">
+                  <FileSpreadsheet className="w-6 h-6 text-amber-600 shrink-0" />
+                  <span>{catalogTitle}</span>
+                </h1>
+                {isAdmin && (
+                  <IconTooltipAction
+                    size="sm"
+                    label="ویرایش عنوان و توضیحات"
+                    onClick={handleStartEditHeader}
+                    className="text-slate-400 hover:text-amber-700 hover:bg-amber-50 border border-transparent hover:border-amber-200"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </IconTooltipAction>
+                )}
+              </div>
+              {catalogSubtitle && (
+                <p className="text-xs text-slate-500 mt-1">
+                  {catalogSubtitle}
+                </p>
+              )}
+            </div>
           )}
 
-          {isAdmin && (
-            <Link
-              href="/admin/report-categories"
-              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
-              title="مدیریت و ویرایش حوزه‌ها و دسته‌بندی‌های کاتالوگ گزارش‌ها"
-            >
-              <FolderKanban className="w-4 h-4 text-amber-600" />
-              <span>مدیریت دسته‌بندی‌ها</span>
-            </Link>
-          )}
+          {/* Action Buttons, Sort & Search */}
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
+            {canCreateReport && (
+              <IconTooltipAction
+                size="md"
+                label="ایجاد گزارش جدید از اکسل"
+                onClick={() => setIsUploadModalOpen(true)}
+                className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-xs hover:from-emerald-700 hover:to-teal-700"
+              >
+                <UploadCloud className="h-4 w-4" />
+              </IconTooltipAction>
+            )}
 
-          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-600 shadow-2xs">
-            <span className="font-bold text-[11px] text-slate-500">مرتب‌سازی:</span>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'title')}
-              aria-label="مرتب‌سازی گزارش‌ها"
-              className="bg-transparent font-bold text-slate-700 text-xs focus:outline-hidden cursor-pointer"
-            >
-              <option value="newest">جدیدترین (تاریخ ایجاد)</option>
-              <option value="oldest">قدیمی‌ترین</option>
-              <option value="title">عنوان (الفبا)</option>
-            </select>
-          </div>
+            {canCreateSqlReport && (
+              <IconTooltipAction
+                size="md"
+                label="ایجاد گزارش زنده از SQL Server"
+                onClick={() => setIsSqlModalOpen(true)}
+                className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs hover:from-blue-700 hover:to-indigo-700"
+              >
+                <Database className="h-4 w-4" />
+              </IconTooltipAction>
+            )}
 
-          <div className="relative w-full sm:w-64">
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="جستجوی عنوان، کد یا شرح..."
-              className="w-full text-xs pr-9 pl-3 py-2 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all bg-white"
-            />
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
+            {isAdmin && (
+              <IconTooltipAction
+                size="md"
+                href="/admin/report-categories"
+                label="مدیریت دسته‌بندی‌ها"
+                ariaLabel="مدیریت و ویرایش حوزه‌ها و دسته‌بندی‌های کاتالوگ گزارش‌ها"
+                className="border border-slate-200 bg-white text-amber-600 hover:bg-slate-50 shadow-2xs"
+              >
+                <FolderKanban className="w-4 h-4" />
+              </IconTooltipAction>
+            )}
+
+            <div className="group/action relative flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 h-9 text-xs text-slate-600 shadow-2xs">
+              <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'title')}
+                aria-label="مرتب‌سازی گزارش‌ها"
+                className="bg-transparent font-bold text-slate-700 text-xs focus:outline-none cursor-pointer"
+              >
+                <option value="newest">جدیدترین (تاریخ ایجاد)</option>
+                <option value="oldest">قدیمی‌ترین</option>
+                <option value="title">عنوان (الفبا)</option>
+              </select>
+              <FloatingTooltipBadge label="مرتب‌سازی" showOnFocusWithin />
+            </div>
+
+            <div className="relative w-full sm:w-56">
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="جستجوی عنوان، کد یا شرح..."
+                className="w-full h-9 text-xs pr-9 pl-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all bg-white"
+              />
+              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
+            </div>
+
+            <IconTooltipAction
+              size="md"
+              label="مخفی‌سازی"
+              ariaLabel="بستن و مخفی‌سازی نوار عنوان و ابزارهای کاتالوگ"
+              ariaExpanded={true}
+              onClick={toggleHeaderExpanded}
+              className="border border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-200 hover:text-amber-800 text-slate-600"
+            >
+              <ChevronUp className="w-4 h-4" />
+            </IconTooltipAction>
           </div>
         </div>
-      </div>
+      ) : (
+        <div className="bg-white px-4 py-2 rounded-xl border border-slate-200/90 shadow-2xs flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <FileSpreadsheet className="w-4 h-4 text-amber-600 shrink-0" />
+            <span className="text-xs sm:text-sm font-extrabold text-slate-800 truncate">
+              {catalogTitle}
+            </span>
+            <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200/70 text-[11px] font-bold font-mono shrink-0">
+              {toPersianDigits(sortedReports.length)} گزارش
+            </span>
+            {searchTerm.trim() && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold">
+                <span>جستجو: «{searchTerm.trim()}»</span>
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="پاک کردن عبارت جستجو"
+                  title="پاک کردن جستجو"
+                  className="p-0.5 rounded hover:bg-amber-200/60 text-amber-700 transition-colors cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleHeaderExpanded}
+            aria-expanded={false}
+            aria-label="نمایش نوار عنوان، جستجو و ابزارهای کاتالوگ"
+            title="نمایش کامل عنوان، جستجو و ابزارهای کاتالوگ"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-800 px-3 py-1.5 text-[11px] font-bold text-slate-700 transition-colors cursor-pointer shrink-0"
+          >
+            <span>نمایش ابزارها و جستجو</span>
+            <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Category Pills */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
@@ -323,7 +560,12 @@ export default function StandardReportsCatalogPage() {
           {sortedReports.map((report) => {
             const domainName = categoriesMap[report.domainSource]?.title || DOMAIN_SOURCE_NAMES_FA[report.domainSource] || 'سازمانی'
             const categoryName = CATEGORY_NAMES_FA[report.category] || 'تحلیلی'
-            const isCustom = report.domainSource === 6 || report.code.startsWith('REP_CUSTOM_')
+            const isSqlServer = report.sourceKind === 'SqlServer'
+            const isCustom =
+              isSqlServer ||
+              report.sourceKind === 'Excel' ||
+              report.domainSource === 6 ||
+              report.code.startsWith('REP_CUSTOM_')
             const isInactive = !report.isActive
 
             return (
@@ -332,6 +574,8 @@ export default function StandardReportsCatalogPage() {
                 className={`min-w-0 group relative rounded-2xl p-5 border shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between ${
                   isInactive
                     ? 'border-slate-300 bg-slate-50/70 opacity-80'
+                    : isSqlServer
+                    ? 'border-blue-200 bg-gradient-to-b from-white to-blue-50/25 hover:border-blue-400'
                     : isCustom
                     ? 'border-emerald-200 bg-gradient-to-b from-white to-emerald-50/20 hover:border-emerald-400'
                     : 'border-slate-200/90 bg-white hover:border-amber-300'
@@ -371,9 +615,18 @@ export default function StandardReportsCatalogPage() {
                         </span>
                       )}
 
+                      {isSqlServer && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border bg-blue-50 text-blue-700 border-blue-200">
+                          <Database className="w-2.5 h-2.5 shrink-0" />
+                          <span>SQL Server زنده</span>
+                        </span>
+                      )}
+
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                          isCustom
+                          isSqlServer
+                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                            : isCustom
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                             : 'bg-amber-50 text-amber-700 border-amber-200'
                         }`}
@@ -420,72 +673,69 @@ export default function StandardReportsCatalogPage() {
                     {isCustom ? (
                       <>
                         {canDeleteReport && (
-                          <button
-                            type="button"
+                          <IconTooltipAction
+                            label="حذف"
+                            ariaLabel="حذف گزارش و پاک‌سازی جدول داده"
                             onClick={() => setDeleteTargetReport(report)}
-                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-600 hover:text-white transition-all shadow-2xs whitespace-nowrap shrink-0"
-                            title="حذف گزارش و پاک‌سازی جدول داده"
+                            className="text-red-600 bg-red-50 hover:bg-red-600 hover:text-white shadow-2xs"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                            <span>حذف</span>
-                          </button>
+                          </IconTooltipAction>
                         )}
 
                         {canEditReport && (
-                          <button
-                            type="button"
+                          <IconTooltipAction
+                            label="ویرایش"
+                            ariaLabel="ویرایش و سفارشی‌سازی ستون‌ها"
                             onClick={() => setTweakReportCode(report.code)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-600 hover:text-white transition-all shadow-2xs whitespace-nowrap shrink-0"
-                            title="ویرایش و سفارشی‌سازی ستون‌ها"
+                            className="text-purple-700 bg-purple-50 hover:bg-purple-600 hover:text-white shadow-2xs"
                           >
                             <SlidersHorizontal className="w-3.5 h-3.5" />
-                            <span>ویرایش</span>
-                          </button>
+                          </IconTooltipAction>
                         )}
                       </>
                     ) : (
                       /* Standard Report Administrative Action: Archive / Reactivate */
                       isAdmin && (
-                        <button
-                          type="button"
+                        <IconTooltipAction
+                          label={report.isActive ? 'بایگانی' : 'فعال‌سازی'}
+                          ariaLabel={report.isActive ? 'بایگانی گزارش' : 'فعال‌سازی مجدد گزارش'}
                           onClick={() => setDeleteTargetReport(report)}
-                          className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-semibold transition-all shadow-2xs whitespace-nowrap shrink-0 ${
+                          className={
                             report.isActive
-                              ? 'text-slate-600 bg-slate-100 hover:bg-amber-100 hover:text-amber-800'
-                              : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-600 hover:text-white'
-                          }`}
-                          title={report.isActive ? 'بایگانی گزارش' : 'فعال‌سازی مجدد گزارش'}
+                              ? 'text-slate-600 bg-slate-100 hover:bg-amber-100 hover:text-amber-800 shadow-2xs'
+                              : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-600 hover:text-white shadow-2xs'
+                          }
                         >
                           {report.isActive ? (
                             <Archive className="w-3.5 h-3.5" />
                           ) : (
                             <RotateCcw className="w-3.5 h-3.5" />
                           )}
-                          <span>{report.isActive ? 'بایگانی' : 'فعال‌سازی'}</span>
-                        </button>
+                        </IconTooltipAction>
                       )
                     )}
 
                     {/* Admin Add to Menu action */}
                     {isAdmin && (
                       isReportInMenu(report.code) ? (
-                        <span
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 shadow-2xs whitespace-nowrap shrink-0"
-                          title="این گزارش در حال حاضر در منوی گزارش‌ها موجود است"
+                        <IconTooltipAction
+                          asStatus
+                          label="در منو"
+                          ariaLabel="این گزارش در حال حاضر در منوی گزارش‌ها موجود است"
+                          className="text-emerald-700 bg-emerald-50 border border-emerald-200 shadow-2xs"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span className="hidden sm:inline">در منو</span>
-                        </span>
+                        </IconTooltipAction>
                       ) : (
-                        <button
-                          type="button"
+                        <IconTooltipAction
+                          label="افزودن به منو"
+                          ariaLabel="افزودن و تخصیص مستقیم این گزارش به منوی سامانه گزارش‌ها"
                           onClick={() => handleOpenPinModal(report)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-600 hover:text-white transition-all shadow-2xs whitespace-nowrap shrink-0"
-                          title="افزودن و تخصیص مستقیم این گزارش به منوی سامانه گزارش‌ها"
+                          className="text-amber-700 bg-amber-50 hover:bg-amber-600 hover:text-white shadow-2xs"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          <span>افزودن به منو</span>
-                        </button>
+                        </IconTooltipAction>
                       )
                     )}
 
@@ -508,6 +758,18 @@ export default function StandardReportsCatalogPage() {
       <ExcelReportUploadModal
         isOpen={isUploadModalOpen && canCreateReport}
         onClose={() => setIsUploadModalOpen(false)}
+        onReportCreated={() => {
+          loadCatalog()
+        }}
+        onOpenTweakStudio={(code) => {
+          setTweakReportCode(code)
+        }}
+      />
+
+      {/* SQL Server Live Report Wizard Modal */}
+      <SqlServerReportModal
+        isOpen={isSqlModalOpen && canCreateSqlReport}
+        onClose={() => setIsSqlModalOpen(false)}
         onReportCreated={() => {
           loadCatalog()
         }}

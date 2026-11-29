@@ -41,6 +41,21 @@ export const systemSettingsApi = {
   },
 
   /**
+   * Updates the title and subtitle displayed on /reporting/standard.
+   * Requires Admin role.
+   */
+  async updateReportingCatalogHeader(
+    reportingCatalogTitle: string,
+    reportingCatalogSubtitle: string
+  ): Promise<SystemSettingsDto> {
+    const response = await apiClient.put<SystemSettingsDto>('/system-settings/reporting-catalog-header', {
+      reportingCatalogTitle,
+      reportingCatalogSubtitle,
+    })
+    return response.data
+  },
+
+  /**
    * Uploads a new logo image file.
    * Requires Admin role.
    */

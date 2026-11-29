@@ -38,6 +38,16 @@ public class SystemSettingConfiguration : IEntityTypeConfiguration<SystemSetting
             .IsRequired()
             .HasMaxLength(250);
 
+        builder.Property(x => x.ReportingCatalogTitle)
+            .IsRequired()
+            .HasMaxLength(250)
+            .HasDefaultValue(SystemSetting.DefaultReportingCatalogTitle);
+
+        builder.Property(x => x.ReportingCatalogSubtitle)
+            .IsRequired()
+            .HasMaxLength(500)
+            .HasDefaultValue(SystemSetting.DefaultReportingCatalogSubtitle);
+
         builder.Property(x => x.FooterCopyrightText)
             .IsRequired()
             .HasMaxLength(500);

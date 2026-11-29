@@ -1321,6 +1321,8 @@ public static class DbInitializer
                     ""LogoPath"" TEXT NOT NULL,
                     ""ReportingModuleTitle"" TEXT NOT NULL,
                     ""ReportingModuleSubtitle"" TEXT NOT NULL,
+                    ""ReportingCatalogTitle"" TEXT NOT NULL DEFAULT 'کاتالوگ گزارش‌های مصوب و پایگاه‌های داده',
+                    ""ReportingCatalogSubtitle"" TEXT NOT NULL DEFAULT 'مجموعه گزارش‌های استاندارد سازمانی و مجموعه داده‌های بارگذاری شده از اکسل با امکان فیلتر، سفارشی‌سازی و مدیریت چرخه عمر',
                     ""FooterCopyrightText"" TEXT NOT NULL DEFAULT 'تمامی حقوق محفوظ است.',
                     ""FooterVersionText"" TEXT NOT NULL DEFAULT 'v2.0',
                     ""FooterBadgeText"" TEXT NOT NULL DEFAULT 'سامانه رسمی',
@@ -1374,6 +1376,18 @@ public static class DbInitializer
                 if (!systemSettingColumns.Contains("ShowReportingSubNav"))
                 {
                     command.CommandText = "ALTER TABLE SystemSettings ADD COLUMN ShowReportingSubNav INTEGER NOT NULL DEFAULT 1;";
+                    await command.ExecuteNonQueryAsync();
+                }
+                if (!systemSettingColumns.Contains("ReportingCatalogTitle"))
+                {
+                    var defaultCatalogTitle = SystemSetting.DefaultReportingCatalogTitle.Replace("'", "''");
+                    command.CommandText = $"ALTER TABLE SystemSettings ADD COLUMN ReportingCatalogTitle TEXT NOT NULL DEFAULT '{defaultCatalogTitle}';";
+                    await command.ExecuteNonQueryAsync();
+                }
+                if (!systemSettingColumns.Contains("ReportingCatalogSubtitle"))
+                {
+                    var defaultCatalogSubtitle = SystemSetting.DefaultReportingCatalogSubtitle.Replace("'", "''");
+                    command.CommandText = $"ALTER TABLE SystemSettings ADD COLUMN ReportingCatalogSubtitle TEXT NOT NULL DEFAULT '{defaultCatalogSubtitle}';";
                     await command.ExecuteNonQueryAsync();
                 }
             }
@@ -1459,12 +1473,41 @@ public static class DbInitializer
             ";
             await command.ExecuteNonQueryAsync();
 
+            // Ensure ExternalSqlConnections table exists
+            command.CommandText = @"
+                CREATE TABLE IF NOT EXISTS ""ExternalSqlConnections"" (
+                    ""Id"" TEXT NOT NULL CONSTRAINT ""PK_ExternalSqlConnections"" PRIMARY KEY,
+                    ""Name"" TEXT NOT NULL,
+                    ""ServerAddress"" TEXT NOT NULL,
+                    ""Port"" INTEGER NULL,
+                    ""DatabaseName"" TEXT NOT NULL,
+                    ""AuthType"" TEXT NOT NULL DEFAULT 'SqlAuth',
+                    ""Username"" TEXT NULL,
+                    ""EncryptedPassword"" TEXT NULL,
+                    ""EncryptConnection"" INTEGER NOT NULL DEFAULT 1,
+                    ""TrustServerCertificate"" INTEGER NOT NULL DEFAULT 1,
+                    ""ConnectionTimeoutSeconds"" INTEGER NOT NULL DEFAULT 15,
+                    ""IsActive"" INTEGER NOT NULL DEFAULT 1,
+                    ""LastTestedAt"" TEXT NULL,
+                    ""LastTestSuccess"" INTEGER NULL,
+                    ""CreatedByUserId"" TEXT NULL,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NULL,
+                    CONSTRAINT ""FK_ExternalSqlConnections_Users_CreatedByUserId"" FOREIGN KEY (""CreatedByUserId"") REFERENCES ""Users"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ExternalSqlConnections_Name"" ON ""ExternalSqlConnections"" (""Name"");
+                CREATE INDEX IF NOT EXISTS ""IX_ExternalSqlConnections_CreatedByUserId"" ON ""ExternalSqlConnections"" (""CreatedByUserId"");
+            ";
+            await command.ExecuteNonQueryAsync();
+
             // Record migrations as applied in __EFMigrationsHistory
             command.CommandText = @"
                 INSERT OR IGNORE INTO ""__EFMigrationsHistory"" (""MigrationId"", ""ProductVersion"")
                 VALUES ('20261102050338_AddExecutiveServiceDatesAndPerformanceMetrics', '8.0.0');
                 INSERT OR IGNORE INTO ""__EFMigrationsHistory"" (""MigrationId"", ""ProductVersion"")
-                VALUES ('20261102064430_AddSystemicAuditPerformanceMetrics', '8.0.0');";
+                VALUES ('20261102064430_AddSystemicAuditPerformanceMetrics', '8.0.0');
+                INSERT OR IGNORE INTO ""__EFMigrationsHistory"" (""MigrationId"", ""ProductVersion"")
+                VALUES ('20261129045146_AddExternalSqlConnections', '8.0.1');";
             await command.ExecuteNonQueryAsync();
         }
         catch (Exception ex)

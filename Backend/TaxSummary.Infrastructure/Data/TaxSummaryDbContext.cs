@@ -53,6 +53,7 @@ public class TaxSummaryDbContext : DbContext
     public DbSet<SanimAuditAssessment> SanimAuditAssessments => Set<SanimAuditAssessment>();
     public DbSet<AuditorPerformanceMetricDefinition> AuditorPerformanceMetricDefinitions => Set<AuditorPerformanceMetricDefinition>();
     public DbSet<AuditorEvaluationRuleSet> AuditorEvaluationRuleSets => Set<AuditorEvaluationRuleSet>();
+    public DbSet<ExternalSqlConnection> ExternalSqlConnections => Set<ExternalSqlConnection>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -12,6 +12,7 @@ public class ReportDefinitionDto
     public ReportCategory Category { get; set; }
     public ReportType Type { get; set; }
     public bool IsSystemReport { get; set; }
+    public string SourceKind { get; set; } = "System"; // "System" | "Excel" | "SqlServer"
     public bool IsActive { get; set; }
     public string? RequiredRole { get; set; }
     public DateTime? ExpiresAt { get; set; }

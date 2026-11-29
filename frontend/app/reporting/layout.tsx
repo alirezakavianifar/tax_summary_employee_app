@@ -44,6 +44,7 @@ const DEFAULT_REPORTING_SUBTITLE = 'سامانه آمار و هوش تجاری'
 const EXCLUDED_SUBNAV_ACTION_KEYS = new Set([
   'action_reporting_export',
   'action_reporting_create_custom_dataset',
+  'action_reporting_create_sql_report',
   'action_reporting_edit_custom_dataset',
   'action_reporting_delete_custom_dataset',
 ])

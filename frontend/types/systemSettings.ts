@@ -15,6 +15,8 @@ export interface SystemSettingsDto {
   logoPath: string
   reportingModuleTitle: string
   reportingModuleSubtitle: string
+  reportingCatalogTitle?: string
+  reportingCatalogSubtitle?: string
   footerCopyrightText: string
   footerVersionText: string
   footerBadgeText: string
@@ -32,6 +34,8 @@ export interface UpdateSystemSettingsPayload {
   logoPath?: string
   reportingModuleTitle: string
   reportingModuleSubtitle: string
+  reportingCatalogTitle?: string
+  reportingCatalogSubtitle?: string
   footerCopyrightText?: string
   footerVersionText?: string
   footerBadgeText?: string
@@ -46,5 +50,10 @@ export interface UpdateMenuExpandModePayload {
 
 export interface UpdateReportingSubNavPayload {
   showReportingSubNav: boolean
+}
+
+export interface UpdateReportingCatalogHeaderPayload {
+  reportingCatalogTitle: string
+  reportingCatalogSubtitle?: string
 }
 

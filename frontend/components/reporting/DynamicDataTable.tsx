@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react'
 import { ReportColumnMetadata } from '@/types/reporting'
-import { ArrowUpDown, ArrowUp, ArrowDown, ChevronRight, ChevronLeft, Award } from 'lucide-react'
+import { ArrowUpDown, ArrowUp, ArrowDown, ChevronRight, ChevronLeft, Award, Eye } from 'lucide-react'
 import { toPersianDigits } from '@/lib/jalali'
 import { AuditorScorecardDrawer } from './AuditorScorecardDrawer'
 
@@ -19,6 +19,7 @@ interface DynamicDataTableProps {
   onSortChange?: (field: string) => void
   onPageChange?: (newPage: number) => void
   onPageSizeChange?: (newSize: number) => void
+  onRowClick?: (row: Record<string, any>, rowNumber: number) => void
   isLoading?: boolean
   emptyMessage?: string
 }
@@ -36,6 +37,7 @@ export function DynamicDataTable({
   onSortChange,
   onPageChange,
   onPageSizeChange,
+  onRowClick,
   isLoading = false,
   emptyMessage = 'هیچ رکوردی منطبق با فیلترهای مشخص‌شده یافت نشد',
 }: DynamicDataTableProps) {
@@ -107,14 +109,16 @@ export function DynamicDataTable({
           </span>
         )
 
-      case 'currency':
+      case 'currency': {
+        const numVal = typeof val === 'number' ? val : Number(val)
         return (
           <span className="font-mono font-bold text-slate-800" dir="ltr">
-            {typeof val === 'number' ? val.toLocaleString('fa-IR') : Number(val).toLocaleString('fa-IR')}
+            {Number.isFinite(numVal) ? numVal.toLocaleString('fa-IR') : String(val)}
           </span>
         )
+      }
 
-      case 'number':
+      case 'number': {
         if (isNonGroupedDigitsField(col, val)) {
           return (
             <span className="font-mono font-semibold text-slate-700" dir="ltr">
@@ -122,11 +126,13 @@ export function DynamicDataTable({
             </span>
           )
         }
+        const numVal = typeof val === 'number' ? val : Number(val)
         return (
           <span className="font-mono font-semibold text-slate-700" dir="ltr">
-            {typeof val === 'number' ? val.toLocaleString('fa-IR') : Number(val).toLocaleString('fa-IR')}
+            {Number.isFinite(numVal) ? numVal.toLocaleString('fa-IR') : String(val)}
           </span>
         )
+      }
 
       case 'badge':
         return (
@@ -242,10 +248,30 @@ export function DynamicDataTable({
                 return (
                   <tr
                     key={rIdx}
-                    className="hover:bg-amber-50/40 transition-colors odd:bg-white even:bg-slate-50/50"
+                    onClick={(e) => {
+                      if (!onRowClick) return
+                      const target = e.target as HTMLElement
+                      if (target.closest('button, a, input, select')) return
+                      onRowClick(row, rowNumber)
+                    }}
+                    className={`hover:bg-amber-50/40 transition-colors odd:bg-white even:bg-slate-50/50 ${
+                      onRowClick ? 'cursor-pointer' : ''
+                    }`}
                   >
                     <td className="py-2.5 px-3.5 text-center font-mono text-[11px] text-slate-400">
-                      {rowNumber}
+                      <div className="inline-flex items-center justify-center gap-1">
+                        <span>{rowNumber}</span>
+                        {onRowClick && (
+                          <button
+                            type="button"
+                            onClick={() => onRowClick(row, rowNumber)}
+                            title="مشاهده جزئیات کامل رکورد"
+                            className="p-0.5 rounded text-slate-400 hover:text-amber-700 hover:bg-amber-100/70 transition-colors no-print cursor-pointer"
+                          >
+                            <Eye className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                     {visibleColumns.map((col) => (
                       <td

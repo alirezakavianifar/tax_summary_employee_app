@@ -74,6 +74,8 @@ export const ACTION_ROUTE_MAP: Record<string, string> = {
   '/reporting/saved': 'action_reporting_saved',
   '/reporting/standard?modal=upload': 'action_reporting_create_custom_dataset',
   'action_reporting_create_custom_dataset': 'action_reporting_create_custom_dataset',
+  '/reporting/standard?modal=sql-server': 'action_reporting_create_sql_report',
+  'action_reporting_create_sql_report': 'action_reporting_create_sql_report',
   'action_reporting_view_dashboard': 'action_reporting_view_dashboard',
   'action_reporting_standard_reports': 'action_reporting_standard_reports',
   'action_reporting_builder': 'action_reporting_builder',

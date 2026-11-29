@@ -173,5 +173,34 @@ public class SystemSettingsServiceTests
         result.Value.FooterBadgeText.Should().Be("سامانه رسمی");
         _mockRepo.Verify(r => r.UpdateAsync(It.IsAny<SystemSetting>(), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task UpdateReportingCatalogHeaderAsync_WithValidData_ShouldUpdateAndReturnDto()
+    {
+        // Arrange
+        var setting = SystemSetting.CreateDefault();
+        _mockRepo.Setup(r => r.GetOrCreateDefaultAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(setting);
+
+        // Act
+        var result = await _service.UpdateReportingCatalogHeaderAsync("عنوان سفارشی کاتالوگ", "توضیحات جدید", "admin");
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.ReportingCatalogTitle.Should().Be("عنوان سفارشی کاتالوگ");
+        result.Value.ReportingCatalogSubtitle.Should().Be("توضیحات جدید");
+        _mockRepo.Verify(r => r.UpdateAsync(It.IsAny<SystemSetting>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateReportingCatalogHeaderAsync_WithEmptyTitle_ShouldReturnFailure()
+    {
+        // Act
+        var result = await _service.UpdateReportingCatalogHeaderAsync("   ", "توضیحات", "admin");
+
+        // Assert
+        result.IsFailure.Should().BeTrue();
+        result.Error.Should().Contain("عنوان کاتالوگ گزارش‌ها الزامی است");
+    }
 }
 

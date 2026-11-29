@@ -11,6 +11,8 @@ public class SystemSetting
     public const string DefaultLogoPath = "/images/Intamedia_Logo.png";
     public const string DefaultReportingModuleTitle = "سامانه آمار و هوش تجاری";
     public const string DefaultReportingModuleSubtitle = "اداره کل امور مالیاتی استان خوزستان";
+    public const string DefaultReportingCatalogTitle = "کاتالوگ گزارش‌های مصوب و پایگاه‌های داده";
+    public const string DefaultReportingCatalogSubtitle = "مجموعه گزارش‌های استاندارد سازمانی و مجموعه داده‌های بارگذاری شده از اکسل با امکان فیلتر، سفارشی‌سازی و مدیریت چرخه عمر";
     public const string DefaultFooterCopyrightText = "تمامی حقوق محفوظ است.";
     public const string DefaultFooterVersionText = "v2.0";
     public const string DefaultFooterBadgeText = "سامانه رسمی";
@@ -25,6 +27,8 @@ public class SystemSetting
     public string LogoPath { get; private set; } = DefaultLogoPath;
     public string ReportingModuleTitle { get; private set; } = DefaultReportingModuleTitle;
     public string ReportingModuleSubtitle { get; private set; } = DefaultReportingModuleSubtitle;
+    public string ReportingCatalogTitle { get; private set; } = DefaultReportingCatalogTitle;
+    public string ReportingCatalogSubtitle { get; private set; } = DefaultReportingCatalogSubtitle;
     public string FooterCopyrightText { get; private set; } = DefaultFooterCopyrightText;
     public string FooterVersionText { get; private set; } = DefaultFooterVersionText;
     public string FooterBadgeText { get; private set; } = DefaultFooterBadgeText;
@@ -47,6 +51,8 @@ public class SystemSetting
             LogoPath = DefaultLogoPath,
             ReportingModuleTitle = DefaultReportingModuleTitle,
             ReportingModuleSubtitle = DefaultReportingModuleSubtitle,
+            ReportingCatalogTitle = DefaultReportingCatalogTitle,
+            ReportingCatalogSubtitle = DefaultReportingCatalogSubtitle,
             FooterCopyrightText = DefaultFooterCopyrightText,
             FooterVersionText = DefaultFooterVersionText,
             FooterBadgeText = DefaultFooterBadgeText,
@@ -69,7 +75,9 @@ public class SystemSetting
         string? footerLinksJson,
         string? updatedBy,
         string? collapsedMenuExpandMode = null,
-        bool? showReportingSubNav = null)
+        bool? showReportingSubNav = null,
+        string? reportingCatalogTitle = null,
+        string? reportingCatalogSubtitle = null)
     {
         OrganizationName = string.IsNullOrWhiteSpace(organizationName) ? DefaultOrganizationName : organizationName.Trim();
         SystemTitle = string.IsNullOrWhiteSpace(systemTitle) ? DefaultSystemTitle : systemTitle.Trim();
@@ -79,6 +87,14 @@ public class SystemSetting
         }
         ReportingModuleTitle = string.IsNullOrWhiteSpace(reportingModuleTitle) ? DefaultReportingModuleTitle : reportingModuleTitle.Trim();
         ReportingModuleSubtitle = string.IsNullOrWhiteSpace(reportingModuleSubtitle) ? DefaultReportingModuleSubtitle : reportingModuleSubtitle.Trim();
+        if (!string.IsNullOrWhiteSpace(reportingCatalogTitle))
+        {
+            ReportingCatalogTitle = reportingCatalogTitle.Trim();
+        }
+        if (reportingCatalogSubtitle != null)
+        {
+            ReportingCatalogSubtitle = reportingCatalogSubtitle.Trim();
+        }
         FooterCopyrightText = footerCopyrightText != null ? footerCopyrightText.Trim() : DefaultFooterCopyrightText;
         FooterVersionText = footerVersionText != null ? footerVersionText.Trim() : string.Empty;
         FooterBadgeText = footerBadgeText != null ? footerBadgeText.Trim() : string.Empty;
@@ -112,6 +128,14 @@ public class SystemSetting
         UpdatedBy = updatedBy;
     }
 
+    public void UpdateReportingCatalogHeader(string? title, string? subtitle, string? updatedBy)
+    {
+        ReportingCatalogTitle = string.IsNullOrWhiteSpace(title) ? DefaultReportingCatalogTitle : title.Trim();
+        ReportingCatalogSubtitle = subtitle != null ? subtitle.Trim() : string.Empty;
+        UpdatedAt = DateTime.UtcNow;
+        UpdatedBy = updatedBy;
+    }
+
     public void UpdateLogo(string logoPath, string? updatedBy)
     {
         if (!string.IsNullOrWhiteSpace(logoPath))
@@ -129,6 +153,8 @@ public class SystemSetting
         LogoPath = DefaultLogoPath;
         ReportingModuleTitle = DefaultReportingModuleTitle;
         ReportingModuleSubtitle = DefaultReportingModuleSubtitle;
+        ReportingCatalogTitle = DefaultReportingCatalogTitle;
+        ReportingCatalogSubtitle = DefaultReportingCatalogSubtitle;
         FooterCopyrightText = DefaultFooterCopyrightText;
         FooterVersionText = DefaultFooterVersionText;
         FooterBadgeText = DefaultFooterBadgeText;

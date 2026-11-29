@@ -23,6 +23,12 @@ public class UpdateSystemSettingsDtoValidator : AbstractValidator<UpdateSystemSe
             .NotEmpty().WithMessage("وارد کردن زیرعنوان ماژول الزامی است")
             .MaximumLength(250).WithMessage("زیرعنوان ماژول نمی‌تواند بیش از ۲۵۰ کاراکتر باشد");
 
+        RuleFor(x => x.ReportingCatalogTitle)
+            .MaximumLength(250).WithMessage("عنوان کاتالوگ گزارش‌ها نمی‌تواند بیش از ۲۵۰ کاراکتر باشد");
+
+        RuleFor(x => x.ReportingCatalogSubtitle)
+            .MaximumLength(500).WithMessage("توضیحات کاتالوگ گزارش‌ها نمی‌تواند بیش از ۵۰۰ کاراکتر باشد");
+
         RuleFor(x => x.FooterCopyrightText)
             .MaximumLength(500).WithMessage("متن کپی‌رایت فوتر نمی‌تواند بیش از ۵۰۰ کاراکتر باشد");
 

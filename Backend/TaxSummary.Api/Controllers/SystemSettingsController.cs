@@ -114,6 +114,35 @@ public class SystemSettingsController : ControllerBase
     }
 
     /// <summary>
+    /// Updates the title and subtitle displayed on the /reporting/standard catalog page.
+    /// Restricted to administrators.
+    /// </summary>
+    [HttpPut("reporting-catalog-header")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(SystemSettingsDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<SystemSettingsDto>> UpdateReportingCatalogHeader(
+        [FromBody] UpdateReportingCatalogHeaderRequestDto request,
+        CancellationToken ct = default)
+    {
+        if (request == null)
+        {
+            return BadRequest(new { error = "درخواست نامعتبر است" });
+        }
+
+        var updatedBy = User.FindFirst(ClaimTypes.Name)?.Value ?? User.FindFirst("username")?.Value;
+        var result = await _systemSettingsService.UpdateReportingCatalogHeaderAsync(
+            request.ReportingCatalogTitle,
+            request.ReportingCatalogSubtitle,
+            updatedBy,
+            ct);
+        if (result.IsFailure)
+        {
+            return BadRequest(new { error = result.Error });
+        }
+        return Ok(result.Value);
+    }
+
+    /// <summary>
     /// Uploads a new organization logo image and updates system branding.
     /// Restricted to administrators.
     /// </summary>

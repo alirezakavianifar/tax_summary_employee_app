@@ -59,10 +59,17 @@ public class TweakCustomReportRequestDto
     public bool DefaultSortDescending { get; set; }
     public List<string> QuickFilterColumns { get; set; } = new();
     public List<CustomDatasetColumnDto> Columns { get; set; } = new();
+    public List<DynamicFilterConditionDto>? BaseFilters { get; set; }
+    public string? OfficeScopeColumnName { get; set; }
+    public string? CustomSqlQuery { get; set; }
 }
 
 public class CustomDatasetConfigJsonDto
 {
+    public string? Title { get; set; }
+    public string? Description { get; set; }
+    public string SourceType { get; set; } = "Excel"; // "Excel" | "SqlServer"
+    public SqlServerReportSourceConfigDto? SqlSource { get; set; }
     public string DatasetTableName { get; set; } = string.Empty;
     public string OriginalFileName { get; set; } = string.Empty;
     public string UploadedSheetName { get; set; } = string.Empty;

@@ -21,10 +21,16 @@ import {
   Check,
   Clock,
   Shield,
+  Building2,
+  Code2,
 } from 'lucide-react'
 import { customDatasetApi } from '@/lib/api/customDataset'
+import { sqlServerReportApi } from '@/lib/api/sqlServerReport'
 import { reportCategoriesApi, ReportCategoryItem } from '@/lib/api/reportCategories'
 import { ORGANIZATIONAL_ROLES, toggleRoleSelection } from '@/lib/constants/menuRoles'
+import { useAuth } from '@/contexts/AuthContext'
+import { BaseFiltersEditor } from '@/components/reporting/BaseFiltersEditor'
+import type { BaseFilterCondition } from '@/types/sqlServerReport'
 import {
   CustomDatasetConfig,
   CustomDatasetColumn,
@@ -47,18 +53,25 @@ export function ReportTweakDrawer({
   onClose,
   onSaved,
 }: ReportTweakDrawerProps) {
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'Admin'
   const { isActionVisible } = useMenuSettings()
   const canDeleteReport = isActionVisible('action_reporting_delete_custom_dataset', 'module_reporting')
   const [isLoading, setIsLoading] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [isSyncingSchema, setIsSyncingSchema] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   // Report config
   const [config, setConfig] = useState<CustomDatasetConfig | null>(null)
   const [reportTitle, setReportTitle] = useState('')
+  const [reportDescription, setReportDescription] = useState('')
   const [columns, setColumns] = useState<CustomDatasetColumn[]>([])
   const [quickFilters, setQuickFilters] = useState<string[]>([])
+  const [baseFilters, setBaseFilters] = useState<BaseFilterCondition[]>([])
+  const [officeScopeColumnName, setOfficeScopeColumnName] = useState<string>('')
+  const [customSqlQuery, setCustomSqlQuery] = useState<string>('')
   const [defaultSortField, setDefaultSortField] = useState<string>('')
   const [defaultSortDescending, setDefaultSortDescending] = useState(true)
   const [validityExtensionDays, setValidityExtensionDays] = useState<number | null | 'remove'>(null)
@@ -94,10 +107,15 @@ export function ReportTweakDrawer({
         reportCategoriesApi.getActive().catch(() => [] as ReportCategoryItem[]),
       ])
       setConfig(data)
+      setReportTitle(data.title || '')
+      setReportDescription(data.description || '')
       setCategories(cats || [])
       setSelectedCategory(data.domainSource || 6)
       setColumns(data.columns)
       setQuickFilters(data.quickFilterColumns || [])
+      setBaseFilters(data.sqlSource?.baseFilters || [])
+      setOfficeScopeColumnName(data.sqlSource?.officeScopeColumnName || '')
+      setCustomSqlQuery(data.sqlSource?.customSqlQuery || '')
       setDefaultSortField(data.defaultSortField || '')
       setDefaultSortDescending(data.defaultSortDescending ?? true)
       if (data.requiredRole && data.requiredRole.trim()) {
@@ -205,6 +223,7 @@ export function ReportTweakDrawer({
 
     const payload: TweakCustomReportRequest = {
       title: reportTitle.trim() || reportCode,
+      description: reportDescription.trim() || undefined,
       domainSource: selectedCategory || undefined,
       defaultSortField,
       defaultSortDescending,
@@ -212,6 +231,14 @@ export function ReportTweakDrawer({
       columns,
       requiredRole: isRoleRestricted && selectedRoles.length > 0 ? selectedRoles.join(',') : '',
       validityDays: validityExtensionDays === 'remove' ? -1 : (validityExtensionDays ?? undefined),
+      ...(config?.sourceType === 'SqlServer'
+        ? {
+            baseFilters,
+            officeScopeColumnName,
+            customSqlQuery:
+              isAdmin && config.sqlSource?.queryMode === 'CustomSelect' ? customSqlQuery : undefined,
+          }
+        : {}),
     }
 
     try {
@@ -225,6 +252,25 @@ export function ReportTweakDrawer({
       setErrorMessage(err.response?.data?.error || err.message || 'خطا در ذخیره تنظیمات گزارش')
     } finally {
       setIsSaving(false)
+    }
+  }
+
+  const handleSyncSchema = async () => {
+    if (!reportCode) return
+    setIsSyncingSchema(true)
+    setErrorMessage(null)
+    setSuccessMessage(null)
+    try {
+      const res = await sqlServerReportApi.syncSchema(reportCode)
+      setColumns(res.columns)
+      if (onSaved) onSaved()
+      setSuccessMessage(
+        `همگام‌سازی ستون‌ها انجام شد (${toPersianDigits(res.addedCount)} ستون جدید افزوده و ${toPersianDigits(res.removedCount)} ستون حذف‌شده پاک گردید).`
+      )
+    } catch (err: any) {
+      setErrorMessage(err.response?.data?.error || err.message || 'خطا در همگام‌سازی ساختار ستون‌ها با SQL Server')
+    } finally {
+      setIsSyncingSchema(false)
     }
   }
 
@@ -623,34 +669,129 @@ export function ReportTweakDrawer({
                   })}
                 </div>
               </div>
+
+              {config?.sourceType === 'SqlServer' && (
+                <>
+                  {/* Office Row-Level Scoping */}
+                  <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                          <Building2 className="h-4 w-4 text-blue-600" />
+                          <span>محدودسازی سطری بر اساس اداره کاربر (Office Scoping)</span>
+                        </h4>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          کاربران غیرمدیر صرفاً رکوردهای منطبق با ادارات مجاز خود در این ستون را مشاهده می‌کنند.
+                        </p>
+                      </div>
+                      <select
+                        value={officeScopeColumnName}
+                        onChange={(e) => setOfficeScopeColumnName(e.target.value)}
+                        className="sm:w-64 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                      >
+                        <option value="">بدون محدودیت اداره (سراسری)</option>
+                        {columns.map((c) => (
+                          <option key={c.fieldName} value={c.fieldName}>
+                            {c.persianLabel} ({c.originalHeader})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Base Pre-Filters */}
+                  <BaseFiltersEditor
+                    columns={columns}
+                    filters={baseFilters}
+                    onChange={setBaseFilters}
+                    accentColor="purple"
+                  />
+                </>
+              )}
             </div>
           )}
 
           {/* TAB 3: Maintenance & Lifecycle */}
           {!isLoading && activeTab === 'maintenance' && (
             <div className="space-y-6">
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                <h4 className="mb-2 text-sm font-bold text-slate-800">اطلاعات جدول داده پایگاه داده</h4>
-                <div className="grid grid-cols-2 gap-4 text-xs sm:grid-cols-3">
-                  <div className="rounded-lg bg-slate-50 p-3">
-                    <span className="text-slate-400 block mb-1">نام جدول در SQLite:</span>
-                    <span className="font-mono font-bold text-slate-800" dir="ltr">
-                      {config?.datasetTableName}
-                    </span>
-                  </div>
-                  <div className="rounded-lg bg-slate-50 p-3">
-                    <span className="text-slate-400 block mb-1">تعداد کل رکوردها:</span>
-                    <span className="font-bold text-emerald-700 text-sm">
-                      {toPersianDigits(config?.totalRowCount || 0)} رکورد
-                    </span>
-                  </div>
-                  <div className="rounded-lg bg-slate-50 p-3">
-                    <span className="text-slate-400 block mb-1">فایل اولیه بارگذاری:</span>
-                    <span className="font-bold text-slate-700 truncate block">
-                      {config?.originalFileName || '-'}
-                    </span>
-                  </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h4 className="text-sm font-bold text-slate-800">اطلاعات منبع داده گزارش</h4>
+                  {config?.sourceType === 'SqlServer' && (
+                    <button
+                      type="button"
+                      onClick={handleSyncSchema}
+                      disabled={isSyncingSchema}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${isSyncingSchema ? 'animate-spin' : ''}`} />
+                      <span>{isSyncingSchema ? 'در حال همگام‌سازی...' : 'همگام‌سازی ستون‌ها با SQL Server'}</span>
+                    </button>
+                  )}
                 </div>
+                {config?.sourceType === 'SqlServer' && config.sqlSource ? (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-3">
+                      <div className="rounded-lg bg-blue-50/70 border border-blue-100 p-3">
+                        <span className="text-slate-500 block mb-1">نوع منبع:</span>
+                        <span className="font-bold text-blue-800">
+                          {config.sqlSource.queryMode === 'CustomSelect'
+                            ? 'کوئری سفارشی SQL Server'
+                            : 'اتصال زنده SQL Server'}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 p-3">
+                        <span className="text-slate-400 block mb-1">اتصال ذخیره شده:</span>
+                        <span className="font-bold text-slate-800">{config.sqlSource.connectionName}</span>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 p-3">
+                        <span className="text-slate-400 block mb-1">جدول / نمای مقصد:</span>
+                        <span className="font-mono font-bold text-slate-800" dir="ltr">
+                          {config.sqlSource.queryMode === 'CustomSelect'
+                            ? 'CUSTOM_SELECT'
+                            : `[${config.sqlSource.schemaName}].[${config.sqlSource.objectName}]`}
+                        </span>
+                      </div>
+                    </div>
+
+                    {isAdmin && config.sqlSource.queryMode === 'CustomSelect' && (
+                      <div className="rounded-xl border border-indigo-200 bg-indigo-50/30 p-3.5 space-y-2">
+                        <label className="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+                          <Code2 className="h-4 w-4 text-indigo-600" />
+                          <span>ویرایش کوئری SELECT (پس از ذخیره، همگام‌سازی ستون‌ها را بزنید)</span>
+                        </label>
+                        <textarea
+                          rows={5}
+                          dir="ltr"
+                          value={customSqlQuery}
+                          onChange={(e) => setCustomSqlQuery(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-slate-900 text-emerald-300 font-mono text-xs p-3 focus:border-indigo-500 focus:outline-hidden"
+                        />
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-4 text-xs sm:grid-cols-3">
+                    <div className="rounded-lg bg-slate-50 p-3">
+                      <span className="text-slate-400 block mb-1">نام جدول در SQLite:</span>
+                      <span className="font-mono font-bold text-slate-800" dir="ltr">
+                        {config?.datasetTableName}
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 p-3">
+                      <span className="text-slate-400 block mb-1">تعداد کل رکوردها:</span>
+                      <span className="font-bold text-emerald-700 text-sm">
+                        {toPersianDigits(config?.totalRowCount || 0)} رکورد
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 p-3">
+                      <span className="text-slate-400 block mb-1">فایل اولیه بارگذاری:</span>
+                      <span className="font-bold text-slate-700 truncate block">
+                        {config?.originalFileName || '-'}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* TTL and Expiration Lifecycle */}

@@ -11,5 +11,6 @@ public class ReportExecutionResultDto
     public int TotalRowCount { get; set; }
     public int PageNumber { get; set; }
     public int PageSize { get; set; }
+    public long QueryDurationMs { get; set; }
     public int TotalPages => PageSize > 0 ? (int)Math.Ceiling((double)TotalRowCount / PageSize) : 0;
 }

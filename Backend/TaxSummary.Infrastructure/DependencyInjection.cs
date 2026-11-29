@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -120,6 +121,38 @@ public static class DependencyInjection
         services.AddScoped<TaxSummary.Application.Services.Reporting.IAuditorVerificationExcelService, TaxSummary.Infrastructure.Services.Reporting.AuditorVerificationExcelService>();
         services.AddScoped<TaxSummary.Application.Services.Reporting.IReportCategoryService, TaxSummary.Infrastructure.Services.Reporting.ReportCategoryService>();
         services.AddScoped<TaxSummary.Application.Services.Reporting.ICustomDatasetService, TaxSummary.Infrastructure.Services.Reporting.CustomDatasetService>();
+
+        // Persist Data Protection keys alongside the SQLite database so updates preserve encrypted credentials
+        var keysDir = Path.Combine(Directory.GetCurrentDirectory(), "dataprotection-keys");
+        var defaultConn = configuration.GetConnectionString("DefaultConnection") ?? string.Empty;
+        if (defaultConn.Contains("Data Source=", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var sqliteBuilder = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(defaultConn);
+                if (!string.IsNullOrWhiteSpace(sqliteBuilder.DataSource) && sqliteBuilder.DataSource != ":memory:")
+                {
+                    var dbDir = Path.GetDirectoryName(Path.GetFullPath(sqliteBuilder.DataSource));
+                    if (!string.IsNullOrWhiteSpace(dbDir))
+                        keysDir = Path.Combine(dbDir, "dataprotection-keys");
+                }
+            }
+            catch
+            {
+                // Fall back to current directory
+            }
+        }
+        var dataProtectionBuilder = services.AddDataProtection()
+            .SetApplicationName("TaxSummary")
+            .PersistKeysToFileSystem(new DirectoryInfo(keysDir));
+
+        if (OperatingSystem.IsWindows())
+        {
+            dataProtectionBuilder.ProtectKeysWithDpapi(protectToLocalMachine: true);
+        }
+
+        services.AddSingleton<TaxSummary.Infrastructure.Services.Reporting.SqlConnectionCredentialProtector>();
+        services.AddScoped<TaxSummary.Application.Services.Reporting.ISqlServerReportService, TaxSummary.Infrastructure.Services.Reporting.SqlServerReportService>();
 
         return services;
     }

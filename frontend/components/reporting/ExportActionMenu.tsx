@@ -2,12 +2,14 @@
 
 import React, { useState, useRef, useEffect } from 'react'
 import { Download, FileSpreadsheet, FileText, ChevronDown, Loader2 } from 'lucide-react'
+import { FloatingTooltipBadge } from '@/components/reporting/IconTooltipAction'
 
 interface ExportActionMenuProps {
   onExportExcel: () => Promise<void>
   onPrint?: () => void
   disabled?: boolean
   label?: string
+  iconOnly?: boolean
 }
 
 export function ExportActionMenu({
@@ -15,6 +17,7 @@ export function ExportActionMenu({
   onPrint,
   disabled = false,
   label = 'دریافت خروجی',
+  iconOnly = false,
 }: ExportActionMenuProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
@@ -49,22 +52,38 @@ export function ExportActionMenu({
     }
   }
 
+  const isButtonDisabled = disabled || isLoading
+  const effectiveLabel = isLoading ? 'در حال صدور...' : label
+
   return (
     <div className="relative inline-block text-right no-print" ref={menuRef}>
       <button
         type="button"
-        disabled={disabled || isLoading}
+        disabled={isButtonDisabled}
         onClick={() => setIsOpen((prev) => !prev)}
-        className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 rounded-xl shadow-xs hover:shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-        title="دریافت خروجی گزارش به فرمت اکسل یا پیش‌نمایش چاپ"
+        aria-label={effectiveLabel}
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+        title={iconOnly ? undefined : 'دریافت خروجی گزارش به فرمت اکسل یا پیش‌نمایش چاپ'}
+        className={
+          iconOnly
+            ? 'group/action relative inline-flex items-center justify-center w-9 h-9 text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 rounded-xl shadow-xs hover:shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40'
+            : 'inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 rounded-xl shadow-xs hover:shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer'
+        }
       >
         {isLoading ? (
           <Loader2 className="w-4 h-4 animate-spin" />
         ) : (
           <Download className="w-4 h-4" />
         )}
-        <span>{isLoading ? 'در حال صدور...' : label}</span>
-        <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+        {iconOnly ? (
+          !isOpen && !isButtonDisabled && <FloatingTooltipBadge label={effectiveLabel} />
+        ) : (
+          <>
+            <span>{effectiveLabel}</span>
+            <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+          </>
+        )}
       </button>
 
       {isOpen && (

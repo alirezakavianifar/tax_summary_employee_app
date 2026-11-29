@@ -12,6 +12,7 @@ import {
 import { ReportFilterBar } from '@/components/reporting/ReportFilterBar'
 import { DynamicDataTable } from '@/components/reporting/DynamicDataTable'
 import { ExportActionMenu } from '@/components/reporting/ExportActionMenu'
+import { IconTooltipAction, FloatingTooltipBadge } from '@/components/reporting/IconTooltipAction'
 import {
   ArrowRight,
   FileSpreadsheet,
@@ -29,12 +30,18 @@ import {
   Clock,
   CheckCircle2,
   Plus,
+  Database,
+  BarChart3,
 } from 'lucide-react'
 import { ReportTweakDrawer } from '@/components/reporting/ReportTweakDrawer'
 import { DeleteReportModal } from '@/components/reporting/DeleteReportModal'
 import { ReportAuditorPerformanceTab } from '@/components/reporting/ReportAuditorPerformanceTab'
 import { ReportExecutiveKpiTab } from '@/components/reporting/ReportExecutiveKpiTab'
+import { RowDetailDrawer } from '@/components/reporting/RowDetailDrawer'
+import { SqlServerSummaryTab } from '@/components/reporting/SqlServerSummaryTab'
 import { AuditorAvatar } from '@/components/reporting/AuditorAvatar'
+import { sqlServerReportApi } from '@/lib/api/sqlServerReport'
+import type { QuickFilterOption } from '@/types/sqlServerReport'
 import { toPersianDigits, formatIsoToJalali } from '@/lib/jalali'
 import { useAuth } from '@/contexts/AuthContext'
 import { useMenuSettings } from '@/contexts/MenuSettingsContext'
@@ -56,7 +63,11 @@ export default function StandardReportDetailPage() {
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null)
   const [isTweakOpen, setIsTweakOpen] = useState(false)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
-  const [activeView, setActiveView] = useState<'table' | 'performance' | 'kpi'>(initialView || 'table')
+  const [activeView, setActiveView] = useState<'table' | 'performance' | 'kpi' | 'sql_summary'>(initialView || 'table')
+  const [quickFilterOptions, setQuickFilterOptions] = useState<QuickFilterOption[]>([])
+  const [autoRefreshSeconds, setAutoRefreshSeconds] = useState<number>(0)
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null)
+  const [inspectedRow, setInspectedRow] = useState<{ row: Record<string, any>; rowNumber: number } | null>(null)
 
   // Menu Settings Integration for Report Assignment
   const { user } = useAuth()
@@ -157,6 +168,23 @@ export default function StandardReportDetailPage() {
     }
   }, [code])
 
+  const loadQuickFilters = async () => {
+    if (!code || reportDef?.sourceKind !== 'SqlServer') {
+      setQuickFilterOptions([])
+      return
+    }
+    try {
+      const opts = await sqlServerReportApi.getQuickFilterOptions(code)
+      setQuickFilterOptions(opts || [])
+    } catch {
+      setQuickFilterOptions([])
+    }
+  }
+
+  useEffect(() => {
+    loadQuickFilters()
+  }, [code, reportDef?.sourceKind])
+
   // Execute report
   const execute = async () => {
     if (!code) return
@@ -165,6 +193,9 @@ export default function StandardReportDetailPage() {
       setError(null)
       const res = await reportingApi.executeStandardReport(code, filters)
       setExecutionResult(res)
+      setLastRefreshedAt(
+        new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      )
     } catch (err: any) {
       setError(err?.response?.data?.error || err?.message || 'خطا در بارگذاری گزارش')
     } finally {
@@ -186,7 +217,18 @@ export default function StandardReportDetailPage() {
     filters.caseStatus,
     filters.fiscalYear,
     filters.taxSourceCode,
+    filters.shamsiDateFrom,
+    filters.shamsiDateTo,
+    JSON.stringify(filters.columnFilters || {}),
   ])
+
+  useEffect(() => {
+    if (autoRefreshSeconds <= 0) return
+    const timer = setInterval(() => {
+      execute()
+    }, autoRefreshSeconds * 1000)
+    return () => clearInterval(timer)
+  }, [autoRefreshSeconds, code, JSON.stringify(filters)])
 
   const handleViewAuditorCases = (auditorName: string) => {
     setActiveView('table')
@@ -277,7 +319,12 @@ export default function StandardReportDetailPage() {
     }
   }
 
-  const isCustom = reportDef?.domainSource === 6 || code.toUpperCase().startsWith('REP_CUSTOM_')
+  const isSqlServer = reportDef?.sourceKind === 'SqlServer'
+  const isCustom =
+    isSqlServer ||
+    reportDef?.sourceKind === 'Excel' ||
+    reportDef?.domainSource === 6 ||
+    code.toUpperCase().startsWith('REP_CUSTOM_')
 
   return (
     <div className="space-y-3.5 print-landscape">
@@ -336,7 +383,29 @@ export default function StandardReportDetailPage() {
             <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
               {reportDef?.code || code}
             </span>
-            <span className="text-[11px] text-slate-400">گزارش استاندارد مصوب</span>
+            {isSqlServer ? (
+              <>
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                  <Database className="w-3 h-3 shrink-0" />
+                  <span>اتصال زنده SQL Server</span>
+                </span>
+                {lastRefreshedAt && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
+                    <Clock className="w-3 h-3 text-blue-600 shrink-0" />
+                    <span>
+                      بروزرسانی: {toPersianDigits(lastRefreshedAt)}
+                      {executionResult?.queryDurationMs !== undefined
+                        ? ` (${toPersianDigits(executionResult.queryDurationMs)} ms)`
+                        : ''}
+                    </span>
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className="text-[11px] text-slate-400">
+                {reportDef?.sourceKind === 'Excel' ? 'گزارش اکسل سفارشی' : 'گزارش استاندارد مصوب'}
+              </span>
+            )}
             {reportDef?.createdAt && (
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
                 <Calendar className="w-3 h-3 text-amber-600 shrink-0" />
@@ -377,71 +446,96 @@ export default function StandardReportDetailPage() {
           </div>
         </div>
 
-        {/* Unified Actions Bar (Export, Tweak, Delete, Refresh) */}
+        {/* Unified Actions Bar (Export, Menu Pin, Tweak, Delete, Auto-Refresh, Refresh) */}
         <div className="flex items-center gap-2 flex-wrap shrink-0">
-          <ExportActionMenu onExportExcel={handleExportExcel} disabled={isLoading || !executionResult} />
+          <ExportActionMenu
+            iconOnly
+            onExportExcel={handleExportExcel}
+            disabled={isLoading || !executionResult}
+          />
 
           {/* Admin Add to Menu action */}
           {isAdmin && (
             isCurrentReportInMenu ? (
-              <span
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs"
-                title="این گزارش در حال حاضر در منوی گزارش‌ها موجود است"
+              <IconTooltipAction
+                asStatus
+                size="md"
+                label="موجود در منوی گزارش‌ها"
+                ariaLabel="این گزارش در حال حاضر در منوی گزارش‌ها موجود است"
+                className="bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs"
               >
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                <span className="hidden sm:inline">موجود در منوی گزارش‌ها</span>
-              </span>
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              </IconTooltipAction>
             ) : (
-              <button
-                type="button"
+              <IconTooltipAction
+                size="md"
                 disabled={pinSubmitting}
                 onClick={handleQuickPinCurrentReport}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-amber-50 text-amber-800 hover:bg-amber-600 hover:text-white border border-amber-200 transition-all shadow-2xs disabled:opacity-50 cursor-pointer"
-                title="افزودن و تخصیص مستقیم این گزارش به منوی سامانه گزارش‌ها"
+                label="افزودن به منوی گزارش‌ها"
+                ariaLabel="افزودن و تخصیص مستقیم این گزارش به منوی سامانه گزارش‌ها"
+                className="bg-amber-50 text-amber-800 hover:bg-amber-600 hover:text-white border border-amber-200 shadow-2xs"
               >
                 {pinSubmitting ? (
-                  <div className="w-3.5 h-3.5 border-2 border-amber-600 border-t-transparent rounded-full animate-spin" />
+                  <div className="w-4 h-4 border-2 border-amber-600 border-t-transparent rounded-full animate-spin" />
                 ) : (
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-4 h-4" />
                 )}
-                <span className="hidden sm:inline">افزودن به منوی گزارش‌ها</span>
-              </button>
+              </IconTooltipAction>
             )
           )}
 
           {/* Custom Report Actions: Tweak & Delete */}
           {isCustom && (
             <>
-              <button
-                type="button"
+              <IconTooltipAction
+                size="md"
                 onClick={() => setIsTweakOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-purple-50 text-purple-700 hover:bg-purple-600 hover:text-white border border-purple-200 transition-all cursor-pointer shadow-2xs"
+                label="سفارشی‌سازی (Tweak)"
+                className="bg-purple-50 text-purple-700 hover:bg-purple-600 hover:text-white border border-purple-200 shadow-2xs"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">سفارشی‌سازی (Tweak)</span>
-              </button>
+                <SlidersHorizontal className="w-4 h-4" />
+              </IconTooltipAction>
 
-              <button
-                type="button"
+              <IconTooltipAction
+                size="md"
                 onClick={() => setIsDeleteModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-red-50 text-red-600 hover:bg-red-600 hover:text-white border border-red-200 transition-all cursor-pointer shadow-2xs"
-                title="حذف دائمی این گزارش و داده‌های جدول آن"
+                label="حذف گزارش"
+                ariaLabel="حذف دائمی این گزارش و داده‌های جدول آن"
+                className="bg-red-50 text-red-600 hover:bg-red-600 hover:text-white border border-red-200 shadow-2xs"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">حذف گزارش</span>
-              </button>
+                <Trash2 className="w-4 h-4" />
+              </IconTooltipAction>
             </>
           )}
 
-          <button
-            type="button"
+          {isSqlServer && (
+            <div className="group/action relative flex items-center gap-1.5 bg-blue-50/70 border border-blue-200 rounded-xl px-2.5 h-9 text-xs text-blue-800 shadow-2xs">
+              <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <select
+                value={autoRefreshSeconds}
+                onChange={(e) => setAutoRefreshSeconds(Number(e.target.value))}
+                aria-label="بروزرسانی خودکار داده‌ها از SQL Server"
+                className="bg-transparent font-bold text-blue-800 text-xs focus:outline-none cursor-pointer"
+              >
+                <option value={0}>خاموش</option>
+                <option value={30}>هر ۳۰ ثانیه</option>
+                <option value={60}>هر ۱ دقیقه</option>
+                <option value={300}>هر ۵ دقیقه</option>
+              </select>
+              <FloatingTooltipBadge label="تازه‌سازی خودکار" showOnFocusWithin />
+            </div>
+          )}
+
+          <IconTooltipAction
+            size="md"
             onClick={execute}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-all cursor-pointer shadow-2xs"
+            label="تازه‌سازی"
+            ariaLabel="تازه‌سازی داده‌های گزارش"
+            className="border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 shadow-2xs"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-amber-600' : ''}`} />
-            <span>تازه‌سازی</span>
-          </button>
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-amber-600' : ''}`} />
+          </IconTooltipAction>
         </div>
       </div>
 
@@ -459,7 +553,36 @@ export default function StandardReportDetailPage() {
         </div>
       )}
 
-      {/* View Switcher Tabs (when report has auditor, decree, or standard KPI data) */}
+      {/* View Switcher Tabs (SQL Server live summary OR auditor/decree KPIs) */}
+      {isSqlServer && !(hasAuditorData || code.toUpperCase() === 'REP_2' || code.toUpperCase() === 'REP_1405') && (
+        <div className="flex items-center gap-2 border-b border-slate-200/90 pb-2 flex-wrap no-print">
+          <button
+            type="button"
+            onClick={() => setActiveView('table')}
+            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
+              activeView === 'table'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+            }`}
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>جدول داده‌های زنده</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('sql_summary')}
+            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
+              activeView === 'sql_summary'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            <span>خلاصه آماری و نمودار (KPI)</span>
+          </button>
+        </div>
+      )}
+
       {(hasAuditorData || code.toUpperCase() === 'REP_2' || code.toUpperCase() === 'REP_1405') && (
         <div className="flex items-center gap-2 border-b border-slate-200/90 pb-2 flex-wrap no-print">
           <button
@@ -530,6 +653,7 @@ export default function StandardReportDetailPage() {
               onApply={execute}
               onReset={() => setFilters({ pageNumber: 1, pageSize: 15 })}
               onSavePreset={handleSavePreset}
+              quickFilterOptions={quickFilterOptions}
               isLoading={isLoading}
             />
           </div>
@@ -643,6 +767,7 @@ export default function StandardReportDetailPage() {
             onSortChange={handleSortChange}
             onPageChange={(newPage) => setFilters((prev) => ({ ...prev, pageNumber: newPage }))}
             onPageSizeChange={(newSize) => setFilters((prev) => ({ ...prev, pageSize: newSize, pageNumber: 1 }))}
+            onRowClick={(row, rowNumber) => setInspectedRow({ row, rowNumber })}
             isLoading={isLoading}
           />
 
@@ -688,6 +813,25 @@ export default function StandardReportDetailPage() {
         />
       )}
 
+      {/* Tab 4: SQL Server Summary KPI & Grouping Chart */}
+      {activeView === 'sql_summary' && isSqlServer && (
+        <SqlServerSummaryTab
+          reportCode={code}
+          columns={executionResult?.columns || reportDef?.columns || []}
+          filters={filters}
+        />
+      )}
+
+      {/* Row Detail Inspector Drawer */}
+      <RowDetailDrawer
+        isOpen={!!inspectedRow}
+        row={inspectedRow?.row || null}
+        rowNumber={inspectedRow?.rowNumber}
+        columns={executionResult?.columns || reportDef?.columns || []}
+        reportTitle={reportDef?.title || executionResult?.reportTitle}
+        onClose={() => setInspectedRow(null)}
+      />
+
       {/* Tweak Studio Drawer */}
       <ReportTweakDrawer
         isOpen={isTweakOpen}
@@ -696,6 +840,7 @@ export default function StandardReportDetailPage() {
         onSaved={() => {
           execute()
           loadMeta()
+          loadQuickFilters()
         }}
       />
 
