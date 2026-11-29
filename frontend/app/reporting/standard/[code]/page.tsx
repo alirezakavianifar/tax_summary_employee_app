@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { reportingApi } from '@/lib/api/reporting'
@@ -8,6 +8,9 @@ import {
   ReportDefinition,
   ReportExecutionResult,
   ReportFilterParameters,
+  SavedReportPreset,
+  SavedPivotPresetEnvelope,
+  PivotQueryRequest,
 } from '@/types/reporting'
 import { ReportFilterBar } from '@/components/reporting/ReportFilterBar'
 import { DynamicDataTable } from '@/components/reporting/DynamicDataTable'
@@ -34,13 +37,17 @@ import {
   BarChart3,
   Maximize2,
   Minimize2,
+  Columns3,
+  LayoutGrid,
 } from 'lucide-react'
 import { ReportTweakDrawer } from '@/components/reporting/ReportTweakDrawer'
+import { ReportViewSettingsModal } from '@/components/reporting/ReportViewSettingsModal'
 import { DeleteReportModal } from '@/components/reporting/DeleteReportModal'
 import { ReportAuditorPerformanceTab } from '@/components/reporting/ReportAuditorPerformanceTab'
 import { ReportExecutiveKpiTab } from '@/components/reporting/ReportExecutiveKpiTab'
 import { RowDetailDrawer } from '@/components/reporting/RowDetailDrawer'
 import { SqlServerSummaryTab } from '@/components/reporting/SqlServerSummaryTab'
+import { PivotWorkspace } from '@/components/reporting/pivot/PivotWorkspace'
 import { AuditorAvatar } from '@/components/reporting/AuditorAvatar'
 import { sqlServerReportApi } from '@/lib/api/sqlServerReport'
 import type { QuickFilterOption } from '@/types/sqlServerReport'
@@ -49,15 +56,16 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useMenuSettings } from '@/contexts/MenuSettingsContext'
 import { menuSettingsApi } from '@/lib/api/menuSettings'
 
-export default function StandardReportDetailPage() {
+function StandardReportDetailContent() {
   const router = useRouter()
   const params = useParams()
   const searchParams = useSearchParams()
   const code = (params?.code as string) || ''
 
-  const initialView = searchParams.get('view') as 'table' | 'performance' | 'kpi' | null
+  const initialView = searchParams.get('view') as 'table' | 'pivot' | 'performance' | 'kpi' | 'sql_summary' | null
   const initialAuditor = searchParams.get('auditor')
   const initialFullscreen = searchParams.get('fullscreen') === '1'
+  const initialPresetId = searchParams.get('presetId')
 
   const [reportDef, setReportDef] = useState<ReportDefinition | null>(null)
   const [executionResult, setExecutionResult] = useState<ReportExecutionResult | null>(null)
@@ -65,9 +73,14 @@ export default function StandardReportDetailPage() {
   const [error, setError] = useState<string | null>(null)
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null)
   const [isTweakOpen, setIsTweakOpen] = useState(false)
+  const [isViewSettingsOpen, setIsViewSettingsOpen] = useState(false)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   const [isTableFullscreen, setIsTableFullscreen] = useState(initialFullscreen)
-  const [activeView, setActiveView] = useState<'table' | 'performance' | 'kpi' | 'sql_summary'>(initialView || 'table')
+  const [isPivotFullscreen, setIsPivotFullscreen] = useState(false)
+  const [activeView, setActiveView] = useState<'table' | 'pivot' | 'performance' | 'kpi' | 'sql_summary'>(initialView || 'table')
+  const [savedPresets, setSavedPresets] = useState<SavedReportPreset[]>([])
+  const [initialPivotPresetConfig, setInitialPivotPresetConfig] = useState<PivotQueryRequest | null>(null)
+  const [initialPivotHeatmap, setInitialPivotHeatmap] = useState(false)
   const [quickFilterOptions, setQuickFilterOptions] = useState<QuickFilterOption[]>([])
   const [autoRefreshSeconds, setAutoRefreshSeconds] = useState<number>(0)
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null)
@@ -76,7 +89,8 @@ export default function StandardReportDetailPage() {
   // Menu Settings Integration for Report Assignment
   const { user } = useAuth()
   const isAdmin = user?.role === 'Admin'
-  const { settings, refreshSettings } = useMenuSettings()
+  const { settings, refreshSettings, isActionVisible } = useMenuSettings()
+  const canEditReport = isAdmin || isActionVisible('action_reporting_edit_custom_dataset', 'module_reporting')
   const [pinSubmitting, setPinSubmitting] = useState(false)
 
   const isCurrentReportInMenu = React.useMemo(() => {
@@ -113,39 +127,21 @@ export default function StandardReportDetailPage() {
     }
   }
 
-  const reportActorType = React.useMemo(() => {
-    const cUpper = code.toUpperCase()
-    if (cUpper === 'REP_2') return 'decree' as const
-    if (cUpper === 'REP_1405') return 'auditor' as const
+  const isSqlServer = reportDef?.sourceKind === 'SqlServer'
+  const reportActorType = reportDef?.resolvedCapabilities?.actorType ?? null
+  const showPivotTab = reportDef?.resolvedCapabilities?.showPivotTab ?? true
+  const showPerformanceTab = reportDef?.resolvedCapabilities?.showPerformanceTab ?? false
+  const showExecutiveKpiTab = reportDef?.resolvedCapabilities?.showExecutiveKpiTab ?? false
+  const showSqlSummaryTab = reportDef?.resolvedCapabilities?.showSqlSummaryTab ?? isSqlServer
 
-    const title = (reportDef?.title || executionResult?.reportTitle || '').toLowerCase()
-    if (title.includes('حسابرسی') || title.includes('حسابرس')) return 'auditor' as const
-    if (title.includes('قرار')) return 'decree' as const
-
-    if (!executionResult?.columns) return null
-
-    // Check primary auditor columns
-    const hasAuditor = executionResult.columns.some((c) => {
-      const h = (c.persianLabel || c.fieldName || '').toLowerCase()
-      return (h.includes('نام حسابرس') || h === 'حسابرس') && !h.includes('طول') && !h.includes('کد')
-    })
-    if (hasAuditor) return 'auditor' as const
-
-    const hasDecree = executionResult.columns.some((c) => {
-      const h = (c.persianLabel || c.fieldName || '').toLowerCase()
-      return (
-        (h.includes('مجری قرار') || h.includes('کارشناس اجرای قرار') || h.includes('سرپرست مجری')) &&
-        !h.includes('سامانه دادرسی') &&
-        !h.includes('طول') &&
-        !h.includes('کد')
-      )
-    })
-    if (hasDecree) return 'decree' as const
-
-    return null
-  }, [code, reportDef?.title, executionResult?.reportTitle, executionResult?.columns])
-
-  const hasAuditorData = reportActorType !== null
+  useEffect(() => {
+    if (!reportDef?.resolvedCapabilities) return
+    const caps = reportDef.resolvedCapabilities
+    if (activeView === 'pivot' && !caps.showPivotTab) setActiveView('table')
+    else if (activeView === 'performance' && !caps.showPerformanceTab) setActiveView('table')
+    else if (activeView === 'kpi' && !caps.showExecutiveKpiTab) setActiveView('table')
+    else if (activeView === 'sql_summary' && !caps.showSqlSummaryTab) setActiveView('table')
+  }, [reportDef?.resolvedCapabilities, activeView])
 
   const [filters, setFilters] = useState<ReportFilterParameters>({
     pageNumber: 1,
@@ -159,9 +155,51 @@ export default function StandardReportDetailPage() {
       const def = catalog.find((c) => c.code.toLowerCase() === code.toLowerCase())
       if (def) {
         setReportDef(def)
+        if (!initialView && !initialPresetId && def.type === 2) {
+          setActiveView('pivot')
+        }
+        try {
+          const presets = await reportingApi.getSavedPresets(def.id)
+          setSavedPresets(presets || [])
+          if (initialPresetId) {
+            const matched = presets.find((p) => p.id === initialPresetId)
+            if (matched) {
+              try {
+                const parsedFilters = JSON.parse(matched.filterCriteriaJson) as ReportFilterParameters
+                if (parsedFilters) setFilters((prev) => ({ ...prev, ...parsedFilters, pageNumber: 1 }))
+              } catch { /* ignore */ }
+              if (matched.visibleColumnsJson) {
+                try {
+                  const env = JSON.parse(matched.visibleColumnsJson) as SavedPivotPresetEnvelope
+                  if (env?.viewMode === 'pivot' && env.pivotConfig) {
+                    setInitialPivotPresetConfig({
+                      ...env.pivotConfig,
+                      filterParameters: filters,
+                      includeRawDataSheetInExport: false,
+                    })
+                    setInitialPivotHeatmap(Boolean(env.showHeatmap))
+                    setActiveView('pivot')
+                  }
+                } catch { /* ignore */ }
+              }
+            }
+          }
+        } catch {
+          setSavedPresets([])
+        }
       }
     } catch (err) {
       console.error('Failed to load definition:', err)
+    }
+  }
+
+  const refreshSavedPresets = async () => {
+    if (!reportDef?.id) return
+    try {
+      const presets = await reportingApi.getSavedPresets(reportDef.id)
+      setSavedPresets(presets || [])
+    } catch {
+      // ignore
     }
   }
 
@@ -224,6 +262,7 @@ export default function StandardReportDetailPage() {
     filters.shamsiDateFrom,
     filters.shamsiDateTo,
     JSON.stringify(filters.columnFilters || {}),
+    JSON.stringify(filters.pivotFilters || []),
   ])
 
   useEffect(() => {
@@ -234,13 +273,22 @@ export default function StandardReportDetailPage() {
     return () => clearInterval(timer)
   }, [autoRefreshSeconds, code, JSON.stringify(filters)])
 
-  const handleViewAuditorCases = (auditorName: string) => {
+  const handleViewAuditorCases = (actorName: string) => {
     setActiveView('table')
-    setFilters((prev) => ({
-      ...prev,
-      auditorName,
-      pageNumber: 1,
-    }))
+    if (reportActorType === 'office') {
+      setFilters((prev) => ({
+        ...prev,
+        department: actorName,
+        auditorName: undefined,
+        pageNumber: 1,
+      }))
+    } else {
+      setFilters((prev) => ({
+        ...prev,
+        auditorName: actorName,
+        pageNumber: 1,
+      }))
+    }
   }
 
   const handleClearAuditorFilter = () => {
@@ -323,7 +371,6 @@ export default function StandardReportDetailPage() {
     }
   }
 
-  const isSqlServer = reportDef?.sourceKind === 'SqlServer'
   const isCustom =
     isSqlServer ||
     reportDef?.sourceKind === 'Excel' ||
@@ -336,7 +383,8 @@ export default function StandardReportDetailPage() {
       filters.department ||
       filters.shamsiDateFrom ||
       filters.shamsiDateTo ||
-      Object.values(filters.columnFilters || {}).some(Boolean)
+      Object.values(filters.columnFilters || {}).some(Boolean) ||
+      (filters.pivotFilters && filters.pivotFilters.length > 0)
   )
 
   const filterBarElement = (
@@ -512,11 +560,13 @@ export default function StandardReportDetailPage() {
 
         {/* Unified Actions Bar (Export, Menu Pin, Tweak, Delete, Auto-Refresh, Refresh) */}
         <div className="flex items-center gap-2 flex-wrap shrink-0">
-          <ExportActionMenu
-            iconOnly
-            onExportExcel={handleExportExcel}
-            disabled={isLoading || !executionResult}
-          />
+          {activeView !== 'pivot' && (
+            <ExportActionMenu
+              iconOnly
+              onExportExcel={handleExportExcel}
+              disabled={isLoading || !executionResult}
+            />
+          )}
 
           {/* Admin Add to Menu action */}
           {isAdmin && (
@@ -548,8 +598,8 @@ export default function StandardReportDetailPage() {
             )
           )}
 
-          {/* Custom Report Actions: Tweak & Delete */}
-          {isCustom && (
+          {/* Custom Report Actions: Tweak & Delete | System Report View Settings */}
+          {isCustom ? (
             <>
               <IconTooltipAction
                 size="md"
@@ -570,6 +620,19 @@ export default function StandardReportDetailPage() {
                 <Trash2 className="w-4 h-4" />
               </IconTooltipAction>
             </>
+          ) : (
+            canEditReport &&
+            reportDef && (
+              <IconTooltipAction
+                size="md"
+                onClick={() => setIsViewSettingsOpen(true)}
+                label="تنظیمات نمایش تب‌ها"
+                ariaLabel="تنظیم نمایش یا عدم نمایش تب‌های گزارش"
+                className="bg-purple-50 text-purple-700 hover:bg-purple-600 hover:text-white border border-purple-200 shadow-2xs"
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </IconTooltipAction>
+            )
           )}
 
           {isSqlServer && (
@@ -590,15 +653,33 @@ export default function StandardReportDetailPage() {
             </div>
           )}
 
-          {activeView === 'table' && (
+          {(activeView === 'table' || activeView === 'pivot') && (
             <IconTooltipAction
               size="md"
-              onClick={() => setIsTableFullscreen((prev) => !prev)}
-              label={isTableFullscreen ? 'خروج از تمام‌صفحه' : 'نمایش تمام‌صفحه جدول'}
-              ariaLabel={isTableFullscreen ? 'خروج از حالت تمام‌صفحه جدول' : 'نمایش تمام‌صفحه جدول گزارش'}
+              onClick={() => {
+                if (activeView === 'pivot') {
+                  setIsPivotFullscreen((prev) => !prev)
+                } else {
+                  setIsTableFullscreen((prev) => !prev)
+                }
+              }}
+              label={
+                (activeView === 'pivot' ? isPivotFullscreen : isTableFullscreen)
+                  ? 'خروج از تمام‌صفحه'
+                  : 'نمایش تمام‌صفحه جدول'
+              }
+              ariaLabel={
+                (activeView === 'pivot' ? isPivotFullscreen : isTableFullscreen)
+                  ? 'خروج از حالت تمام‌صفحه جدول'
+                  : 'نمایش تمام‌صفحه جدول گزارش'
+              }
               className="bg-slate-900 text-white hover:bg-slate-800 border border-slate-800 shadow-2xs"
             >
-              {isTableFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              {(activeView === 'pivot' ? isPivotFullscreen : isTableFullscreen) ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
             </IconTooltipAction>
           )}
 
@@ -629,21 +710,52 @@ export default function StandardReportDetailPage() {
         </div>
       )}
 
-      {/* View Switcher Tabs (SQL Server live summary OR auditor/decree KPIs) */}
-      {isSqlServer && !(hasAuditorData || code.toUpperCase() === 'REP_2' || code.toUpperCase() === 'REP_1405') && (
-        <div className="flex items-center gap-2 border-b border-slate-200/90 pb-2 flex-wrap no-print">
+      {/* Unified View Switcher Tabs (Dynamically configured via resolvedCapabilities) */}
+      <div className="flex items-center gap-2 border-b border-slate-200/90 pb-2 flex-wrap no-print">
+        <button
+          type="button"
+          onClick={() => setActiveView('table')}
+          className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
+            activeView === 'table'
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+          }`}
+        >
+          <FileSpreadsheet className="w-4 h-4" />
+          <span>
+            {reportActorType === 'decree'
+              ? 'جدول ریز داده‌های قرارها'
+              : reportActorType === 'auditor'
+              ? 'جدول ریز داده‌های پرونده‌های حسابرسی'
+              : reportActorType === 'office'
+              ? 'جدول ریز داده‌های ادارات مالیاتی'
+              : isSqlServer
+              ? 'جدول داده‌های زنده'
+              : 'جدول ریز داده‌ها'}
+          </span>
+        </button>
+
+        {showPivotTab && (
           <button
             type="button"
-            onClick={() => setActiveView('table')}
+            onClick={() => setActiveView('pivot')}
             className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
-              activeView === 'table'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+              activeView === 'pivot'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200'
             }`}
           >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>جدول داده‌های زنده</span>
+            <Columns3 className={`w-4 h-4 ${activeView === 'pivot' ? 'text-amber-100' : 'text-amber-600'}`} />
+            <span>جدول محوری (Pivot)</span>
+            <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${
+              activeView === 'pivot' ? 'bg-amber-500 text-white' : 'bg-amber-200/80 text-amber-950'
+            }`}>
+              اکسل‌وار
+            </span>
           </button>
+        )}
+
+        {showSqlSummaryTab && (
           <button
             type="button"
             onClick={() => setActiveView('sql_summary')}
@@ -656,50 +768,33 @@ export default function StandardReportDetailPage() {
             <BarChart3 className="w-4 h-4" />
             <span>خلاصه آماری و نمودار (KPI)</span>
           </button>
-        </div>
-      )}
+        )}
 
-      {(hasAuditorData || code.toUpperCase() === 'REP_2' || code.toUpperCase() === 'REP_1405') && (
-        <div className="flex items-center gap-2 border-b border-slate-200/90 pb-2 flex-wrap no-print">
+        {showPerformanceTab && (
           <button
             type="button"
-            onClick={() => setActiveView('table')}
+            onClick={() => setActiveView('performance')}
             className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
-              activeView === 'table'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+              activeView === 'performance'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200'
             }`}
           >
-            <FileSpreadsheet className="w-4 h-4" />
+            <Award className="w-4 h-4 text-amber-400" />
             <span>
               {reportActorType === 'decree'
-                ? 'جدول ریز داده‌های قرارها'
-                : 'جدول ریز داده‌های پرونده‌های حسابرسی'}
+                ? 'ارزیابی عملکرد و کارنامه مجریان قرار'
+                : reportActorType === 'office'
+                ? 'ارزیابی عملکرد و کارنامه ادارات مالیاتی'
+                : 'ارزیابی عملکرد و کارنامه حسابرسان'}
+            </span>
+            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-200/70 text-amber-950">
+              هوشمند
             </span>
           </button>
+        )}
 
-          {hasAuditorData && (
-            <button
-              type="button"
-              onClick={() => setActiveView('performance')}
-              className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
-                activeView === 'performance'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200'
-              }`}
-            >
-              <Award className="w-4 h-4 text-amber-400" />
-              <span>
-                {reportActorType === 'decree'
-                  ? 'ارزیابی عملکرد و کارنامه مجریان قرار'
-                  : 'ارزیابی عملکرد و کارنامه حسابرسان'}
-              </span>
-              <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-200/70 text-amber-950">
-                هوشمند
-              </span>
-            </button>
-          )}
-
+        {showExecutiveKpiTab && (
           <button
             type="button"
             onClick={() => setActiveView('kpi')}
@@ -715,8 +810,8 @@ export default function StandardReportDetailPage() {
               مدیریتی
             </span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Tab 1: Standard Table View */}
       {activeView === 'table' && (
@@ -799,14 +894,26 @@ export default function StandardReportDetailPage() {
               </div>
 
               <div className="flex items-center gap-2 self-end sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => setActiveView('kpi')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white transition-all cursor-pointer shadow-xs"
-                >
-                  <TrendingUp className="w-4 h-4 text-indigo-200" />
-                  <span>بازگشت به داشبورد شاخص‌های کلیدی (KPI)</span>
-                </button>
+                {showPerformanceTab && reportActorType === 'office' && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('performance')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-amber-600 hover:bg-amber-700 text-white transition-all cursor-pointer shadow-xs"
+                  >
+                    <Award className="w-4 h-4 text-amber-200" />
+                    <span>بازگشت به رتبه‌بندی ادارات مالیاتی</span>
+                  </button>
+                )}
+                {showExecutiveKpiTab && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('kpi')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white transition-all cursor-pointer shadow-xs"
+                  >
+                    <TrendingUp className="w-4 h-4 text-indigo-200" />
+                    <span>بازگشت به داشبورد شاخص‌های کلیدی (KPI)</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -818,6 +925,29 @@ export default function StandardReportDetailPage() {
                   <span>{reportActorType === 'decree' ? 'نمایش همه قرارها' : 'نمایش همه پرونده‌ها'}</span>
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Active Pivot Drill-Through Filter Banner */}
+          {filters.pivotFilters && filters.pivotFilters.length > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 mb-4 flex items-center justify-between flex-wrap gap-2 text-xs no-print">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Columns3 className="w-4 h-4 text-amber-700 shrink-0" />
+                <span className="font-bold text-amber-900">فیلتر اعمال‌شده از جدول محوری:</span>
+                {filters.pivotFilters.map((pf, idx) => (
+                  <span key={idx} className="bg-white border border-amber-200 px-2 py-0.5 rounded-lg font-semibold text-slate-800">
+                    {pf.selectedValues.join('، ')}
+                  </span>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setFilters((prev) => ({ ...prev, pivotFilters: undefined, pageNumber: 1 }))}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 font-bold cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>حذف فیلتر محوری</span>
+              </button>
             </div>
           )}
 
@@ -867,8 +997,54 @@ export default function StandardReportDetailPage() {
         </>
       )}
 
-      {/* Tab 2: Auditor / Decree Performance & Scorecards View */}
-      {activeView === 'performance' && (
+      {/* Tab 1b: Interactive Excel-like Pivot View */}
+      {activeView === 'pivot' && showPivotTab && (
+        <>
+          <div className="no-print">
+            {filterBarElement}
+          </div>
+
+          <PivotWorkspace
+            reportCode={code}
+            reportDef={reportDef}
+            columns={executionResult?.columns || reportDef?.columns || []}
+            baseFilters={filters}
+            initialPivotConfig={initialPivotPresetConfig}
+            initialShowHeatmap={initialPivotHeatmap}
+            savedPresets={savedPresets}
+            onPresetSaved={refreshSavedPresets}
+            onApplyToMainTable={(merged) => {
+              setFilters(merged)
+              setActiveView('table')
+            }}
+            fullscreenFilterPanel={filterBarElement}
+            hasActiveFilters={hasActiveFilters}
+            isFullscreen={isPivotFullscreen}
+            onFullscreenChange={setIsPivotFullscreen}
+          />
+
+          {/* Official Print Signatures Block (Print Only) */}
+          <div className="print-only mt-10 pt-4 border-t border-slate-400">
+            <div className="grid grid-cols-3 gap-6 text-center text-xs font-bold text-slate-800">
+              <div className="space-y-10">
+                <div>تهیه‌کننده گزارش:</div>
+                <div className="text-slate-400 font-normal">امضا و تاریخ</div>
+              </div>
+              <div className="space-y-10">
+                <div>تاییدکننده (رئیس امور / گروه):</div>
+                <div className="text-slate-400 font-normal">امضا و تاریخ</div>
+              </div>
+              <div className="space-y-10">
+                <div>رئیس اداره امور مالیاتی / مدیرکل:</div>
+                <div className="text-slate-400 font-normal">امضا و تاریخ</div>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Tab 2: Auditor / Decree / Office Performance & Scorecards View */}
+      {activeView === 'performance' && showPerformanceTab && (
         <ReportAuditorPerformanceTab 
           reportCode={code} 
           reportActorType={reportActorType || undefined}
@@ -877,7 +1053,7 @@ export default function StandardReportDetailPage() {
       )}
 
       {/* Tab 3: Executive KPI Dashboard View */}
-      {activeView === 'kpi' && (
+      {activeView === 'kpi' && showExecutiveKpiTab && (
         <ReportExecutiveKpiTab
           reportCode={code}
           reportTitle={reportDef?.title || executionResult?.reportTitle}
@@ -890,7 +1066,7 @@ export default function StandardReportDetailPage() {
       )}
 
       {/* Tab 4: SQL Server Summary KPI & Grouping Chart */}
-      {activeView === 'sql_summary' && isSqlServer && (
+      {activeView === 'sql_summary' && showSqlSummaryTab && (
         <SqlServerSummaryTab
           reportCode={code}
           columns={executionResult?.columns || reportDef?.columns || []}
@@ -920,6 +1096,16 @@ export default function StandardReportDetailPage() {
         }}
       />
 
+      {/* View Settings Modal (for System Reports) */}
+      <ReportViewSettingsModal
+        isOpen={isViewSettingsOpen}
+        report={reportDef}
+        onClose={() => setIsViewSettingsOpen(false)}
+        onSaved={(updated) => {
+          setReportDef(updated)
+        }}
+      />
+
       {/* Delete Confirmation Modal */}
       <DeleteReportModal
         isOpen={isDeleteModalOpen}
@@ -930,5 +1116,13 @@ export default function StandardReportDetailPage() {
         }}
       />
     </div>
+  )
+}
+
+export default function StandardReportDetailPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-xs text-slate-500">در حال بارگذاری گزارش...</div>}>
+      <StandardReportDetailContent />
+    </Suspense>
   )
 }

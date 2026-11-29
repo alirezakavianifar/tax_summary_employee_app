@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using TaxSummary.Domain.Entities;
 using TaxSummary.Domain.Entities.Reporting;
@@ -357,7 +358,36 @@ public static class ReportingDataSeeder
         }
         else
         {
-            existing.Update(report.Title, report.Description, report.ConfigurationJson, report.RequiredRole);
+            var mergedConfig = MergePreservedViewSettings(existing.ConfigurationJson, report.ConfigurationJson);
+            existing.Update(report.Title, report.Description, mergedConfig, report.RequiredRole);
+        }
+    }
+
+    private static string MergePreservedViewSettings(string existingJson, string seedJson)
+    {
+        if (string.IsNullOrWhiteSpace(existingJson))
+            return seedJson;
+
+        try
+        {
+            var existingObj = JsonNode.Parse(existingJson)?.AsObject();
+            if (existingObj == null)
+                return seedJson;
+
+            var viewSettingsNode = existingObj["viewSettings"] ?? existingObj["ViewSettings"];
+            if (viewSettingsNode == null)
+                return seedJson;
+
+            var seedObj = JsonNode.Parse(seedJson)?.AsObject();
+            if (seedObj == null)
+                return seedJson;
+
+            seedObj["viewSettings"] = viewSettingsNode.DeepClone();
+            return seedObj.ToJsonString();
+        }
+        catch
+        {
+            return seedJson;
         }
     }
 }

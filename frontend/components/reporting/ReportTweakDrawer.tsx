@@ -39,6 +39,11 @@ import {
 } from '@/types/customDataset'
 import { toPersianDigits, formatIsoToJalali } from '@/lib/jalali'
 import { useMenuSettings } from '@/contexts/MenuSettingsContext'
+import type { ReportViewSettings } from '@/types/reporting'
+import {
+  DEFAULT_REPORT_VIEW_SETTINGS,
+  ReportViewSettingsEditor,
+} from '@/components/reporting/ReportViewSettingsEditor'
 
 interface ReportTweakDrawerProps {
   isOpen: boolean
@@ -83,6 +88,7 @@ export function ReportTweakDrawer({
   const [activeTab, setActiveTab] = useState<'columns' | 'filters' | 'roles' | 'maintenance'>('columns')
   const [isRoleRestricted, setIsRoleRestricted] = useState(false)
   const [selectedRoles, setSelectedRoles] = useState<string[]>([])
+  const [viewSettings, setViewSettings] = useState<ReportViewSettings>(DEFAULT_REPORT_VIEW_SETTINGS)
 
   useEffect(() => {
     if (isOpen && reportCode) {
@@ -118,6 +124,11 @@ export function ReportTweakDrawer({
       setCustomSqlQuery(data.sqlSource?.customSqlQuery || '')
       setDefaultSortField(data.defaultSortField || '')
       setDefaultSortDescending(data.defaultSortDescending ?? true)
+      setViewSettings({
+        ...DEFAULT_REPORT_VIEW_SETTINGS,
+        ...(data.viewSettings || {}),
+        actorMode: data.viewSettings?.actorMode || 'auto',
+      })
       if (data.requiredRole && data.requiredRole.trim()) {
         setIsRoleRestricted(true)
         setSelectedRoles(data.requiredRole.split(',').map((r: string) => r.trim()).filter(Boolean))
@@ -231,6 +242,7 @@ export function ReportTweakDrawer({
       columns,
       requiredRole: isRoleRestricted && selectedRoles.length > 0 ? selectedRoles.join(',') : '',
       validityDays: validityExtensionDays === 'remove' ? -1 : (validityExtensionDays ?? undefined),
+      viewSettings,
       ...(config?.sourceType === 'SqlServer'
         ? {
             baseFilters,
@@ -636,6 +648,14 @@ export function ReportTweakDrawer({
                   </span>
                 </div>
               </div>
+
+              {/* View & Tabs Configuration */}
+              <ReportViewSettingsEditor
+                value={viewSettings}
+                onChange={setViewSettings}
+                sourceKind={config?.sourceType === 'SqlServer' ? 'SqlServer' : 'Excel'}
+                accentColor="purple"
+              />
 
               {/* Quick Filters */}
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">

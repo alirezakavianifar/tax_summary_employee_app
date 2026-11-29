@@ -91,6 +91,25 @@ export interface RecentAuditActivity {
   shamsiTimestamp: string
 }
 
+export type ReportActorMode = 'auto' | 'auditor' | 'decree' | 'office' | 'none'
+export type ReportActorType = 'auditor' | 'decree' | 'office'
+
+export interface ReportViewSettings {
+  showPivotTab?: boolean | null
+  showPerformanceTab?: boolean | null
+  showExecutiveKpiTab?: boolean | null
+  showSqlSummaryTab?: boolean | null
+  actorMode: ReportActorMode
+}
+
+export interface ResolvedReportCapabilities {
+  showPivotTab: boolean
+  showPerformanceTab: boolean
+  showExecutiveKpiTab: boolean
+  showSqlSummaryTab: boolean
+  actorType?: ReportActorType | null
+}
+
 export interface ReportDefinition {
   id: string
   code: string
@@ -108,6 +127,9 @@ export interface ReportDefinition {
   expiresAt?: string | null
   isExpired?: boolean
   columns: ReportColumnMetadata[]
+  defaultPivotConfig?: PivotQueryRequest | null
+  viewSettings?: ReportViewSettings | null
+  resolvedCapabilities?: ResolvedReportCapabilities
 }
 
 export interface ReportColumnMetadata {
@@ -136,6 +158,7 @@ export interface ReportFilterParameters {
   sortBy?: string
   sortDescending?: boolean
   columnFilters?: Record<string, string>
+  pivotFilters?: PivotFilterCondition[]
 }
 
 export interface ReportExecutionResult {
@@ -296,4 +319,127 @@ export interface KpiTopTaxpayer {
   assessedAmount: number
   finalAmount: number
   currentStatus: string
+}
+
+// ==========================================
+// Excel-like Interactive Pivot Types
+// ==========================================
+
+export type PivotAggregationType = 'Count' | 'CountDistinct' | 'Sum' | 'Average' | 'Min' | 'Max'
+export type PivotShowAsType = 'Value' | 'PercentOfGrandTotal' | 'PercentOfRowTotal' | 'PercentOfColumnTotal'
+export type PivotDateGranularity = 'exact' | 'year' | 'yearMonth'
+export type PivotSortDirection = 'asc' | 'desc' | 'metric_desc' | 'metric_asc'
+export type PivotSortTargetType = 'RowDimension' | 'RowTotal' | 'Cell'
+
+export interface PivotSortSpec {
+  targetType: PivotSortTargetType
+  bucketKey?: string | null
+  measureKey?: string | null
+  direction: 'asc' | 'desc'
+}
+
+export interface PivotDimensionSpec {
+  fieldName: string
+  dateGranularity?: PivotDateGranularity | null
+  sortDirection: PivotSortDirection
+}
+
+export interface PivotValueSpec {
+  fieldName: string // '_row_count' or valid column fieldName
+  aggregation: PivotAggregationType
+  customLabel?: string | null
+  showAs: PivotShowAsType
+}
+
+export interface PivotFilterCondition {
+  fieldName: string
+  selectedValues: string[]
+  includeNullOrEmpty: boolean
+  dateGranularity?: PivotDateGranularity | null
+}
+
+export interface PivotQueryRequest {
+  filterParameters: ReportFilterParameters
+  rowFields: PivotDimensionSpec[]
+  columnFields: PivotDimensionSpec[]
+  valueFields: PivotValueSpec[]
+  pivotFilters: PivotFilterCondition[]
+  sortBy?: PivotSortSpec | null
+  maxRowGroups: number
+  maxColumnBuckets: number
+  groupOverflowColumnsAsOther: boolean
+  includeRawDataSheetInExport: boolean
+}
+
+export interface PivotFieldValuesRequest {
+  fieldName: string
+  filterParameters?: ReportFilterParameters
+  searchTerm?: string
+  limit?: number
+}
+
+export interface PivotDimensionMeta {
+  fieldName: string
+  persianLabel: string
+  dataType: string
+  dateGranularity?: string | null
+}
+
+export interface PivotMeasureMeta {
+  key: string
+  fieldName: string
+  persianLabel: string
+  aggregation: PivotAggregationType | string
+  dataType: string
+  showAs: PivotShowAsType | string
+}
+
+export interface PivotColumnBucket {
+  bucketKey: string
+  keys: string[]
+  displayLabel: string
+  isOtherBucket: boolean
+}
+
+export interface PivotRowNode {
+  nodeId: string
+  parentNodeId?: string | null
+  level: number
+  dimensionField: string
+  dimensionLabel: string
+  value: string
+  pathValues: string[]
+  isSubtotal: boolean
+  hasChildren: boolean
+  recordCount: number
+  cells: Record<string, number | null>
+  rowTotals: Record<string, number | null>
+}
+
+export interface PivotExecutionResult {
+  reportCode: string
+  reportTitle: string
+  sourceKind: string
+  executedAt: string
+  queryDurationMs: number
+  totalSourceRowCount: number
+  rowDimensions: PivotDimensionMeta[]
+  columnDimensions: PivotDimensionMeta[]
+  measures: PivotMeasureMeta[]
+  columnBuckets: PivotColumnBucket[]
+  rows: PivotRowNode[]
+  columnTotals: Record<string, number | null>
+  grandTotals: Record<string, number | null>
+  isRowTruncated: boolean
+  isColumnTruncated: boolean
+  totalDistinctRowGroups: number
+  totalDistinctColumnBuckets: number
+  activeSort?: PivotSortSpec | null
+  warnings: string[]
+}
+
+export interface SavedPivotPresetEnvelope {
+  viewMode: 'pivot'
+  pivotConfig: Omit<PivotQueryRequest, 'filterParameters' | 'includeRawDataSheetInExport'>
+  showHeatmap?: boolean
 }

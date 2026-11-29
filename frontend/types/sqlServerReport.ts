@@ -1,4 +1,5 @@
 import { CustomDatasetColumn } from './customDataset'
+import type { ReportViewSettings } from './reporting'
 
 export type SqlAuthType = 'SqlAuth' | 'WindowsAuth'
 export type SqlQueryMode = 'TableOrView' | 'CustomSelect'
@@ -124,6 +125,7 @@ export interface CreateSqlServerReportRequest {
   requiredRole?: string
   validityDays?: number | null
   expiresAt?: string | null
+  viewSettings?: ReportViewSettings | null
 }
 
 export interface SqlServerReportSourceConfig {

@@ -48,8 +48,12 @@ import type {
   TestSqlConnectionResult,
 } from '@/types/sqlServerReport'
 import type { CustomDatasetColumn, CustomDatasetDataType } from '@/types/customDataset'
-import type { ReportDefinition } from '@/types/reporting'
+import type { ReportDefinition, ReportViewSettings } from '@/types/reporting'
 import { toPersianDigits } from '@/lib/jalali'
+import {
+  DEFAULT_REPORT_VIEW_SETTINGS,
+  ReportViewSettingsEditor,
+} from '@/components/reporting/ReportViewSettingsEditor'
 
 interface SqlServerReportModalProps {
   isOpen: boolean
@@ -123,6 +127,7 @@ export function SqlServerReportModal({
   const [selectedRoles, setSelectedRoles] = useState<string[]>(['Admin', 'DirectorGeneral', 'Manager', 'Expert'])
   const [baseFilters, setBaseFilters] = useState<BaseFilterCondition[]>([])
   const [officeScopeColumnName, setOfficeScopeColumnName] = useState<string>('')
+  const [viewSettings, setViewSettings] = useState<ReportViewSettings>(DEFAULT_REPORT_VIEW_SETTINGS)
 
   // Step 3: Submission & Result
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -136,6 +141,7 @@ export function SqlServerReportModal({
     setCustomSqlQuery('')
     setBaseFilters([])
     setOfficeScopeColumnName('')
+    setViewSettings(DEFAULT_REPORT_VIEW_SETTINGS)
     setErrorMessage(null)
     setTestResult(null)
     setCreatedReport(null)
@@ -451,6 +457,7 @@ export function SqlServerReportModal({
         defaultSortDescending,
         validityDays: validityDays || undefined,
         requiredRole: isRoleRestricted && selectedRoles.length > 0 ? selectedRoles.join(',') : undefined,
+        viewSettings,
       })
 
       setCreatedReport(newReport)
@@ -1280,6 +1287,14 @@ export function SqlServerReportModal({
                       </div>
                     </div>
                   </div>
+
+                  {/* View & Tabs Configuration */}
+                  <ReportViewSettingsEditor
+                    value={viewSettings}
+                    onChange={setViewSettings}
+                    sourceKind="SqlServer"
+                    accentColor="blue"
+                  />
 
                   {/* Base Pre-Filters (WHERE) */}
                   <BaseFiltersEditor

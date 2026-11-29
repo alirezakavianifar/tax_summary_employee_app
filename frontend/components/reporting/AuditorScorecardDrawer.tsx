@@ -29,7 +29,7 @@ interface AuditorScorecardDrawerProps {
   auditorName: string | null
   fiscalYear?: number
   reportCode?: string
-  reportActorType?: 'auditor' | 'decree'
+  reportActorType?: 'auditor' | 'decree' | 'office'
   onClose: () => void
   onViewCases?: (auditorName: string) => void
 }
@@ -47,6 +47,7 @@ export function AuditorScorecardDrawer({
   const [error, setError] = useState<string | null>(null)
 
   const isDecree = reportActorType === 'decree' || (reportCode ? reportCode.toUpperCase().includes('REP_2') : false)
+  const isOffice = reportActorType === 'office'
 
   useEffect(() => {
     if (!auditorName) return
@@ -66,7 +67,14 @@ export function AuditorScorecardDrawer({
       .catch((err) => {
         if (isMounted) {
           console.error('Failed to load auditor 360 profile:', err)
-          setError(err.message || (isDecree ? 'خطا در بارگذاری کارنامه ۳۶۰ درجه مجری قرار' : 'خطا در بارگذاری پرونده ۳۶۰ درجه حسابرس'))
+          setError(
+            err.message ||
+              (isDecree
+                ? 'خطا در بارگذاری کارنامه ۳۶۰ درجه مجری قرار'
+                : isOffice
+                ? 'خطا در بارگذاری کارنامه ۳۶۰ درجه اداره مالیاتی'
+                : 'خطا در بارگذاری پرونده ۳۶۰ درجه حسابرس')
+          )
           setIsLoading(false)
         }
       })
@@ -151,7 +159,11 @@ export function AuditorScorecardDrawer({
               </div>
               <div>
                 <h2 className="text-base font-bold text-white flex items-center gap-2">
-                  {isDecree ? 'کارنامه جامع ۳۶۰ درجه مجری قرار دادرسی' : 'کارنامه جامع ۳۶۰ درجه عملکرد حسابرس'}
+                  {isDecree
+                    ? 'کارنامه جامع ۳۶۰ درجه مجری قرار دادرسی'
+                    : isOffice
+                    ? 'کارنامه جامع ۳۶۰ درجه عملکرد اداره مالیاتی'
+                    : 'کارنامه جامع ۳۶۰ درجه عملکرد حسابرس'}
                   {fiscalYear && (
                     <span className="text-xs px-2 py-0.5 rounded-md bg-slate-800 text-amber-300 font-mono border border-slate-700">
                       سال {toPersianDigits(fiscalYear)}

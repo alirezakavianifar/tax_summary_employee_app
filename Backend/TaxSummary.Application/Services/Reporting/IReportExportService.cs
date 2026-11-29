@@ -26,4 +26,11 @@ public interface IReportExportService
         Dictionary<string, object?>? summaryAggregates,
         string? appliedFilterSummary,
         CancellationToken ct = default);
+
+    Task<Result<byte[]>> ExportPivotToExcelAsync(
+        PivotExecutionResultDto pivotResult,
+        string? appliedFilterSummary,
+        List<ReportColumnMetadataDto>? rawColumns = null,
+        List<Dictionary<string, object?>>? rawRows = null,
+        CancellationToken ct = default);
 }

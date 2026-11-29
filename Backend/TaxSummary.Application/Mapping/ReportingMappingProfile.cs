@@ -11,7 +11,10 @@ public class ReportingMappingProfile : Profile
     {
         CreateMap<ReportDefinition, ReportDefinitionDto>()
             .ForMember(dest => dest.Columns, opt => opt.Ignore())
-            .ForMember(dest => dest.SourceKind, opt => opt.Ignore());
+            .ForMember(dest => dest.SourceKind, opt => opt.Ignore())
+            .ForMember(dest => dest.DefaultPivotConfig, opt => opt.Ignore())
+            .ForMember(dest => dest.ViewSettings, opt => opt.Ignore())
+            .ForMember(dest => dest.ResolvedCapabilities, opt => opt.Ignore());
 
         CreateMap<SavedReportPreset, SavedReportPresetDto>()
             .ForMember(dest => dest.ReportCode, opt => opt.MapFrom(src => src.ReportDefinition != null ? src.ReportDefinition.Code : string.Empty));

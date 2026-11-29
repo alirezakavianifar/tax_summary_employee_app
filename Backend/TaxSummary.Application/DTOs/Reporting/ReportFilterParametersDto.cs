@@ -17,4 +17,5 @@ public class ReportFilterParametersDto
     public string? SortBy { get; set; }
     public bool SortDescending { get; set; }
     public Dictionary<string, string>? ColumnFilters { get; set; }
+    public List<PivotFilterConditionDto>? PivotFilters { get; set; }
 }

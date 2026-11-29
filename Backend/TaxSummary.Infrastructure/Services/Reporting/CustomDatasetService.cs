@@ -250,7 +250,8 @@ public class CustomDatasetService : ICustomDatasetService
                 DefaultSortField = request.DefaultSortField ?? request.Columns.FirstOrDefault(c => c.IsVisible)?.FieldName,
                 DefaultSortDescending = request.DefaultSortDescending,
                 QuickFilterColumns = request.QuickFilterColumns ?? new List<string>(),
-                Columns = request.Columns
+                Columns = request.Columns,
+                ViewSettings = request.ViewSettings == null ? null : ExecutiveReportingService.SanitizeViewSettings(request.ViewSettings)
             };
 
             var configJson = JsonSerializer.Serialize(configDto, JsonOptions);
@@ -302,20 +303,9 @@ public class CustomDatasetService : ICustomDatasetService
                 ExpiresAt = report.ExpiresAt,
                 IsExpired = report.IsExpired,
                 CreatedAt = report.CreatedAt,
-                UpdatedAt = report.UpdatedAt,
-                Columns = request.Columns.Select(c => new ReportColumnMetadataDto
-                {
-                    FieldName = c.FieldName,
-                    PersianLabel = c.PersianLabel,
-                    DataType = c.DataType,
-                    IsVisible = c.IsVisible,
-                    IsSortable = c.IsSortable,
-                    HasAggregateSum = c.HasAggregateSum,
-                    Aggregate = c.Aggregate,
-                    Alignment = c.Alignment,
-                    DisplayOrder = c.DisplayOrder
-                }).ToList()
+                UpdatedAt = report.UpdatedAt
             };
+            ExecutiveReportingService.PopulateDtoMetadata(report, dto);
 
             return Result.Success(dto);
         }
@@ -348,6 +338,14 @@ public class CustomDatasetService : ICustomDatasetService
             existingConfig.DefaultSortDescending = request.DefaultSortDescending;
             existingConfig.QuickFilterColumns = request.QuickFilterColumns ?? new List<string>();
             existingConfig.Columns = request.Columns ?? existingConfig.Columns;
+            if (request.DefaultPivotConfig != null)
+            {
+                existingConfig.DefaultPivotConfig = request.DefaultPivotConfig;
+            }
+            if (request.ViewSettings != null)
+            {
+                existingConfig.ViewSettings = ExecutiveReportingService.SanitizeViewSettings(request.ViewSettings);
+            }
 
             if (existingConfig.SqlSource != null)
             {
@@ -426,20 +424,9 @@ public class CustomDatasetService : ICustomDatasetService
                 ExpiresAt = report.ExpiresAt,
                 IsExpired = report.IsExpired,
                 CreatedAt = report.CreatedAt,
-                UpdatedAt = report.UpdatedAt,
-                Columns = existingConfig.Columns.Select(c => new ReportColumnMetadataDto
-                {
-                    FieldName = c.FieldName,
-                    PersianLabel = c.PersianLabel,
-                    DataType = c.DataType,
-                    IsVisible = c.IsVisible,
-                    IsSortable = c.IsSortable,
-                    HasAggregateSum = c.HasAggregateSum,
-                    Aggregate = c.Aggregate,
-                    Alignment = c.Alignment,
-                    DisplayOrder = c.DisplayOrder
-                }).ToList()
+                UpdatedAt = report.UpdatedAt
             };
+            ExecutiveReportingService.PopulateDtoMetadata(report, dto);
 
             return Result.Success(dto);
         }
@@ -638,126 +625,7 @@ public class CustomDatasetService : ICustomDatasetService
 
             var validColumns = config.Columns.ToDictionary(c => c.FieldName, c => c, StringComparer.OrdinalIgnoreCase);
 
-            var whereClauses = new List<string> { "1=1" };
-            var sqlParams = new List<SqliteParameter>();
-
-            // 1. SearchTerm across visible string/id columns
-            if (!string.IsNullOrWhiteSpace(parameters.SearchTerm))
-            {
-                var term = $"%{parameters.SearchTerm.Trim()}%";
-                var searchCols = config.Columns
-                    .Where(c => c.IsVisible && c.DataType is "string" or "id" or "year" or "badge")
-                    .Take(12)
-                    .Select(c => $"[{c.FieldName}] LIKE @SearchTerm")
-                    .ToList();
-
-                if (searchCols.Count > 0)
-                {
-                    whereClauses.Add($"({string.Join(" OR ", searchCols)})");
-                    sqlParams.Add(new SqliteParameter("@SearchTerm", term));
-                }
-            }
-
-            // 2. Fiscal Year filter (if column exists)
-            if (parameters.FiscalYear.HasValue)
-            {
-                var yearCol = config.Columns.FirstOrDefault(c => c.DataType == "year" || c.OriginalHeader.Contains("سال"));
-                if (yearCol != null)
-                {
-                    whereClauses.Add($"[{yearCol.FieldName}] = @FiscalYear");
-                    sqlParams.Add(new SqliteParameter("@FiscalYear", parameters.FiscalYear.Value));
-                }
-            }
-
-            // 3. Department / Office Name filter (if column exists)
-            if (!string.IsNullOrWhiteSpace(parameters.Department))
-            {
-                var deptCol = config.Columns.FirstOrDefault(c => 
-                    (c.OriginalHeader.Contains("نام اداره") || c.PersianLabel.Contains("نام اداره") ||
-                     c.OriginalHeader.Contains("اداره امور") || c.PersianLabel.Contains("اداره امور") ||
-                     c.OriginalHeader.Contains("نام واحد") || c.PersianLabel.Contains("نام واحد")) &&
-                    !c.OriginalHeader.Contains("اداره کل") && !c.OriginalHeader.Contains("کد") && !c.OriginalHeader.Contains("طول") && !c.OriginalHeader.Contains("اعتراض"))
-                    ?? config.Columns.FirstOrDefault(c => 
-                        (c.OriginalHeader.Contains("اداره") || c.PersianLabel.Contains("اداره")) && 
-                        !c.OriginalHeader.Contains("اداره کل") && !c.OriginalHeader.Contains("کد") && !c.OriginalHeader.Contains("طول") && !c.OriginalHeader.Contains("اعتراض"))
-                    ?? config.Columns.FirstOrDefault(c => c.FieldName.Contains("office") || c.FieldName.Contains("dept"));
-
-                if (deptCol != null)
-                {
-                    var rawDept = parameters.Department.Trim();
-                    var normalizedEn = CustomDatasetFieldHelper.ToEnglishDigits(rawDept);
-                    var normalizedFa = CustomDatasetFieldHelper.ToPersianDigits(rawDept);
-
-                    var match = Regex.Match(normalizedEn, @"\d{3,5}");
-                    if (match.Success)
-                    {
-                        var code = match.Value;
-                        whereClauses.Add($"([{deptCol.FieldName}] LIKE @DeptCode OR [{deptCol.FieldName}] LIKE @DeptNameEn OR [{deptCol.FieldName}] LIKE @DeptNameFa)");
-                        sqlParams.Add(new SqliteParameter("@DeptCode", $"%{code}%"));
-                        sqlParams.Add(new SqliteParameter("@DeptNameEn", $"%{normalizedEn}%"));
-                        sqlParams.Add(new SqliteParameter("@DeptNameFa", $"%{normalizedFa}%"));
-                    }
-                    else
-                    {
-                        whereClauses.Add($"([{deptCol.FieldName}] LIKE @DeptNameEn OR [{deptCol.FieldName}] LIKE @DeptNameFa)");
-                        sqlParams.Add(new SqliteParameter("@DeptNameEn", $"%{normalizedEn}%"));
-                        sqlParams.Add(new SqliteParameter("@DeptNameFa", $"%{normalizedFa}%"));
-                    }
-                }
-            }
-
-            // 4. Status filter (if column exists)
-            if (!string.IsNullOrWhiteSpace(parameters.CaseStatus))
-            {
-                var statusCol = config.Columns.FirstOrDefault(c => c.OriginalHeader.Contains("وضعیت") || c.DataType == "badge");
-                if (statusCol != null)
-                {
-                    whereClauses.Add($"[{statusCol.FieldName}] = @StatusVal");
-                    sqlParams.Add(new SqliteParameter("@StatusVal", parameters.CaseStatus.Trim()));
-                }
-            }
-
-            // 5. Tax Source filter (if column exists)
-            if (!string.IsNullOrWhiteSpace(parameters.TaxSourceCode))
-            {
-                var sourceCol = config.Columns.FirstOrDefault(c => c.OriginalHeader.Contains("منبع") || c.FieldName.Contains("source"));
-                if (sourceCol != null)
-                {
-                    whereClauses.Add($"[{sourceCol.FieldName}] LIKE @SourceVal");
-                    sqlParams.Add(new SqliteParameter("@SourceVal", $"%{parameters.TaxSourceCode.Trim()}%"));
-                }
-            }
-
-            // 6. Auditor Name filter (if column exists or mapped)
-            if (!string.IsNullOrWhiteSpace(parameters.AuditorName))
-            {
-                var mapper = SemanticAuditFieldMapper.FromColumns(config.Columns);
-                var auditorCol = mapper.AuditorNameField ?? 
-                    config.Columns.FirstOrDefault(c => (c.OriginalHeader.Contains("حسابرس") || c.PersianLabel.Contains("حسابرس") || c.OriginalHeader.Contains("مجری قرار") || c.PersianLabel.Contains("مجری قرار") || c.OriginalHeader.Contains("سرپرست مجری")) && !c.OriginalHeader.Contains("کد") && !c.OriginalHeader.Contains("طول"))?.FieldName;
-
-                if (auditorCol != null)
-                {
-                    whereClauses.Add($"[{auditorCol}] LIKE @AuditorVal");
-                    sqlParams.Add(new SqliteParameter("@AuditorVal", $"%{parameters.AuditorName.Trim()}%"));
-                }
-            }
-
-            // 7. Dynamic Column Quick Filters
-            if (parameters.ColumnFilters != null && parameters.ColumnFilters.Count > 0)
-            {
-                int cfIdx = 0;
-                foreach (var (fieldKey, rawVal) in parameters.ColumnFilters)
-                {
-                    if (string.IsNullOrWhiteSpace(fieldKey) || string.IsNullOrWhiteSpace(rawVal)) continue;
-                    if (!validColumns.TryGetValue(fieldKey, out var col)) continue;
-
-                    var pName = $"@cf_{cfIdx++}";
-                    whereClauses.Add($"TRIM(CAST([{col.FieldName}] AS TEXT)) = {pName}");
-                    sqlParams.Add(new SqliteParameter(pName, rawVal.Trim()));
-                }
-            }
-
-            var whereSql = string.Join(" AND ", whereClauses);
+            var (whereSql, sqlParams) = BuildCustomDatasetWhereClause(config, validColumns, parameters);
 
             // A. Count Query
             int totalCount = 0;
@@ -896,7 +764,612 @@ public class CustomDatasetService : ICustomDatasetService
         }
     }
 
+    public async Task<Result<PivotGroupedDataPayloadDto>> QueryCustomDatasetPivotAsync(
+        string reportCode,
+        PivotQueryRequestDto request,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var report = await _reportingRepository.GetReportDefinitionByCodeAsync(reportCode, ct);
+            if (report == null)
+                return Result.Failure<PivotGroupedDataPayloadDto>($"گزارش با کد '{reportCode}' یافت نشد.");
+
+            var config = JsonSerializer.Deserialize<CustomDatasetConfigJsonDto>(report.ConfigurationJson, JsonOptions);
+            if (config == null || string.IsNullOrWhiteSpace(config.DatasetTableName))
+                return Result.Failure<PivotGroupedDataPayloadDto>("پیکربندی این مجموعه داده نامعتبر است.");
+
+            var connection = (SqliteConnection)_db.Database.GetDbConnection();
+            if (connection.State != ConnectionState.Open) await connection.OpenAsync(ct);
+
+            var validColumns = config.Columns.ToDictionary(c => c.FieldName, c => c, StringComparer.OrdinalIgnoreCase);
+            var filterParams = request.FilterParameters ?? new ReportFilterParametersDto();
+            var (baseWhereSql, sqlParams) = BuildCustomDatasetWhereClause(config, validColumns, filterParams);
+
+            var whereClauses = new List<string> { baseWhereSql };
+            if (request.PivotFilters != null && request.PivotFilters.Count > 0)
+            {
+                AppendSqlitePivotFilters(request.PivotFilters, validColumns, whereClauses, sqlParams);
+            }
+            var effectiveWhereSql = string.Join(" AND ", whereClauses);
+
+            // 1. Total matching rows
+            long totalSourceRows;
+            using (var countCmd = connection.CreateCommand())
+            {
+                countCmd.CommandText = $"SELECT COUNT(1) FROM [{config.DatasetTableName}] WHERE {effectiveWhereSql};";
+                foreach (var p in sqlParams) countCmd.Parameters.Add(new SqliteParameter(p.ParameterName, p.Value));
+                totalSourceRows = Convert.ToInt64(await countCmd.ExecuteScalarAsync(ct));
+            }
+
+            if (totalSourceRows == 0)
+                return Result.Success(new PivotGroupedDataPayloadDto { TotalSourceRowCount = 0 });
+
+            // 2. Dimension Expressions
+            var rowDims = request.RowFields ?? new List<PivotDimensionSpecDto>();
+            var colDims = request.ColumnFields ?? new List<PivotDimensionSpecDto>();
+            var valSpecs = request.ValueFields ?? new List<PivotValueSpecDto>();
+
+            var rowExprs = new List<(string ExprSql, CustomDatasetColumnDto Col, string? Granularity)>();
+            foreach (var rd in rowDims)
+            {
+                if (!validColumns.TryGetValue(rd.FieldName, out var col))
+                    return Result.Failure<PivotGroupedDataPayloadDto>($"ستون سطر «{rd.FieldName}» در گزارش معتبر نیست.");
+                rowExprs.Add((BuildSqlitePivotDimensionExpr(col, rd.DateGranularity), col, rd.DateGranularity));
+            }
+
+            var colExprs = new List<(string ExprSql, CustomDatasetColumnDto Col, string? Granularity)>();
+            foreach (var cd in colDims)
+            {
+                if (!validColumns.TryGetValue(cd.FieldName, out var col))
+                    return Result.Failure<PivotGroupedDataPayloadDto>($"ستون ماتریس «{cd.FieldName}» در گزارش معتبر نیست.");
+                colExprs.Add((BuildSqlitePivotDimensionExpr(col, cd.DateGranularity), col, cd.DateGranularity));
+            }
+
+            // 3. Measure Select Expressions
+            var metricSelects = new List<string>();
+            var hasCountDistinct = false;
+
+            for (int i = 0; i < valSpecs.Count; i++)
+            {
+                var vs = valSpecs[i];
+                var mKey = PivotMatrixBuilder.GetMeasureKey(i);
+                var agg = vs.Aggregation.ToLowerInvariant();
+
+                if (vs.FieldName.Equals(PivotMatrixBuilder.RowCountFieldName, StringComparison.OrdinalIgnoreCase))
+                {
+                    metricSelects.Add($"COUNT(1) AS [{mKey}]");
+                    continue;
+                }
+
+                if (!validColumns.TryGetValue(vs.FieldName, out var mCol))
+                    return Result.Failure<PivotGroupedDataPayloadDto>($"ستون مقدار «{vs.FieldName}» در گزارش معتبر نیست.");
+
+                var cleanTextExpr = $"NULLIF(NULLIF(TRIM(CAST([{mCol.FieldName}] AS TEXT)), ''), '-')";
+                var numExpr = $"CASE WHEN [{mCol.FieldName}] IS NOT NULL AND TRIM(CAST([{mCol.FieldName}] AS TEXT)) <> '' AND TRIM(CAST([{mCol.FieldName}] AS TEXT)) <> '-' THEN CAST([{mCol.FieldName}] AS REAL) END";
+
+                switch (agg)
+                {
+                    case "count":
+                        metricSelects.Add($"COUNT({cleanTextExpr}) AS [{mKey}]");
+                        break;
+                    case "countdistinct":
+                        hasCountDistinct = true;
+                        metricSelects.Add($"COUNT(DISTINCT {cleanTextExpr}) AS [{mKey}]");
+                        break;
+                    case "sum":
+                        metricSelects.Add($"TOTAL({numExpr}) AS [{mKey}]");
+                        break;
+                    case "average":
+                        metricSelects.Add($"TOTAL({numExpr}) AS [{mKey}_sum]");
+                        metricSelects.Add($"COUNT({numExpr}) AS [{mKey}_cnt]");
+                        break;
+                    case "min":
+                        metricSelects.Add($"MIN({numExpr}) AS [{mKey}]");
+                        break;
+                    case "max":
+                        metricSelects.Add($"MAX({numExpr}) AS [{mKey}]");
+                        break;
+                    default:
+                        metricSelects.Add($"COUNT(1) AS [{mKey}]");
+                        break;
+                }
+            }
+
+            // 4. Execute Detail Grouped Query
+            var allDimSelects = rowExprs.Select((r, idx) => $"{r.ExprSql} AS [r_{idx}]")
+                .Concat(colExprs.Select((c, idx) => $"{c.ExprSql} AS [c_{idx}]"))
+                .ToList();
+            var groupByExprs = rowExprs.Select(r => r.ExprSql).Concat(colExprs.Select(c => c.ExprSql)).ToList();
+
+            var detailSql = $@"
+                SELECT {string.Join(", ", allDimSelects)}, COUNT(1) AS [_rec_cnt], {string.Join(", ", metricSelects)}
+                FROM [{config.DatasetTableName}]
+                WHERE {effectiveWhereSql}
+                GROUP BY {string.Join(", ", groupByExprs)}
+                LIMIT 25000;";
+
+            var payload = new PivotGroupedDataPayloadDto { TotalSourceRowCount = totalSourceRows };
+
+            using (var cmd = connection.CreateCommand())
+            {
+                cmd.CommandText = detailSql;
+                foreach (var p in sqlParams) cmd.Parameters.Add(new SqliteParameter(p.ParameterName, p.Value));
+
+                using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    int offset = 0;
+                    var rKeys = new List<string>(rowExprs.Count);
+                    for (int i = 0; i < rowExprs.Count; i++)
+                    {
+                        var raw = reader.IsDBNull(offset) ? null : reader.GetValue(offset);
+                        rKeys.Add(PivotMatrixBuilder.NormalizeDimensionKey(raw, rowExprs[i].Col.DataType, rowExprs[i].Granularity));
+                        offset++;
+                    }
+
+                    var cKeys = new List<string>(colExprs.Count);
+                    for (int i = 0; i < colExprs.Count; i++)
+                    {
+                        var raw = reader.IsDBNull(offset) ? null : reader.GetValue(offset);
+                        cKeys.Add(PivotMatrixBuilder.NormalizeDimensionKey(raw, colExprs[i].Col.DataType, colExprs[i].Granularity));
+                        offset++;
+                    }
+
+                    var recCnt = reader.IsDBNull(offset) ? 0L : Convert.ToInt64(reader.GetValue(offset));
+                    offset++;
+
+                    var metrics = ReadSqlitePivotMetrics(reader, valSpecs, ref offset);
+                    payload.DetailRows.Add(new PivotGroupedRowInputDto
+                    {
+                        RowKeys = rKeys,
+                        ColumnKeys = cKeys,
+                        RecordCount = recCnt,
+                        Values = metrics
+                    });
+                }
+            }
+
+            // 5. Exact Rollups when CountDistinct is present
+            if (hasCountDistinct)
+            {
+                using (var gCmd = connection.CreateCommand())
+                {
+                    gCmd.CommandText = $"SELECT COUNT(1) AS [_rec_cnt], {string.Join(", ", metricSelects)} FROM [{config.DatasetTableName}] WHERE {effectiveWhereSql};";
+                    foreach (var p in sqlParams) gCmd.Parameters.Add(new SqliteParameter(p.ParameterName, p.Value));
+                    using var reader = await gCmd.ExecuteReaderAsync(ct);
+                    if (await reader.ReadAsync(ct))
+                    {
+                        int offset = 1;
+                        var mDict = ReadSqlitePivotMetrics(reader, valSpecs, ref offset);
+                        foreach (var (k, v) in mDict)
+                            payload.GrandTotalRollups[k] = v.Value;
+                    }
+                }
+
+                if (colExprs.Count > 0 && rowExprs.Count > 0)
+                {
+                    var colSelects = colExprs.Select((c, idx) => $"{c.ExprSql} AS [c_{idx}]");
+                    var colGroups = colExprs.Select(c => c.ExprSql);
+                    using var cCmd = connection.CreateCommand();
+                    cCmd.CommandText = $"SELECT {string.Join(", ", colSelects)}, COUNT(1) AS [_rec_cnt], {string.Join(", ", metricSelects)} FROM [{config.DatasetTableName}] WHERE {effectiveWhereSql} GROUP BY {string.Join(", ", colGroups)};";
+                    foreach (var p in sqlParams) cCmd.Parameters.Add(new SqliteParameter(p.ParameterName, p.Value));
+                    using var reader = await cCmd.ExecuteReaderAsync(ct);
+                    while (await reader.ReadAsync(ct))
+                    {
+                        int offset = 0;
+                        var cKeys = new List<string>(colExprs.Count);
+                        for (int i = 0; i < colExprs.Count; i++)
+                        {
+                            var raw = reader.IsDBNull(offset) ? null : reader.GetValue(offset);
+                            cKeys.Add(PivotMatrixBuilder.NormalizeDimensionKey(raw, colExprs[i].Col.DataType, colExprs[i].Granularity));
+                            offset++;
+                        }
+                        offset++;
+                        var mDict = ReadSqlitePivotMetrics(reader, valSpecs, ref offset);
+                        payload.ColumnTotalRollups[string.Join(PivotMatrixBuilder.KeySeparator, cKeys)] =
+                            mDict.ToDictionary(x => x.Key, x => x.Value.Value);
+                    }
+                }
+
+                for (int lvl = 0; lvl < rowExprs.Count; lvl++)
+                {
+                    if (lvl == rowExprs.Count - 1 && colExprs.Count == 0)
+                        continue;
+
+                    var prefixExprs = rowExprs.Take(lvl + 1).ToList();
+                    var pSelects = prefixExprs.Select((r, idx) => $"{r.ExprSql} AS [r_{idx}]");
+                    var pGroups = prefixExprs.Select(r => r.ExprSql);
+
+                    using var rCmd = connection.CreateCommand();
+                    rCmd.CommandText = $"SELECT {string.Join(", ", pSelects)}, COUNT(1) AS [_rec_cnt], {string.Join(", ", metricSelects)} FROM [{config.DatasetTableName}] WHERE {effectiveWhereSql} GROUP BY {string.Join(", ", pGroups)};";
+                    foreach (var p in sqlParams) rCmd.Parameters.Add(new SqliteParameter(p.ParameterName, p.Value));
+                    using var reader = await rCmd.ExecuteReaderAsync(ct);
+                    while (await reader.ReadAsync(ct))
+                    {
+                        int offset = 0;
+                        var pKeys = new List<string>(prefixExprs.Count);
+                        for (int i = 0; i < prefixExprs.Count; i++)
+                        {
+                            var raw = reader.IsDBNull(offset) ? null : reader.GetValue(offset);
+                            pKeys.Add(PivotMatrixBuilder.NormalizeDimensionKey(raw, prefixExprs[i].Col.DataType, prefixExprs[i].Granularity));
+                            offset++;
+                        }
+                        offset++;
+                        var mDict = ReadSqlitePivotMetrics(reader, valSpecs, ref offset);
+                        payload.RowSubtotalRollups[string.Join(PivotMatrixBuilder.KeySeparator, pKeys)] =
+                            mDict.ToDictionary(x => x.Key, x => x.Value.Value);
+                    }
+                }
+            }
+
+            return Result.Success(payload);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error querying pivot data for custom dataset '{ReportCode}'", reportCode);
+            return Result.Failure<PivotGroupedDataPayloadDto>($"خطا در پردازش جدول محوری گزارش: {ex.Message}");
+        }
+    }
+
+    public async Task<Result<List<string>>> GetCustomDatasetFieldDistinctValuesAsync(
+        string reportCode,
+        PivotFieldValuesRequestDto request,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var report = await _reportingRepository.GetReportDefinitionByCodeAsync(reportCode, ct);
+            if (report == null)
+                return Result.Failure<List<string>>($"گزارش با کد '{reportCode}' یافت نشد.");
+
+            var config = JsonSerializer.Deserialize<CustomDatasetConfigJsonDto>(report.ConfigurationJson, JsonOptions);
+            if (config == null || string.IsNullOrWhiteSpace(config.DatasetTableName))
+                return Result.Failure<List<string>>("پیکربندی این مجموعه داده نامعتبر است.");
+
+            var validColumns = config.Columns.ToDictionary(c => c.FieldName, c => c, StringComparer.OrdinalIgnoreCase);
+            if (!validColumns.TryGetValue(request.FieldName, out var col))
+                return Result.Failure<List<string>>($"ستون «{request.FieldName}» در گزارش یافت نشد.");
+
+            var connection = (SqliteConnection)_db.Database.GetDbConnection();
+            if (connection.State != ConnectionState.Open) await connection.OpenAsync(ct);
+
+            var filterParams = request.FilterParameters ?? new ReportFilterParametersDto();
+            var (baseWhereSql, sqlParams) = BuildCustomDatasetWhereClause(config, validColumns, filterParams);
+            var whereClauses = new List<string>
+            {
+                baseWhereSql,
+                $"[{col.FieldName}] IS NOT NULL",
+                $"TRIM(CAST([{col.FieldName}] AS TEXT)) <> ''"
+            };
+
+            if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            {
+                whereClauses.Add($"CAST([{col.FieldName}] AS TEXT) LIKE @FieldSearchTerm");
+                sqlParams.Add(new SqliteParameter("@FieldSearchTerm", $"%{request.SearchTerm.Trim()}%"));
+            }
+
+            var limit = Math.Clamp(request.Limit, 1, 500);
+            var values = new List<string>();
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = $@"
+                SELECT DISTINCT TRIM(CAST([{col.FieldName}] AS TEXT)) AS Val
+                FROM [{config.DatasetTableName}]
+                WHERE {string.Join(" AND ", whereClauses)}
+                ORDER BY Val ASC
+                LIMIT @Limit;";
+            foreach (var p in sqlParams) cmd.Parameters.Add(new SqliteParameter(p.ParameterName, p.Value));
+            cmd.Parameters.Add(new SqliteParameter("@Limit", limit));
+
+            using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                if (!reader.IsDBNull(0))
+                {
+                    var v = reader.GetValue(0)?.ToString()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(v))
+                        values.Add(v);
+                }
+            }
+
+            return Result.Success(values);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching distinct values for custom dataset '{ReportCode}', field '{Field}'", reportCode, request.FieldName);
+            return Result.Failure<List<string>>($"خطا در دریافت مقادیر یکتا: {ex.Message}");
+        }
+    }
+
     #region Private Helper Methods
+
+    private static (string WhereSql, List<SqliteParameter> Parameters) BuildCustomDatasetWhereClause(
+        CustomDatasetConfigJsonDto config,
+        Dictionary<string, CustomDatasetColumnDto> validColumns,
+        ReportFilterParametersDto parameters)
+    {
+        var whereClauses = new List<string> { "1=1" };
+        var sqlParams = new List<SqliteParameter>();
+
+        // 1. SearchTerm across visible string/id columns
+        if (!string.IsNullOrWhiteSpace(parameters.SearchTerm))
+        {
+            var term = $"%{parameters.SearchTerm.Trim()}%";
+            var searchCols = config.Columns
+                .Where(c => c.IsVisible && c.DataType is "string" or "id" or "year" or "badge")
+                .Take(12)
+                .Select(c => $"[{c.FieldName}] LIKE @SearchTerm")
+                .ToList();
+
+            if (searchCols.Count > 0)
+            {
+                whereClauses.Add($"({string.Join(" OR ", searchCols)})");
+                sqlParams.Add(new SqliteParameter("@SearchTerm", term));
+            }
+        }
+
+        // 2. Fiscal Year filter (if column exists)
+        if (parameters.FiscalYear.HasValue)
+        {
+            var yearCol = config.Columns.FirstOrDefault(c => c.DataType == "year" || c.OriginalHeader.Contains("سال"));
+            if (yearCol != null)
+            {
+                whereClauses.Add($"[{yearCol.FieldName}] = @FiscalYear");
+                sqlParams.Add(new SqliteParameter("@FiscalYear", parameters.FiscalYear.Value));
+            }
+        }
+
+        // 3. Department / Office Name filter (if column exists)
+        if (!string.IsNullOrWhiteSpace(parameters.Department))
+        {
+            var deptCol = config.Columns.FirstOrDefault(c =>
+                (c.OriginalHeader.Contains("نام اداره") || c.PersianLabel.Contains("نام اداره") ||
+                 c.OriginalHeader.Contains("اداره امور") || c.PersianLabel.Contains("اداره امور") ||
+                 c.OriginalHeader.Contains("نام واحد") || c.PersianLabel.Contains("نام واحد")) &&
+                !c.OriginalHeader.Contains("اداره کل") && !c.OriginalHeader.Contains("کد") && !c.OriginalHeader.Contains("طول") && !c.OriginalHeader.Contains("اعتراض"))
+                ?? config.Columns.FirstOrDefault(c =>
+                    (c.OriginalHeader.Contains("اداره") || c.PersianLabel.Contains("اداره")) &&
+                    !c.OriginalHeader.Contains("اداره کل") && !c.OriginalHeader.Contains("کد") && !c.OriginalHeader.Contains("طول") && !c.OriginalHeader.Contains("اعتراض"))
+                ?? config.Columns.FirstOrDefault(c => c.FieldName.Contains("office") || c.FieldName.Contains("dept"));
+
+            if (deptCol != null)
+            {
+                var rawDept = parameters.Department.Trim();
+                var normalizedEn = CustomDatasetFieldHelper.ToEnglishDigits(rawDept);
+                var normalizedFa = CustomDatasetFieldHelper.ToPersianDigits(rawDept);
+
+                var match = Regex.Match(normalizedEn, @"\d{3,5}");
+                if (match.Success)
+                {
+                    var code = match.Value;
+                    whereClauses.Add($"([{deptCol.FieldName}] LIKE @DeptCode OR [{deptCol.FieldName}] LIKE @DeptNameEn OR [{deptCol.FieldName}] LIKE @DeptNameFa)");
+                    sqlParams.Add(new SqliteParameter("@DeptCode", $"%{code}%"));
+                    sqlParams.Add(new SqliteParameter("@DeptNameEn", $"%{normalizedEn}%"));
+                    sqlParams.Add(new SqliteParameter("@DeptNameFa", $"%{normalizedFa}%"));
+                }
+                else
+                {
+                    whereClauses.Add($"([{deptCol.FieldName}] LIKE @DeptNameEn OR [{deptCol.FieldName}] LIKE @DeptNameFa)");
+                    sqlParams.Add(new SqliteParameter("@DeptNameEn", $"%{normalizedEn}%"));
+                    sqlParams.Add(new SqliteParameter("@DeptNameFa", $"%{normalizedFa}%"));
+                }
+            }
+        }
+
+        // 4. Status filter (if column exists)
+        if (!string.IsNullOrWhiteSpace(parameters.CaseStatus))
+        {
+            var statusCol = config.Columns.FirstOrDefault(c => c.OriginalHeader.Contains("وضعیت") || c.DataType == "badge");
+            if (statusCol != null)
+            {
+                whereClauses.Add($"[{statusCol.FieldName}] = @StatusVal");
+                sqlParams.Add(new SqliteParameter("@StatusVal", parameters.CaseStatus.Trim()));
+            }
+        }
+
+        // 5. Tax Source filter (if column exists)
+        if (!string.IsNullOrWhiteSpace(parameters.TaxSourceCode))
+        {
+            var sourceCol = config.Columns.FirstOrDefault(c => c.OriginalHeader.Contains("منبع") || c.FieldName.Contains("source"));
+            if (sourceCol != null)
+            {
+                whereClauses.Add($"[{sourceCol.FieldName}] LIKE @SourceVal");
+                sqlParams.Add(new SqliteParameter("@SourceVal", $"%{parameters.TaxSourceCode.Trim()}%"));
+            }
+        }
+
+        // 6. Auditor Name filter (if column exists or mapped)
+        if (!string.IsNullOrWhiteSpace(parameters.AuditorName))
+        {
+            var mapper = SemanticAuditFieldMapper.FromColumns(config.Columns);
+            var auditorCol = mapper.AuditorNameField ??
+                config.Columns.FirstOrDefault(c => (c.OriginalHeader.Contains("حسابرس") || c.PersianLabel.Contains("حسابرس") || c.OriginalHeader.Contains("مجری قرار") || c.PersianLabel.Contains("مجری قرار") || c.OriginalHeader.Contains("سرپرست مجری")) && !c.OriginalHeader.Contains("کد") && !c.OriginalHeader.Contains("طول"))?.FieldName;
+
+            if (auditorCol != null)
+            {
+                whereClauses.Add($"[{auditorCol}] LIKE @AuditorVal");
+                sqlParams.Add(new SqliteParameter("@AuditorVal", $"%{parameters.AuditorName.Trim()}%"));
+            }
+        }
+
+        // 7. Shamsi Date Range (when ShamsiDateFrom / ShamsiDateTo are entered)
+        if (!string.IsNullOrWhiteSpace(parameters.ShamsiDateFrom) || !string.IsNullOrWhiteSpace(parameters.ShamsiDateTo))
+        {
+            var dateCol = config.Columns.FirstOrDefault(c => c.IsVisible && c.DataType == "date")
+                ?? config.Columns.FirstOrDefault(c => c.DataType == "date")
+                ?? config.Columns.FirstOrDefault(c => c.OriginalHeader.Contains("تاریخ"));
+
+            if (dateCol != null)
+            {
+                var dateNormExpr = $"SUBSTR(REPLACE(TRIM(CAST([{dateCol.FieldName}] AS TEXT)), '-', '/'), 1, 10)";
+                if (!string.IsNullOrWhiteSpace(parameters.ShamsiDateFrom))
+                {
+                    whereClauses.Add($"{dateNormExpr} >= @DateFromStr");
+                    sqlParams.Add(new SqliteParameter("@DateFromStr", CustomDatasetFieldHelper.ToEnglishDigits(parameters.ShamsiDateFrom).Replace('-', '/')));
+                }
+                if (!string.IsNullOrWhiteSpace(parameters.ShamsiDateTo))
+                {
+                    whereClauses.Add($"{dateNormExpr} <= @DateToStr");
+                    sqlParams.Add(new SqliteParameter("@DateToStr", CustomDatasetFieldHelper.ToEnglishDigits(parameters.ShamsiDateTo).Replace('-', '/')));
+                }
+            }
+        }
+
+        // 8. Dynamic Column Quick Filters & Drill-Through Exact/Empty/Date-Prefix Matches
+        if (parameters.ColumnFilters != null && parameters.ColumnFilters.Count > 0)
+        {
+            int cfIdx = 0;
+            foreach (var (fieldKey, rawVal) in parameters.ColumnFilters)
+            {
+                if (string.IsNullOrWhiteSpace(fieldKey) || string.IsNullOrWhiteSpace(rawVal)) continue;
+                if (!validColumns.TryGetValue(fieldKey, out var col)) continue;
+
+                var trimmed = rawVal.Trim();
+                if (string.Equals(trimmed, PivotMatrixBuilder.EmptyLabel, StringComparison.OrdinalIgnoreCase))
+                {
+                    whereClauses.Add($"([{col.FieldName}] IS NULL OR TRIM(CAST([{col.FieldName}] AS TEXT)) = '' OR TRIM(CAST([{col.FieldName}] AS TEXT)) = '-')");
+                }
+                else if (col.DataType == "date" && Regex.IsMatch(CustomDatasetFieldHelper.ToEnglishDigits(trimmed), @"^\d{4}(/\d{2})?$"))
+                {
+                    var normVal = CustomDatasetFieldHelper.ToEnglishDigits(trimmed).Replace('-', '/');
+                    var len = normVal.Length;
+                    var pName = $"@cf_{cfIdx++}";
+                    whereClauses.Add($"SUBSTR(REPLACE(TRIM(CAST([{col.FieldName}] AS TEXT)), '-', '/'), 1, {len}) = {pName}");
+                    sqlParams.Add(new SqliteParameter(pName, normVal));
+                }
+                else
+                {
+                    var pName = $"@cf_{cfIdx++}";
+                    whereClauses.Add($"TRIM(CAST([{col.FieldName}] AS TEXT)) = {pName}");
+                    sqlParams.Add(new SqliteParameter(pName, trimmed));
+                }
+            }
+        }
+
+        // 9. Multi-Value Pivot Filters
+        if (parameters.PivotFilters != null && parameters.PivotFilters.Count > 0)
+        {
+            AppendSqlitePivotFilters(parameters.PivotFilters, validColumns, whereClauses, sqlParams);
+        }
+
+        return (string.Join(" AND ", whereClauses), sqlParams);
+    }
+
+    private static void AppendSqlitePivotFilters(
+        List<PivotFilterConditionDto> pivotFilters,
+        Dictionary<string, CustomDatasetColumnDto> validColumns,
+        List<string> whereClauses,
+        List<SqliteParameter> sqlParams)
+    {
+        int pfIdx = 0;
+        foreach (var pf in pivotFilters)
+        {
+            if (string.IsNullOrWhiteSpace(pf.FieldName) || !validColumns.TryGetValue(pf.FieldName, out var col))
+                continue;
+
+            var selected = (pf.SelectedValues ?? new List<string>())
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .Select(v => v.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var wantsEmpty = selected.Any(s => string.Equals(s, PivotMatrixBuilder.EmptyLabel, StringComparison.OrdinalIgnoreCase));
+            var nonEmptySelected = selected
+                .Where(s => !string.Equals(s, PivotMatrixBuilder.EmptyLabel, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            if (selected.Count == 0 && pf.IncludeNullOrEmpty)
+                continue;
+
+            var nullCond = $"([{col.FieldName}] IS NULL OR TRIM(CAST([{col.FieldName}] AS TEXT)) = '' OR TRIM(CAST([{col.FieldName}] AS TEXT)) = '-')";
+            var notNullCond = $"([{col.FieldName}] IS NOT NULL AND TRIM(CAST([{col.FieldName}] AS TEXT)) <> '' AND TRIM(CAST([{col.FieldName}] AS TEXT)) <> '-')";
+
+            if (nonEmptySelected.Count == 0)
+            {
+                whereClauses.Add(wantsEmpty ? nullCond : notNullCond);
+                continue;
+            }
+
+            var gran = pf.DateGranularity?.Trim().ToLowerInvariant();
+            string lhsExpr;
+            List<string> normalizedValues;
+
+            if (col.DataType == "date" && gran is "year" or "yearmonth")
+            {
+                var len = gran == "year" ? 4 : 7;
+                lhsExpr = $"SUBSTR(REPLACE(TRIM(CAST([{col.FieldName}] AS TEXT)), '-', '/'), 1, {len})";
+                normalizedValues = nonEmptySelected
+                    .Select(v => CustomDatasetFieldHelper.ToEnglishDigits(v).Replace('-', '/'))
+                    .ToList();
+            }
+            else
+            {
+                lhsExpr = $"TRIM(CAST([{col.FieldName}] AS TEXT))";
+                normalizedValues = nonEmptySelected;
+            }
+
+            var pNames = new List<string>(normalizedValues.Count);
+            foreach (var v in normalizedValues)
+            {
+                var pName = $"@pf_sl_{pfIdx++}";
+                pNames.Add(pName);
+                sqlParams.Add(new SqliteParameter(pName, v));
+            }
+
+            var matchCond = $"{lhsExpr} IN ({string.Join(", ", pNames)})";
+            if (wantsEmpty)
+                whereClauses.Add($"({matchCond} OR {nullCond})");
+            else
+                whereClauses.Add(matchCond);
+        }
+    }
+
+    private static string BuildSqlitePivotDimensionExpr(CustomDatasetColumnDto col, string? dateGranularity)
+    {
+        var gran = dateGranularity?.Trim().ToLowerInvariant();
+        if (gran == "year")
+        {
+            return $"COALESCE(NULLIF(SUBSTR(REPLACE(TRIM(CAST([{col.FieldName}] AS TEXT)), '-', '/'), 1, 4), ''), '{PivotMatrixBuilder.EmptyLabel}')";
+        }
+        if (gran == "yearmonth")
+        {
+            return $"COALESCE(NULLIF(SUBSTR(REPLACE(TRIM(CAST([{col.FieldName}] AS TEXT)), '-', '/'), 1, 7), ''), '{PivotMatrixBuilder.EmptyLabel}')";
+        }
+        return $"COALESCE(NULLIF(NULLIF(TRIM(CAST([{col.FieldName}] AS TEXT)), ''), '-'), '{PivotMatrixBuilder.EmptyLabel}')";
+    }
+
+    private static Dictionary<string, PivotMetricAggregateDto> ReadSqlitePivotMetrics(
+        DbDataReader reader,
+        List<PivotValueSpecDto> valSpecs,
+        ref int offset)
+    {
+        var dict = new Dictionary<string, PivotMetricAggregateDto>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < valSpecs.Count; i++)
+        {
+            var mKey = PivotMatrixBuilder.GetMeasureKey(i);
+            var agg = valSpecs[i].Aggregation.ToLowerInvariant();
+            if (agg == "average")
+            {
+                var sum = reader.IsDBNull(offset) ? 0m : Convert.ToDecimal(reader.GetValue(offset));
+                offset++;
+                var cnt = reader.IsDBNull(offset) ? 0L : Convert.ToInt64(reader.GetValue(offset));
+                offset++;
+                dict[mKey] = new PivotMetricAggregateDto
+                {
+                    SumForAvg = sum,
+                    CountForAvg = cnt,
+                    Value = cnt > 0 ? Math.Round(sum / cnt, 2) : null
+                };
+            }
+            else
+            {
+                decimal? val = reader.IsDBNull(offset) ? null : Convert.ToDecimal(reader.GetValue(offset));
+                offset++;
+                dict[mKey] = new PivotMetricAggregateDto { Value = val };
+            }
+        }
+        return dict;
+    }
 
     private async Task CreatePhysicalTableAsync(string tableName, List<CustomDatasetColumnDto> columns, CancellationToken ct)
     {

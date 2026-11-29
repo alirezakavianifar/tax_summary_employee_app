@@ -32,7 +32,7 @@ import { toPersianDigits } from '@/lib/jalali'
 interface ReportExecutiveKpiTabProps {
   reportCode: string
   reportTitle?: string
-  reportActorType?: 'decree' | 'auditor' | 'generic'
+  reportActorType?: 'decree' | 'auditor' | 'office' | 'generic'
   onViewOfficeCases?: (officeName: string) => void
 }
 

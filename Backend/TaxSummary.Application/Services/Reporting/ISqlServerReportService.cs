@@ -60,4 +60,17 @@ public interface ISqlServerReportService
         SqlServerReportSummaryRequestDto request,
         List<Guid>? userAssignedOfficeIds = null,
         CancellationToken ct = default);
+
+    Task<Result<PivotGroupedDataPayloadDto>> QuerySqlServerPivotAsync(
+        string reportCode,
+        PivotQueryRequestDto request,
+        List<ReportColumnMetadataDto> columns,
+        List<Guid>? userAssignedOfficeIds = null,
+        CancellationToken ct = default);
+
+    Task<Result<List<string>>> GetSqlServerFieldDistinctValuesAsync(
+        string reportCode,
+        PivotFieldValuesRequestDto request,
+        List<Guid>? userAssignedOfficeIds = null,
+        CancellationToken ct = default);
 }

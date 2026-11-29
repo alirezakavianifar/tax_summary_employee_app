@@ -404,4 +404,115 @@ public class ExecutiveReportingServiceTests
         Assert.Equal("اداره امور مالیاتی ۱۶۰۱ اهواز", capturedParams.ColumnFilters!["c_01"]);
         Assert.Contains("اداره-اولیه: اداره امور مالیاتی ۱۶۰۱ اهواز", capturedFilterSummary);
     }
+
+    [Fact]
+    public async Task GetCatalogAsync_DoesNotEnablePerformanceTab_ForSqlServerOrWarehouseReportContainingAuditKeyword()
+    {
+        // Arrange
+        var cfg = new CustomDatasetConfigJsonDto
+        {
+            SourceType = "SqlServer",
+            SqlSource = new SqlServerReportSourceConfigDto
+            {
+                ConnectionId = Guid.NewGuid(),
+                ConnectionName = "TestSql",
+                SchemaName = "dbo",
+                ObjectName = "tblAnbare1404",
+                ObjectType = "TABLE"
+            },
+            Columns = new List<CustomDatasetColumnDto>
+            {
+                new() { FieldName = "c_01", OriginalHeader = "FinalOffice", PersianLabel = "اداره نهایی", DataType = "string" },
+                new() { FieldName = "c_02", OriginalHeader = "AuditId", PersianLabel = "شناسه حسابرسی", DataType = "id" }
+            }
+        };
+
+        var report = ReportDefinition.Create(
+            "REP_SQL_ANBARE_1404",
+            "گزارش انباره حسابرسی ۱۴۰۴",
+            "توضیح",
+            ReportDomainSource.TaxAudit,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            JsonSerializer.Serialize(cfg));
+
+        _reportingRepoMock
+            .Setup(r => r.GetAvailableReportsAsync("Manager", null, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ReportDefinition> { report });
+
+        var service = new ExecutiveReportingService(
+            _dbContext,
+            _analyticsRepoMock.Object,
+            _reportingRepoMock.Object,
+            _exportServiceMock.Object,
+            _cache,
+            _mapper,
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
+
+        // Act
+        var result = await service.GetCatalogAsync("Manager");
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        var dto = Assert.Single(result.Value);
+        Assert.True(dto.ResolvedCapabilities.ShowPivotTab);
+        Assert.True(dto.ResolvedCapabilities.ShowSqlSummaryTab);
+        Assert.False(dto.ResolvedCapabilities.ShowPerformanceTab);
+        Assert.False(dto.ResolvedCapabilities.ShowExecutiveKpiTab);
+        Assert.Null(dto.ResolvedCapabilities.ActorType);
+    }
+
+    [Fact]
+    public async Task UpdateReportViewSettingsAsync_PersistsOfficeModeAndTabToggles_ForSystemAndCustomReports()
+    {
+        // Arrange
+        var systemReport = ReportDefinition.Create(
+            "REP_PAYROLL_BUDGET_UTIL",
+            "گزارش مصرف بودجه",
+            "توضیحات",
+            ReportDomainSource.PayrollAndWelfare,
+            ReportCategory.Financial,
+            ReportType.Tabular,
+            "{\"columns\":[{\"fieldName\":\"departmentName\",\"persianLabel\":\"اداره\",\"dataType\":\"string\"}]}",
+            isSystemReport: true);
+
+        _reportingRepoMock
+            .Setup(r => r.GetReportDefinitionByCodeAsync("REP_PAYROLL_BUDGET_UTIL", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(systemReport);
+
+        var service = new ExecutiveReportingService(
+            _dbContext,
+            _analyticsRepoMock.Object,
+            _reportingRepoMock.Object,
+            _exportServiceMock.Object,
+            _cache,
+            _mapper,
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
+
+        var viewSettings = new ReportViewSettingsDto
+        {
+            ShowPivotTab = false,
+            ShowPerformanceTab = true,
+            ShowExecutiveKpiTab = true,
+            ShowSqlSummaryTab = false,
+            ActorMode = "office"
+        };
+
+        // Act
+        var result = await service.UpdateReportViewSettingsAsync("REP_PAYROLL_BUDGET_UTIL", viewSettings, "Admin");
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.Equal("System", result.Value.SourceKind);
+        Assert.NotNull(result.Value.ViewSettings);
+        Assert.Equal("office", result.Value.ViewSettings!.ActorMode);
+        Assert.False(result.Value.ResolvedCapabilities.ShowPivotTab);
+        Assert.True(result.Value.ResolvedCapabilities.ShowPerformanceTab);
+        Assert.True(result.Value.ResolvedCapabilities.ShowExecutiveKpiTab);
+        Assert.False(result.Value.ResolvedCapabilities.ShowSqlSummaryTab);
+        Assert.Equal("office", result.Value.ResolvedCapabilities.ActorType);
+        _reportingRepoMock.Verify(r => r.UpdateReportDefinitionAsync(systemReport, It.IsAny<CancellationToken>()), Times.Once);
+    }
 }

@@ -190,5 +190,21 @@ public class AuditorPerformanceServiceTests
         Assert.True(ruleSet.EnableLegacySanimModel);
         Assert.Equal("srs", ruleSet.DefaultEvaluationModel);
     }
+
+    [Fact]
+    public void FromColumns_DetectsOfficeColumns_IncludingFinalAndInitialOfficeHeaders()
+    {
+        var cols = new List<CustomDatasetColumnDto>
+        {
+            new() { FieldName = "c_01", OriginalHeader = "اداره نهایی", PersianLabel = "اداره نهایی" },
+            new() { FieldName = "c_02", OriginalHeader = "شناسه حسابرسی", PersianLabel = "شناسه حسابرسی" }
+        };
+
+        var mapper = SemanticAuditFieldMapper.FromColumns(cols);
+
+        Assert.False(mapper.HasAuditorData);
+        Assert.True(mapper.HasOfficeData);
+        Assert.Equal("c_01", mapper.OfficeNameField);
+    }
 }
 

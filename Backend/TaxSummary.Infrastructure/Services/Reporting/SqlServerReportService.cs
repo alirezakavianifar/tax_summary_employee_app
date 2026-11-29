@@ -640,7 +640,8 @@ public class SqlServerReportService : ISqlServerReportService
                 DefaultSortField = request.DefaultSortField ?? request.Columns.FirstOrDefault(c => c.IsVisible)?.FieldName,
                 DefaultSortDescending = request.DefaultSortDescending,
                 QuickFilterColumns = request.QuickFilterColumns ?? new List<string>(),
-                Columns = request.Columns
+                Columns = request.Columns,
+                ViewSettings = request.ViewSettings == null ? null : ExecutiveReportingService.SanitizeViewSettings(request.ViewSettings)
             };
 
             var configJson = JsonSerializer.Serialize(configDto, JsonOptions);
@@ -672,7 +673,7 @@ public class SqlServerReportService : ISqlServerReportService
 
             await _reportingRepository.AddReportDefinitionAsync(report, ct);
 
-            return Result.Success(new ReportDefinitionDto
+            var dto = new ReportDefinitionDto
             {
                 Id = report.Id,
                 Code = report.Code,
@@ -682,26 +683,16 @@ public class SqlServerReportService : ISqlServerReportService
                 Category = report.Category,
                 Type = report.Type,
                 IsSystemReport = report.IsSystemReport,
-                SourceKind = "SqlServer",
                 IsActive = report.IsActive,
                 RequiredRole = report.RequiredRole,
                 ExpiresAt = report.ExpiresAt,
                 IsExpired = report.IsExpired,
                 CreatedAt = report.CreatedAt,
-                UpdatedAt = report.UpdatedAt,
-                Columns = request.Columns.Select(c => new ReportColumnMetadataDto
-                {
-                    FieldName = c.FieldName,
-                    PersianLabel = c.PersianLabel,
-                    DataType = c.DataType,
-                    IsVisible = c.IsVisible,
-                    IsSortable = c.IsSortable,
-                    HasAggregateSum = c.HasAggregateSum,
-                    Aggregate = c.Aggregate,
-                    Alignment = c.Alignment,
-                    DisplayOrder = c.DisplayOrder
-                }).ToList()
-            });
+                UpdatedAt = report.UpdatedAt
+            };
+            ExecutiveReportingService.PopulateDtoMetadata(report, dto);
+
+            return Result.Success(dto);
         }
         catch (Exception ex)
         {
@@ -1198,6 +1189,389 @@ public class SqlServerReportService : ISqlServerReportService
         }
     }
 
+    public async Task<Result<PivotGroupedDataPayloadDto>> QuerySqlServerPivotAsync(
+        string reportCode,
+        PivotQueryRequestDto request,
+        List<ReportColumnMetadataDto> columns,
+        List<Guid>? userAssignedOfficeIds = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var filterParams = request.FilterParameters ?? new ReportFilterParametersDto();
+            var prepResult = await PrepareLiveQueryContextAsync(reportCode, filterParams, userAssignedOfficeIds, includeUserFilters: true, ct);
+            if (prepResult.IsFailure)
+                return Result.Failure<PivotGroupedDataPayloadDto>(prepResult.Error);
+
+            using var ctx = prepResult.Value!;
+
+            var extraWhereClauses = new List<string> { ctx.WhereSql };
+            var extraParams = new List<(string Name, object Value)>(ctx.Parameters);
+
+            if (request.PivotFilters != null && request.PivotFilters.Count > 0)
+            {
+                ApplySqlPivotFilters(request.PivotFilters, ctx.ValidByField, ctx.SqlTypesByColumn, extraWhereClauses, extraParams);
+            }
+
+            var effectiveWhereSql = string.Join(" AND ", extraWhereClauses);
+
+            // 1. Total matching source rows
+            long totalSourceRows;
+            await using (var cntCmd = ctx.Connection.CreateCommand())
+            {
+                cntCmd.CommandText = $"SELECT COUNT_BIG(1) FROM {ctx.SourceExpression} WHERE {effectiveWhereSql};";
+                cntCmd.CommandTimeout = ctx.CommandTimeout;
+                AddParameters(cntCmd, extraParams);
+                totalSourceRows = Convert.ToInt64(await cntCmd.ExecuteScalarAsync(ct));
+            }
+
+            if (totalSourceRows == 0)
+            {
+                return Result.Success(new PivotGroupedDataPayloadDto { TotalSourceRowCount = 0 });
+            }
+
+            // 2. Resolve Dimension Expressions
+            var rowDims = request.RowFields ?? new List<PivotDimensionSpecDto>();
+            var colDims = request.ColumnFields ?? new List<PivotDimensionSpecDto>();
+            var valSpecs = request.ValueFields ?? new List<PivotValueSpecDto>();
+
+            var rowExprs = new List<(string ExprSql, CustomDatasetColumnDto Col, string? Granularity, bool IsNativeDate)>();
+            foreach (var rd in rowDims)
+            {
+                if (!ctx.ValidByField.TryGetValue(rd.FieldName, out var col))
+                    return Result.Failure<PivotGroupedDataPayloadDto>($"ستون سطر «{rd.FieldName}» در گزارش معتبر نیست.");
+                var (exprSql, isNativeDate) = BuildSqlPivotDimensionExpr(col, rd.DateGranularity, ctx.SqlTypesByColumn);
+                rowExprs.Add((exprSql, col, rd.DateGranularity, isNativeDate));
+            }
+
+            var colExprs = new List<(string ExprSql, CustomDatasetColumnDto Col, string? Granularity, bool IsNativeDate)>();
+            foreach (var cd in colDims)
+            {
+                if (!ctx.ValidByField.TryGetValue(cd.FieldName, out var col))
+                    return Result.Failure<PivotGroupedDataPayloadDto>($"ستون ماتریس «{cd.FieldName}» در گزارش معتبر نیست.");
+                var (exprSql, isNativeDate) = BuildSqlPivotDimensionExpr(col, cd.DateGranularity, ctx.SqlTypesByColumn);
+                colExprs.Add((exprSql, col, cd.DateGranularity, isNativeDate));
+            }
+
+            // 3. Build Measure Select Expressions
+            var metricSelects = new List<string>();
+            var hasCountDistinct = false;
+            var hasNativeDateBucketing = rowExprs.Any(r => r.IsNativeDate) || colExprs.Any(c => c.IsNativeDate);
+
+            for (int i = 0; i < valSpecs.Count; i++)
+            {
+                var vs = valSpecs[i];
+                var mKey = PivotMatrixBuilder.GetMeasureKey(i);
+                var agg = vs.Aggregation.ToLowerInvariant();
+
+                if (vs.FieldName.Equals(PivotMatrixBuilder.RowCountFieldName, StringComparison.OrdinalIgnoreCase))
+                {
+                    metricSelects.Add($"COUNT_BIG(1) AS {QuoteIdentifier(mKey)}");
+                    continue;
+                }
+
+                if (!ctx.ValidByField.TryGetValue(vs.FieldName, out var mCol))
+                    return Result.Failure<PivotGroupedDataPayloadDto>($"ستون مقدار «{vs.FieldName}» در گزارش معتبر نیست.");
+
+                var qM = QuoteIdentifier(mCol.OriginalHeader);
+                switch (agg)
+                {
+                    case "count":
+                        metricSelects.Add($"COUNT(NULLIF(LTRIM(RTRIM(CAST({qM} AS NVARCHAR(500)))), N'')) AS {QuoteIdentifier(mKey)}");
+                        break;
+                    case "countdistinct":
+                        hasCountDistinct = true;
+                        metricSelects.Add($"COUNT(DISTINCT NULLIF(LTRIM(RTRIM(CAST({qM} AS NVARCHAR(500)))), N'')) AS {QuoteIdentifier(mKey)}");
+                        break;
+                    case "sum":
+                        metricSelects.Add($"COALESCE(SUM(TRY_CAST({qM} AS DECIMAL(38,4))), 0) AS {QuoteIdentifier(mKey)}");
+                        break;
+                    case "average":
+                        metricSelects.Add($"COALESCE(SUM(TRY_CAST({qM} AS DECIMAL(38,4))), 0) AS {QuoteIdentifier(mKey + "_sum")}");
+                        metricSelects.Add($"COUNT(TRY_CAST({qM} AS DECIMAL(38,4))) AS {QuoteIdentifier(mKey + "_cnt")}");
+                        break;
+                    case "min":
+                        metricSelects.Add($"MIN(TRY_CAST({qM} AS DECIMAL(38,4))) AS {QuoteIdentifier(mKey)}");
+                        break;
+                    case "max":
+                        metricSelects.Add($"MAX(TRY_CAST({qM} AS DECIMAL(38,4))) AS {QuoteIdentifier(mKey)}");
+                        break;
+                    default:
+                        metricSelects.Add($"COUNT_BIG(1) AS {QuoteIdentifier(mKey)}");
+                        break;
+                }
+            }
+
+            // 4. Execute Main Detail Grouped Query
+            var allDimExprs = rowExprs.Select((r, idx) => $"{r.ExprSql} AS r_{idx}")
+                .Concat(colExprs.Select((c, idx) => $"{c.ExprSql} AS c_{idx}"))
+                .ToList();
+            var groupByList = rowExprs.Select(r => r.ExprSql).Concat(colExprs.Select(c => c.ExprSql)).ToList();
+
+            var detailSql = $@"
+                SELECT TOP (25000)
+                    {string.Join(", ", allDimExprs)},
+                    COUNT_BIG(1) AS _rec_cnt,
+                    {string.Join(", ", metricSelects)}
+                FROM {ctx.SourceExpression}
+                WHERE {effectiveWhereSql}
+                GROUP BY {string.Join(", ", groupByList)};";
+
+            var payload = new PivotGroupedDataPayloadDto
+            {
+                TotalSourceRowCount = totalSourceRows
+            };
+
+            await using (var cmd = ctx.Connection.CreateCommand())
+            {
+                cmd.CommandText = detailSql;
+                cmd.CommandTimeout = ctx.CommandTimeout;
+                AddParameters(cmd, extraParams);
+
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    int colOffset = 0;
+                    var rKeys = new List<string>(rowExprs.Count);
+                    for (int i = 0; i < rowExprs.Count; i++)
+                    {
+                        var raw = reader.IsDBNull(colOffset) ? null : reader.GetValue(colOffset);
+                        rKeys.Add(PivotMatrixBuilder.NormalizeDimensionKey(raw, rowExprs[i].Col.DataType, rowExprs[i].Granularity));
+                        colOffset++;
+                    }
+
+                    var cKeys = new List<string>(colExprs.Count);
+                    for (int i = 0; i < colExprs.Count; i++)
+                    {
+                        var raw = reader.IsDBNull(colOffset) ? null : reader.GetValue(colOffset);
+                        cKeys.Add(PivotMatrixBuilder.NormalizeDimensionKey(raw, colExprs[i].Col.DataType, colExprs[i].Granularity));
+                        colOffset++;
+                    }
+
+                    var recCount = reader.IsDBNull(colOffset) ? 0L : Convert.ToInt64(reader.GetValue(colOffset));
+                    colOffset++;
+
+                    var metrics = ReadSqlPivotMetrics(reader, valSpecs, ref colOffset);
+                    payload.DetailRows.Add(new PivotGroupedRowInputDto
+                    {
+                        RowKeys = rKeys,
+                        ColumnKeys = cKeys,
+                        RecordCount = recCount,
+                        Values = metrics
+                    });
+                }
+            }
+
+            // 5. Exact Rollups when CountDistinct is present (and dimensions aren't native SQL DateTime buckets)
+            if (hasCountDistinct && !hasNativeDateBucketing)
+            {
+                // Grand Total Rollup
+                await using (var gCmd = ctx.Connection.CreateCommand())
+                {
+                    gCmd.CommandText = $"SELECT COUNT_BIG(1) AS _rec_cnt, {string.Join(", ", metricSelects)} FROM {ctx.SourceExpression} WHERE {effectiveWhereSql};";
+                    gCmd.CommandTimeout = ctx.CommandTimeout;
+                    AddParameters(gCmd, extraParams);
+                    await using var reader = await gCmd.ExecuteReaderAsync(ct);
+                    if (await reader.ReadAsync(ct))
+                    {
+                        int offset = 1;
+                        var mDict = ReadSqlPivotMetrics(reader, valSpecs, ref offset);
+                        foreach (var (k, v) in mDict)
+                            payload.GrandTotalRollups[k] = v.Value;
+                    }
+                }
+
+                // Column Total Rollups
+                if (colExprs.Count > 0 && rowExprs.Count > 0)
+                {
+                    var colSelects = colExprs.Select((c, idx) => $"{c.ExprSql} AS c_{idx}");
+                    var colGroups = colExprs.Select(c => c.ExprSql);
+                    await using (var cCmd = ctx.Connection.CreateCommand())
+                    {
+                        cCmd.CommandText = $"SELECT {string.Join(", ", colSelects)}, COUNT_BIG(1) AS _rec_cnt, {string.Join(", ", metricSelects)} FROM {ctx.SourceExpression} WHERE {effectiveWhereSql} GROUP BY {string.Join(", ", colGroups)};";
+                        cCmd.CommandTimeout = ctx.CommandTimeout;
+                        AddParameters(cCmd, extraParams);
+                        await using var reader = await cCmd.ExecuteReaderAsync(ct);
+                        while (await reader.ReadAsync(ct))
+                        {
+                            int offset = 0;
+                            var cKeys = new List<string>(colExprs.Count);
+                            for (int i = 0; i < colExprs.Count; i++)
+                            {
+                                var raw = reader.IsDBNull(offset) ? null : reader.GetValue(offset);
+                                cKeys.Add(PivotMatrixBuilder.NormalizeDimensionKey(raw, colExprs[i].Col.DataType, colExprs[i].Granularity));
+                                offset++;
+                            }
+                            offset++; // skip _rec_cnt
+                            var mDict = ReadSqlPivotMetrics(reader, valSpecs, ref offset);
+                            payload.ColumnTotalRollups[string.Join(PivotMatrixBuilder.KeySeparator, cKeys)] =
+                                mDict.ToDictionary(x => x.Key, x => x.Value.Value);
+                        }
+                    }
+                }
+
+                // Row Subtotal & Row Total Rollups
+                for (int lvl = 0; lvl < rowExprs.Count; lvl++)
+                {
+                    if (lvl == rowExprs.Count - 1 && colExprs.Count == 0)
+                        continue; // already exact in detail rows
+
+                    var prefixExprs = rowExprs.Take(lvl + 1).ToList();
+                    var pSelects = prefixExprs.Select((r, idx) => $"{r.ExprSql} AS r_{idx}");
+                    var pGroups = prefixExprs.Select(r => r.ExprSql);
+
+                    await using var rCmd = ctx.Connection.CreateCommand();
+                    rCmd.CommandText = $"SELECT {string.Join(", ", pSelects)}, COUNT_BIG(1) AS _rec_cnt, {string.Join(", ", metricSelects)} FROM {ctx.SourceExpression} WHERE {effectiveWhereSql} GROUP BY {string.Join(", ", pGroups)};";
+                    rCmd.CommandTimeout = ctx.CommandTimeout;
+                    AddParameters(rCmd, extraParams);
+                    await using var reader = await rCmd.ExecuteReaderAsync(ct);
+                    while (await reader.ReadAsync(ct))
+                    {
+                        int offset = 0;
+                        var pKeys = new List<string>(prefixExprs.Count);
+                        for (int i = 0; i < prefixExprs.Count; i++)
+                        {
+                            var raw = reader.IsDBNull(offset) ? null : reader.GetValue(offset);
+                            pKeys.Add(PivotMatrixBuilder.NormalizeDimensionKey(raw, prefixExprs[i].Col.DataType, prefixExprs[i].Granularity));
+                            offset++;
+                        }
+                        offset++; // skip _rec_cnt
+                        var mDict = ReadSqlPivotMetrics(reader, valSpecs, ref offset);
+                        payload.RowSubtotalRollups[string.Join(PivotMatrixBuilder.KeySeparator, pKeys)] =
+                            mDict.ToDictionary(x => x.Key, x => x.Value.Value);
+                    }
+                }
+            }
+
+            return Result.Success(payload);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error executing SQL Server pivot query for '{ReportCode}'", reportCode);
+            return Result.Failure<PivotGroupedDataPayloadDto>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    public async Task<Result<List<string>>> GetSqlServerFieldDistinctValuesAsync(
+        string reportCode,
+        PivotFieldValuesRequestDto request,
+        List<Guid>? userAssignedOfficeIds = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var filterParams = request.FilterParameters ?? new ReportFilterParametersDto();
+            var prepResult = await PrepareLiveQueryContextAsync(reportCode, filterParams, userAssignedOfficeIds, includeUserFilters: true, ct);
+            if (prepResult.IsFailure)
+                return Result.Failure<List<string>>(prepResult.Error);
+
+            using var ctx = prepResult.Value!;
+
+            if (!ctx.ValidByField.TryGetValue(request.FieldName, out var col))
+                return Result.Failure<List<string>>($"ستون «{request.FieldName}» در گزارش یافت نشد.");
+
+            var qCol = QuoteIdentifier(col.OriginalHeader);
+            var limit = Math.Clamp(request.Limit, 1, 500);
+            var extraWhere = new List<string> { ctx.WhereSql, $"{qCol} IS NOT NULL", $"LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(300)))) <> N''" };
+            var extraParams = new List<(string Name, object Value)>(ctx.Parameters);
+
+            if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            {
+                extraWhere.Add($"CAST({qCol} AS NVARCHAR(300)) LIKE @FieldSearchTerm");
+                extraParams.Add(("@FieldSearchTerm", $"%{request.SearchTerm.Trim()}%"));
+            }
+
+            var values = new List<string>();
+            await using var cmd = ctx.Connection.CreateCommand();
+            cmd.CommandText = $@"
+                SELECT DISTINCT TOP ({limit}) LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(300)))) AS Val
+                FROM {ctx.SourceExpression}
+                WHERE {string.Join(" AND ", extraWhere)}
+                ORDER BY Val ASC;";
+            cmd.CommandTimeout = ctx.CommandTimeout;
+            AddParameters(cmd, extraParams);
+
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                if (!reader.IsDBNull(0))
+                {
+                    var v = reader.GetValue(0)?.ToString()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(v))
+                        values.Add(v);
+                }
+            }
+
+            return Result.Success(values);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching distinct field values for SQL Server report '{ReportCode}', field '{Field}'", reportCode, request.FieldName);
+            return Result.Failure<List<string>>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    private static (string ExprSql, bool IsNativeSqlDate) BuildSqlPivotDimensionExpr(
+        CustomDatasetColumnDto col,
+        string? dateGranularity,
+        Dictionary<string, string> sqlTypesByCol)
+    {
+        var qCol = QuoteIdentifier(col.OriginalHeader);
+        sqlTypesByCol.TryGetValue(col.OriginalHeader, out var sqlType);
+        var isNativeSqlDate = sqlType?.ToLowerInvariant() is "date" or "datetime" or "datetime2" or "smalldatetime" or "datetimeoffset";
+        var gran = dateGranularity?.Trim().ToLowerInvariant();
+
+        if (isNativeSqlDate && gran is "year" or "yearmonth")
+        {
+            return ($"CAST({qCol} AS DATE)", true);
+        }
+
+        if (gran == "year")
+        {
+            return ($"COALESCE(NULLIF(LEFT(REPLACE(LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(50)))), N'-', N'/'), 4), N''), N'{PivotMatrixBuilder.EmptyLabel}')", false);
+        }
+
+        if (gran == "yearmonth")
+        {
+            return ($"COALESCE(NULLIF(LEFT(REPLACE(LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(50)))), N'-', N'/'), 7), N''), N'{PivotMatrixBuilder.EmptyLabel}')", false);
+        }
+
+        return ($"COALESCE(NULLIF(LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(300)))), N''), N'{PivotMatrixBuilder.EmptyLabel}')", false);
+    }
+
+    private static Dictionary<string, PivotMetricAggregateDto> ReadSqlPivotMetrics(
+        SqlDataReader reader,
+        List<PivotValueSpecDto> valSpecs,
+        ref int offset)
+    {
+        var dict = new Dictionary<string, PivotMetricAggregateDto>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < valSpecs.Count; i++)
+        {
+            var mKey = PivotMatrixBuilder.GetMeasureKey(i);
+            var agg = valSpecs[i].Aggregation.ToLowerInvariant();
+            if (agg == "average")
+            {
+                var sum = reader.IsDBNull(offset) ? 0m : Convert.ToDecimal(reader.GetValue(offset));
+                offset++;
+                var cnt = reader.IsDBNull(offset) ? 0L : Convert.ToInt64(reader.GetValue(offset));
+                offset++;
+                dict[mKey] = new PivotMetricAggregateDto
+                {
+                    SumForAvg = sum,
+                    CountForAvg = cnt,
+                    Value = cnt > 0 ? Math.Round(sum / cnt, 2) : null
+                };
+            }
+            else
+            {
+                decimal? val = reader.IsDBNull(offset) ? null : Convert.ToDecimal(reader.GetValue(offset));
+                offset++;
+                dict[mKey] = new PivotMetricAggregateDto { Value = val };
+            }
+        }
+        return dict;
+    }
+
     #region Shared Query Preparation & Validation Helpers
 
     private sealed class LiveQueryContext : IDisposable
@@ -1644,7 +2018,7 @@ public class SqlServerReportService : ISqlServerReportService
             }
         }
 
-        // 8. Dynamic Column Quick Filters (Module 1)
+        // 8. Dynamic Column Quick Filters (Module 1) & Drill-Through Exact/Empty/Date-Prefix Matches
         if (parameters.ColumnFilters != null && parameters.ColumnFilters.Count > 0)
         {
             int cfIdx = 0;
@@ -1653,10 +2027,183 @@ public class SqlServerReportService : ISqlServerReportService
                 if (string.IsNullOrWhiteSpace(fieldKey) || string.IsNullOrWhiteSpace(rawVal)) continue;
                 if (!validByField.TryGetValue(fieldKey, out var col)) continue;
 
-                var pName = $"@cf_{cfIdx++}";
-                whereClauses.Add($"LTRIM(RTRIM(CAST({QuoteIdentifier(col.OriginalHeader)} AS NVARCHAR(500)))) = {pName}");
-                sqlParams.Add((pName, rawVal.Trim()));
+                var trimmed = rawVal.Trim();
+                var qCol = QuoteIdentifier(col.OriginalHeader);
+                if (string.Equals(trimmed, PivotMatrixBuilder.EmptyLabel, StringComparison.OrdinalIgnoreCase))
+                {
+                    whereClauses.Add($"({qCol} IS NULL OR LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(500)))) = N'')");
+                }
+                else if (col.DataType == "date" && Regex.IsMatch(CustomDatasetFieldHelper.ToEnglishDigits(trimmed), @"^\d{4}(/\d{2})?$"))
+                {
+                    var gran = trimmed.Length == 4 ? "year" : "yearMonth";
+                    AppendSqlPivotDateFilter(qCol, sqlTypesByCol.GetValueOrDefault(col.OriginalHeader), gran, new List<string> { trimmed }, false, whereClauses, sqlParams, ref cfIdx, "cf");
+                }
+                else
+                {
+                    var pName = $"@cf_{cfIdx++}";
+                    whereClauses.Add($"LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(500)))) = {pName}");
+                    sqlParams.Add((pName, trimmed));
+                }
             }
+        }
+
+        // 9. Multi-Value Pivot Slicer Filters & Drill-Through Filters
+        if (parameters.PivotFilters != null && parameters.PivotFilters.Count > 0)
+        {
+            ApplySqlPivotFilters(parameters.PivotFilters, validByField, sqlTypesByCol, whereClauses, sqlParams);
+        }
+    }
+
+    private static void ApplySqlPivotFilters(
+        List<PivotFilterConditionDto> pivotFilters,
+        Dictionary<string, CustomDatasetColumnDto> validByField,
+        Dictionary<string, string> sqlTypesByCol,
+        List<string> whereClauses,
+        List<(string Name, object Value)> sqlParams)
+    {
+        int pfIdx = 0;
+        foreach (var pf in pivotFilters)
+        {
+            if (string.IsNullOrWhiteSpace(pf.FieldName) || !validByField.TryGetValue(pf.FieldName, out var col))
+                continue;
+
+            var selected = (pf.SelectedValues ?? new List<string>())
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .Select(v => v.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var wantsEmpty = selected.Any(s => string.Equals(s, PivotMatrixBuilder.EmptyLabel, StringComparison.OrdinalIgnoreCase));
+            var nonEmptySelected = selected
+                .Where(s => !string.Equals(s, PivotMatrixBuilder.EmptyLabel, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            if (selected.Count == 0 && pf.IncludeNullOrEmpty)
+                continue;
+
+            var qCol = QuoteIdentifier(col.OriginalHeader);
+            var nullCond = $"({qCol} IS NULL OR LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(500)))) = N'' OR LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(500)))) = N'-')";
+            var notNullCond = $"({qCol} IS NOT NULL AND LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(500)))) <> N'' AND LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(500)))) <> N'-')";
+
+            if (nonEmptySelected.Count == 0)
+            {
+                whereClauses.Add(wantsEmpty ? nullCond : notNullCond);
+                continue;
+            }
+
+            var gran = pf.DateGranularity?.Trim().ToLowerInvariant();
+            if (col.DataType == "date" && gran is "year" or "yearmonth")
+            {
+                AppendSqlPivotDateFilter(
+                    qCol,
+                    sqlTypesByCol.GetValueOrDefault(col.OriginalHeader),
+                    gran,
+                    nonEmptySelected,
+                    wantsEmpty || (pf.IncludeNullOrEmpty && selected.Count == 0),
+                    whereClauses,
+                    sqlParams,
+                    ref pfIdx,
+                    "pf");
+                continue;
+            }
+
+            var inParamNames = new List<string>(nonEmptySelected.Count);
+            foreach (var val in nonEmptySelected)
+            {
+                var pName = $"@pf_{pfIdx++}";
+                inParamNames.Add(pName);
+                sqlParams.Add((pName, val));
+            }
+
+            var matchCond = $"LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(500)))) IN ({string.Join(", ", inParamNames)})";
+            if (wantsEmpty)
+                whereClauses.Add($"({matchCond} OR {nullCond})");
+            else
+                whereClauses.Add(matchCond);
+        }
+    }
+
+    private static void AppendSqlPivotDateFilter(
+        string qCol,
+        string? sqlType,
+        string granularity,
+        List<string> buckets,
+        bool includeNullOrEmpty,
+        List<string> whereClauses,
+        List<(string Name, object Value)> sqlParams,
+        ref int paramIdx,
+        string prefix)
+    {
+        var isNativeSqlDate = sqlType?.ToLowerInvariant() is "date" or "datetime" or "datetime2" or "smalldatetime" or "datetimeoffset";
+        var parts = new List<string>();
+
+        if (isNativeSqlDate)
+        {
+            foreach (var b in buckets)
+            {
+                var norm = CustomDatasetFieldHelper.ToEnglishDigits(b).Replace('-', '/');
+                if (granularity == "year" && int.TryParse(norm.Split('/')[0], out var jy))
+                {
+                    try
+                    {
+                        var startDt = PersianCal.ToDateTime(jy, 1, 1, 0, 0, 0, 0);
+                        var endDt = PersianCal.ToDateTime(jy + 1, 1, 1, 0, 0, 0, 0);
+                        var pS = $"@{prefix}_ds_{paramIdx++}";
+                        var pE = $"@{prefix}_de_{paramIdx++}";
+                        parts.Add($"({qCol} >= {pS} AND {qCol} < {pE})");
+                        sqlParams.Add((pS, startDt));
+                        sqlParams.Add((pE, endDt));
+                    }
+                    catch { /* ignore invalid year */ }
+                }
+                else if (granularity == "yearmonth" || granularity == "yearMonth")
+                {
+                    var segs = norm.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                    if (segs.Length >= 2 && int.TryParse(segs[0], out var ym) && int.TryParse(segs[1], out var mm) && mm >= 1 && mm <= 12)
+                    {
+                        try
+                        {
+                            var startDt = PersianCal.ToDateTime(ym, mm, 1, 0, 0, 0, 0);
+                            var endDt = mm == 12
+                                ? PersianCal.ToDateTime(ym + 1, 1, 1, 0, 0, 0, 0)
+                                : PersianCal.ToDateTime(ym, mm + 1, 1, 0, 0, 0, 0);
+                            var pS = $"@{prefix}_ds_{paramIdx++}";
+                            var pE = $"@{prefix}_de_{paramIdx++}";
+                            parts.Add($"({qCol} >= {pS} AND {qCol} < {pE})");
+                            sqlParams.Add((pS, startDt));
+                            sqlParams.Add((pE, endDt));
+                        }
+                        catch { /* ignore invalid month */ }
+                    }
+                }
+            }
+        }
+        else
+        {
+            var len = granularity == "year" ? 4 : 7;
+            var expr = $"LEFT(REPLACE(LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(50)))), N'-', N'/'), {len})";
+            var paramNames = new List<string>();
+            foreach (var b in buckets)
+            {
+                var norm = CustomDatasetFieldHelper.ToEnglishDigits(b).Replace('-', '/');
+                var pName = $"@{prefix}_dp_{paramIdx++}";
+                paramNames.Add(pName);
+                sqlParams.Add((pName, norm));
+            }
+            if (paramNames.Count > 0)
+            {
+                parts.Add($"{expr} IN ({string.Join(", ", paramNames)})");
+            }
+        }
+
+        if (includeNullOrEmpty)
+        {
+            parts.Add($"({qCol} IS NULL OR LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(50)))) = N'')");
+        }
+
+        if (parts.Count > 0)
+        {
+            whereClauses.Add($"({string.Join(" OR ", parts)})");
         }
     }
 

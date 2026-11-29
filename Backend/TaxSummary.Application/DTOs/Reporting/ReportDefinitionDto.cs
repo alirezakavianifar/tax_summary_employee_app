@@ -20,4 +20,20 @@ public class ReportDefinitionDto
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public List<ReportColumnMetadataDto> Columns { get; set; } = new();
+    public PivotQueryRequestDto? DefaultPivotConfig { get; set; }
+    public ReportViewSettingsDto? ViewSettings { get; set; }
+    public ResolvedReportCapabilitiesDto ResolvedCapabilities { get; set; } = new();
+}
+
+public class ResolvedReportCapabilitiesDto
+{
+    public bool ShowPivotTab { get; set; } = true;
+    public bool ShowPerformanceTab { get; set; }
+    public bool ShowExecutiveKpiTab { get; set; }
+    public bool ShowSqlSummaryTab { get; set; }
+
+    /// <summary>
+    /// نوع موجودیت ارزیابی‌شده در گزارش: "auditor" | "decree" | "office" | null
+    /// </summary>
+    public string? ActorType { get; set; }
 }

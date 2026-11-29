@@ -29,12 +29,14 @@ import {
   ArrowUpDown,
   Pencil,
   Database,
+  LayoutGrid,
 } from 'lucide-react'
 import { reportCategoriesApi, ReportCategoryItem } from '@/lib/api/reportCategories'
 import { IconTooltipAction, FloatingTooltipBadge } from '@/components/reporting/IconTooltipAction'
 import { ExcelReportUploadModal } from '@/components/reporting/ExcelReportUploadModal'
 import { SqlServerReportModal } from '@/components/reporting/SqlServerReportModal'
 import { ReportTweakDrawer } from '@/components/reporting/ReportTweakDrawer'
+import { ReportViewSettingsModal } from '@/components/reporting/ReportViewSettingsModal'
 import { DeleteReportModal } from '@/components/reporting/DeleteReportModal'
 import { toPersianDigits, formatIsoToJalali } from '@/lib/jalali'
 import { useAuth } from '@/contexts/AuthContext'
@@ -150,6 +152,7 @@ export default function StandardReportsCatalogPage() {
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false)
   const [isSqlModalOpen, setIsSqlModalOpen] = useState(false)
   const [tweakReportCode, setTweakReportCode] = useState<string | null>(null)
+  const [viewSettingsReport, setViewSettingsReport] = useState<ReportDefinition | null>(null)
   const [deleteTargetReport, setDeleteTargetReport] = useState<ReportDefinition | null>(null)
 
   // Menu Settings Integration for Report Assignment
@@ -695,25 +698,37 @@ export default function StandardReportsCatalogPage() {
                         )}
                       </>
                     ) : (
-                      /* Standard Report Administrative Action: Archive / Reactivate */
-                      isAdmin && (
-                        <IconTooltipAction
-                          label={report.isActive ? 'بایگانی' : 'فعال‌سازی'}
-                          ariaLabel={report.isActive ? 'بایگانی گزارش' : 'فعال‌سازی مجدد گزارش'}
-                          onClick={() => setDeleteTargetReport(report)}
-                          className={
-                            report.isActive
-                              ? 'text-slate-600 bg-slate-100 hover:bg-amber-100 hover:text-amber-800 shadow-2xs'
-                              : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-600 hover:text-white shadow-2xs'
-                          }
-                        >
-                          {report.isActive ? (
-                            <Archive className="w-3.5 h-3.5" />
-                          ) : (
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          )}
-                        </IconTooltipAction>
-                      )
+                      /* Standard Report Administrative Action: View Settings & Archive / Reactivate */
+                      <>
+                        {(isAdmin || canEditReport) && (
+                          <IconTooltipAction
+                            label="تب‌های نمایش"
+                            ariaLabel="تنظیم نمایش یا عدم نمایش تب‌های گزارش"
+                            onClick={() => setViewSettingsReport(report)}
+                            className="text-purple-700 bg-purple-50 hover:bg-purple-600 hover:text-white shadow-2xs"
+                          >
+                            <LayoutGrid className="w-3.5 h-3.5" />
+                          </IconTooltipAction>
+                        )}
+                        {isAdmin && (
+                          <IconTooltipAction
+                            label={report.isActive ? 'بایگانی' : 'فعال‌سازی'}
+                            ariaLabel={report.isActive ? 'بایگانی گزارش' : 'فعال‌سازی مجدد گزارش'}
+                            onClick={() => setDeleteTargetReport(report)}
+                            className={
+                              report.isActive
+                                ? 'text-slate-600 bg-slate-100 hover:bg-amber-100 hover:text-amber-800 shadow-2xs'
+                                : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-600 hover:text-white shadow-2xs'
+                            }
+                          >
+                            {report.isActive ? (
+                              <Archive className="w-3.5 h-3.5" />
+                            ) : (
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            )}
+                          </IconTooltipAction>
+                        )}
+                      </>
                     )}
 
                     {/* Admin Add to Menu action */}
@@ -785,6 +800,16 @@ export default function StandardReportsCatalogPage() {
         onClose={() => setTweakReportCode(null)}
         onSaved={() => {
           loadCatalog()
+        }}
+      />
+
+      {/* View Settings Modal (for System Reports) */}
+      <ReportViewSettingsModal
+        isOpen={!!viewSettingsReport}
+        report={viewSettingsReport}
+        onClose={() => setViewSettingsReport(null)}
+        onSaved={(updated) => {
+          setReports((prev) => prev.map((r) => (r.code === updated.code ? updated : r)))
         }}
       />
 

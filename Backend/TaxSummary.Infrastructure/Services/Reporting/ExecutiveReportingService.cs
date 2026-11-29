@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AutoMapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -234,14 +235,31 @@ public class ExecutiveReportingService : IExecutiveReportingService
             }
             else
             {
-                var queryRes = await ExecuteStandardQueryAsync(
-                    report.Code, 
-                    parameters, 
-                    effectiveOfficeIds, 
-                    ct);
-                rows = queryRes.Rows;
-                summaryAggregates = queryRes.Summary;
-                totalCount = queryRes.TotalCount;
+                var hasExtraRowFilters = (parameters.ColumnFilters != null && parameters.ColumnFilters.Count > 0)
+                    || (parameters.PivotFilters != null && parameters.PivotFilters.Count > 0);
+
+                if (hasExtraRowFilters)
+                {
+                    var fullParams = CloneFilterParametersForUnpaginated(parameters, 100000);
+                    var queryRes = await ExecuteStandardQueryAsync(report.Code, fullParams, effectiveOfficeIds, ct);
+                    var filtered = FilterSystemRowsInMemory(queryRes.Rows, columns, parameters);
+                    totalCount = filtered.Count;
+                    summaryAggregates = RecomputeSystemSummary(filtered, columns);
+                    var pageNum = Math.Max(1, parameters.PageNumber);
+                    var pageSz = Math.Max(1, parameters.PageSize);
+                    rows = filtered.Skip((pageNum - 1) * pageSz).Take(pageSz).ToList();
+                }
+                else
+                {
+                    var queryRes = await ExecuteStandardQueryAsync(
+                        report.Code,
+                        parameters,
+                        effectiveOfficeIds,
+                        ct);
+                    rows = queryRes.Rows;
+                    summaryAggregates = queryRes.Summary;
+                    totalCount = queryRes.TotalCount;
+                }
             }
 
             sw.Stop();
@@ -312,6 +330,7 @@ public class ExecutiveReportingService : IExecutiveReportingService
                 SortBy = parameters.SortBy,
                 SortDescending = parameters.SortDescending,
                 ColumnFilters = parameters.ColumnFilters,
+                PivotFilters = parameters.PivotFilters,
                 PageNumber = 1,
                 PageSize = Math.Max(parameters.PageSize > 0 ? parameters.PageSize : 100000, 100000)
             };
@@ -369,11 +388,7 @@ public class ExecutiveReportingService : IExecutiveReportingService
                 var report = reports.FirstOrDefault(r => r.Id == dto.Id);
                 if (report != null)
                 {
-                    dto.SourceKind = DetermineSourceKind(report);
-                    if (!string.IsNullOrWhiteSpace(report.ConfigurationJson))
-                    {
-                        dto.Columns = ParseColumnsFromConfigurationJson(report.ConfigurationJson);
-                    }
+                    PopulateDtoMetadata(report, dto);
                 }
             }
 
@@ -414,6 +429,46 @@ public class ExecutiveReportingService : IExecutiveReportingService
         catch (Exception ex)
         {
             return Result.Failure<bool>($"خطا در به‌روزرسانی وضعیت گزارش: {ex.Message}");
+        }
+    }
+
+    public async Task<Result<ReportDefinitionDto>> UpdateReportViewSettingsAsync(
+        string reportCode,
+        ReportViewSettingsDto viewSettings,
+        string? userRole = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(reportCode))
+                return Result.Failure<ReportDefinitionDto>("کد گزارش مشخص نشده است.");
+
+            var report = await _reportingRepository.GetReportDefinitionByCodeAsync(reportCode.Trim().ToUpperInvariant(), ct);
+            if (report == null)
+                return Result.Failure<ReportDefinitionDto>($"گزارش با کد '{reportCode}' یافت نشد.");
+
+            var sanitized = SanitizeViewSettings(viewSettings);
+            var rootObj = string.IsNullOrWhiteSpace(report.ConfigurationJson)
+                ? new JsonObject()
+                : (JsonNode.Parse(report.ConfigurationJson)?.AsObject() ?? new JsonObject());
+
+            rootObj.Remove("ViewSettings");
+            rootObj["viewSettings"] = JsonSerializer.SerializeToNode(sanitized, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            });
+
+            var updatedJson = rootObj.ToJsonString();
+            report.Update(report.Title, report.Description, updatedJson, report.RequiredRole, report.ExpiresAt);
+            await _reportingRepository.UpdateReportDefinitionAsync(report, ct);
+
+            var dto = _mapper.Map<ReportDefinitionDto>(report);
+            PopulateDtoMetadata(report, dto);
+            return Result.Success(dto);
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure<ReportDefinitionDto>($"خطا در ذخیره تنظیمات نمایش گزارش: {ex.Message}");
         }
     }
 
@@ -1163,7 +1218,7 @@ public class ExecutiveReportingService : IExecutiveReportingService
         }).ToList();
     }
 
-    private static string DetermineSourceKind(ReportDefinition report)
+    internal static string DetermineSourceKind(ReportDefinition report)
     {
         if (!string.IsNullOrWhiteSpace(report.ConfigurationJson))
         {
@@ -1206,7 +1261,7 @@ public class ExecutiveReportingService : IExecutiveReportingService
         return "System";
     }
 
-    private static List<ReportColumnMetadataDto> ParseColumnsFromConfigurationJson(string json)
+    internal static List<ReportColumnMetadataDto> ParseColumnsFromConfigurationJson(string json)
     {
         try
         {
@@ -1278,7 +1333,336 @@ public class ExecutiveReportingService : IExecutiveReportingService
         return new List<ReportColumnMetadataDto>();
     }
 
-    private static string BuildFilterSummary(
+    public async Task<Result<(List<ReportColumnMetadataDto> Columns, List<Dictionary<string, object?>> Rows, int TotalCount)>> GetSystemReportRowsForPivotAsync(
+        string reportCode,
+        ReportFilterParametersDto parameters,
+        List<Guid>? userAssignedOfficeIds,
+        string? userRole = null,
+        int maxRows = 100000,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(reportCode))
+                return Result.Failure<(List<ReportColumnMetadataDto>, List<Dictionary<string, object?>>, int)>("کد گزارش نامعتبر است.");
+
+            var report = await _reportingRepository.GetReportDefinitionByCodeAsync(reportCode, ct);
+            if (report == null)
+                return Result.Failure<(List<ReportColumnMetadataDto>, List<Dictionary<string, object?>>, int)>($"گزارش با کد '{reportCode}' یافت نشد.");
+
+            var isAdmin = string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase);
+            if (!isAdmin && (!report.IsActive || report.IsExpired))
+                return Result.Failure<(List<ReportColumnMetadataDto>, List<Dictionary<string, object?>>, int)>("دسترسی به این گزارش به دلیل پایان مهلت اعتبار یا بایگانی شدن امکان‌پذیر نیست.");
+
+            if (!isAdmin && !report.IsRoleAllowed(userRole))
+                return Result.Failure<(List<ReportColumnMetadataDto>, List<Dictionary<string, object?>>, int)>("شما مجوز دسترسی به این گزارش را ندارید.");
+
+            List<Guid>? effectiveOfficeIds = userAssignedOfficeIds;
+            if (parameters.OfficeId.HasValue)
+            {
+                if (userAssignedOfficeIds != null && userAssignedOfficeIds.Count > 0 && !userAssignedOfficeIds.Contains(parameters.OfficeId.Value))
+                    return Result.Failure<(List<ReportColumnMetadataDto>, List<Dictionary<string, object?>>, int)>("شما مجوز دسترسی به این اداره را ندارید.");
+                effectiveOfficeIds = new List<Guid> { parameters.OfficeId.Value };
+            }
+
+            var columns = ParseColumnsFromConfigurationJson(report.ConfigurationJson);
+            var fullParams = CloneFilterParametersForUnpaginated(parameters, maxRows);
+            var queryRes = await ExecuteStandardQueryAsync(report.Code, fullParams, effectiveOfficeIds, ct);
+
+            var filtered = FilterSystemRowsInMemory(queryRes.Rows, columns, parameters);
+            return Result.Success((columns, filtered, filtered.Count));
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure<(List<ReportColumnMetadataDto>, List<Dictionary<string, object?>>, int)>($"خطا در استخراج داده‌های جدول محوری: {ex.Message}");
+        }
+    }
+
+    private static ReportFilterParametersDto CloneFilterParametersForUnpaginated(ReportFilterParametersDto p, int maxRows) => new()
+    {
+        ShamsiDateFrom = p.ShamsiDateFrom,
+        ShamsiDateTo = p.ShamsiDateTo,
+        OfficeId = p.OfficeId,
+        Department = p.Department,
+        PayrollCycleId = p.PayrollCycleId,
+        CaseStatus = p.CaseStatus,
+        TaxSourceCode = p.TaxSourceCode,
+        FiscalYear = p.FiscalYear,
+        SearchTerm = p.SearchTerm,
+        AuditorName = p.AuditorName,
+        SortBy = p.SortBy,
+        SortDescending = p.SortDescending,
+        ColumnFilters = p.ColumnFilters,
+        PivotFilters = p.PivotFilters,
+        PageNumber = 1,
+        PageSize = Math.Clamp(maxRows, 1, 100000)
+    };
+
+    private static List<Dictionary<string, object?>> FilterSystemRowsInMemory(
+        List<Dictionary<string, object?>> rows,
+        List<ReportColumnMetadataDto> columns,
+        ReportFilterParametersDto parameters)
+    {
+        var colMap = columns.ToDictionary(c => c.FieldName, c => c, StringComparer.OrdinalIgnoreCase);
+        IEnumerable<Dictionary<string, object?>> query = rows;
+
+        if (parameters.ColumnFilters != null && parameters.ColumnFilters.Count > 0)
+        {
+            foreach (var (fieldKey, rawVal) in parameters.ColumnFilters)
+            {
+                if (string.IsNullOrWhiteSpace(fieldKey) || string.IsNullOrWhiteSpace(rawVal)) continue;
+                colMap.TryGetValue(fieldKey, out var col);
+                var trimmed = rawVal.Trim();
+                var gran = (col?.DataType == "date" && System.Text.RegularExpressions.Regex.IsMatch(CustomDatasetFieldHelper.ToEnglishDigits(trimmed), @"^\d{4}(/\d{2})?$"))
+                    ? (trimmed.Length == 4 ? "year" : "yearMonth")
+                    : null;
+
+                var cond = new PivotFilterConditionDto
+                {
+                    FieldName = fieldKey,
+                    SelectedValues = new List<string> { trimmed },
+                    IncludeNullOrEmpty = string.Equals(trimmed, PivotMatrixBuilder.EmptyLabel, StringComparison.OrdinalIgnoreCase),
+                    DateGranularity = gran
+                };
+                query = query.Where(r =>
+                {
+                    r.TryGetValue(fieldKey, out var v);
+                    return PivotMatrixBuilder.MatchesPivotFilter(v, cond, col?.DataType);
+                });
+            }
+        }
+
+        if (parameters.PivotFilters != null && parameters.PivotFilters.Count > 0)
+        {
+            foreach (var pf in parameters.PivotFilters)
+            {
+                if (string.IsNullOrWhiteSpace(pf.FieldName)) continue;
+                if ((pf.SelectedValues == null || pf.SelectedValues.Count == 0) && pf.IncludeNullOrEmpty) continue;
+                colMap.TryGetValue(pf.FieldName, out var col);
+                var localPf = pf;
+                query = query.Where(r =>
+                {
+                    r.TryGetValue(localPf.FieldName, out var v);
+                    return PivotMatrixBuilder.MatchesPivotFilter(v, localPf, col?.DataType);
+                });
+            }
+        }
+
+        return query as List<Dictionary<string, object?>> ?? query.ToList();
+    }
+
+    private static Dictionary<string, object?> RecomputeSystemSummary(
+        List<Dictionary<string, object?>> rows,
+        List<ReportColumnMetadataDto> columns)
+    {
+        var summary = new Dictionary<string, object?>();
+        foreach (var col in columns.Where(c => c.HasAggregateSum || c.Aggregate == "Sum"))
+        {
+            decimal sum = 0m;
+            foreach (var r in rows)
+            {
+                if (r.TryGetValue(col.FieldName, out var v) && v != null)
+                {
+                    if (decimal.TryParse(v.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var d))
+                        sum += d;
+                }
+            }
+            summary[col.FieldName] = sum;
+        }
+        return summary;
+    }
+
+    private static PivotQueryRequestDto? ParseDefaultPivotConfigFromJson(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("defaultPivotConfig", out var prop) ||
+                doc.RootElement.TryGetProperty("DefaultPivotConfig", out prop))
+            {
+                if (prop.ValueKind == JsonValueKind.Object)
+                {
+                    return JsonSerializer.Deserialize<PivotQueryRequestDto>(prop.GetRawText(), new JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    });
+                }
+            }
+        }
+        catch
+        {
+            // ignore optional pivot config parse issues
+        }
+        return null;
+    }
+
+    internal static ReportViewSettingsDto SanitizeViewSettings(ReportViewSettingsDto? viewSettings)
+    {
+        var actorMode = (viewSettings?.ActorMode ?? "auto").Trim().ToLowerInvariant();
+        if (actorMode is not ("auto" or "auditor" or "decree" or "office" or "none"))
+        {
+            actorMode = "auto";
+        }
+
+        return new ReportViewSettingsDto
+        {
+            ShowPivotTab = viewSettings?.ShowPivotTab,
+            ShowPerformanceTab = viewSettings?.ShowPerformanceTab,
+            ShowExecutiveKpiTab = viewSettings?.ShowExecutiveKpiTab,
+            ShowSqlSummaryTab = viewSettings?.ShowSqlSummaryTab,
+            ActorMode = actorMode
+        };
+    }
+
+    internal static ReportViewSettingsDto? ParseViewSettingsFromJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("viewSettings", out var prop) ||
+                doc.RootElement.TryGetProperty("ViewSettings", out prop))
+            {
+                if (prop.ValueKind == JsonValueKind.Object)
+                {
+                    var parsed = JsonSerializer.Deserialize<ReportViewSettingsDto>(prop.GetRawText(), new JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    });
+                    return parsed == null ? null : SanitizeViewSettings(parsed);
+                }
+            }
+        }
+        catch
+        {
+            // ignore optional viewSettings parse issues
+        }
+        return null;
+    }
+
+    internal static ResolvedReportCapabilitiesDto ResolveCapabilities(
+        ReportDefinition report,
+        string sourceKind,
+        string? configurationJson,
+        ReportViewSettingsDto? viewSettings)
+    {
+        var cleanViewSettings = viewSettings == null ? null : SanitizeViewSettings(viewSettings);
+        var actorMode = cleanViewSettings?.ActorMode ?? "auto";
+        var codeUpper = (report.Code ?? string.Empty).Trim().ToUpperInvariant();
+
+        List<CustomDatasetColumnDto> semanticColumns = new();
+        if (!string.IsNullOrWhiteSpace(configurationJson))
+        {
+            try
+            {
+                var cfg = JsonSerializer.Deserialize<CustomDatasetConfigJsonDto>(configurationJson, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                });
+                if (cfg?.Columns != null && cfg.Columns.Count > 0)
+                {
+                    semanticColumns = cfg.Columns;
+                }
+            }
+            catch
+            {
+                // fallback below
+            }
+
+            if (semanticColumns.Count == 0)
+            {
+                semanticColumns = ParseColumnsFromConfigurationJson(configurationJson)
+                    .Select(c => new CustomDatasetColumnDto
+                    {
+                        FieldName = c.FieldName,
+                        PersianLabel = c.PersianLabel,
+                        OriginalHeader = c.PersianLabel,
+                        DataType = c.DataType
+                    })
+                    .ToList();
+            }
+        }
+
+        var mapper = SemanticAuditFieldMapper.FromColumns(semanticColumns);
+
+        string? actorType;
+        var hasExplicitActor = actorMode is "auditor" or "decree" or "office";
+        if (actorMode == "none")
+        {
+            actorType = null;
+        }
+        else if (hasExplicitActor)
+        {
+            actorType = actorMode;
+        }
+        else
+        {
+            if (codeUpper == "REP_2")
+            {
+                actorType = "decree";
+            }
+            else if (codeUpper == "REP_1405" || codeUpper == "REP_SANIM_AUDIT_ASSESSMENT")
+            {
+                actorType = "auditor";
+            }
+            else if (sourceKind == "Excel")
+            {
+                if (mapper.HasAuditorData)
+                {
+                    actorType = mapper.IsDecreeActor ? "decree" : "auditor";
+                }
+                else if (cleanViewSettings?.ShowPerformanceTab == true && mapper.HasOfficeData)
+                {
+                    actorType = "office";
+                }
+                else
+                {
+                    actorType = null;
+                }
+            }
+            else if (cleanViewSettings?.ShowPerformanceTab == true)
+            {
+                if (mapper.HasAuditorData)
+                    actorType = mapper.IsDecreeActor ? "decree" : "auditor";
+                else if (mapper.HasOfficeData)
+                    actorType = "office";
+                else
+                    actorType = "auditor";
+            }
+            else
+            {
+                actorType = null;
+            }
+        }
+
+        return new ResolvedReportCapabilitiesDto
+        {
+            ShowPivotTab = cleanViewSettings?.ShowPivotTab ?? true,
+            ShowPerformanceTab = cleanViewSettings?.ShowPerformanceTab ?? (hasExplicitActor || (actorType != null && sourceKind != "SqlServer")),
+            ShowExecutiveKpiTab = cleanViewSettings?.ShowExecutiveKpiTab ?? (hasExplicitActor || actorType != null || codeUpper is "REP_2" or "REP_1405" or "REP_COMBINED"),
+            ShowSqlSummaryTab = cleanViewSettings?.ShowSqlSummaryTab ?? (sourceKind == "SqlServer"),
+            ActorType = actorType
+        };
+    }
+
+    internal static void PopulateDtoMetadata(ReportDefinition report, ReportDefinitionDto dto)
+    {
+        var sourceKind = DetermineSourceKind(report);
+        dto.SourceKind = sourceKind;
+
+        if (!string.IsNullOrWhiteSpace(report.ConfigurationJson))
+        {
+            dto.Columns = ParseColumnsFromConfigurationJson(report.ConfigurationJson);
+            dto.DefaultPivotConfig = ParseDefaultPivotConfigFromJson(report.ConfigurationJson);
+            dto.ViewSettings = ParseViewSettingsFromJson(report.ConfigurationJson);
+        }
+
+        dto.ResolvedCapabilities = ResolveCapabilities(report, sourceKind, report.ConfigurationJson, dto.ViewSettings);
+    }
+
+    internal static string BuildFilterSummary(
         ReportFilterParametersDto p,
         IReadOnlyList<ReportColumnMetadataDto>? columns = null)
     {

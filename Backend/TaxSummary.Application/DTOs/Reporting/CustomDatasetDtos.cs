@@ -45,6 +45,7 @@ public class CreateCustomDatasetRequestDto
     public string? RequiredRole { get; set; }
     public int? ValidityDays { get; set; }
     public DateTime? ExpiresAt { get; set; }
+    public ReportViewSettingsDto? ViewSettings { get; set; }
 }
 
 public class TweakCustomReportRequestDto
@@ -62,6 +63,8 @@ public class TweakCustomReportRequestDto
     public List<DynamicFilterConditionDto>? BaseFilters { get; set; }
     public string? OfficeScopeColumnName { get; set; }
     public string? CustomSqlQuery { get; set; }
+    public PivotQueryRequestDto? DefaultPivotConfig { get; set; }
+    public ReportViewSettingsDto? ViewSettings { get; set; }
 }
 
 public class CustomDatasetConfigJsonDto
@@ -80,4 +83,34 @@ public class CustomDatasetConfigJsonDto
     public bool DefaultSortDescending { get; set; }
     public List<string> QuickFilterColumns { get; set; } = new();
     public List<CustomDatasetColumnDto> Columns { get; set; } = new();
+    public PivotQueryRequestDto? DefaultPivotConfig { get; set; }
+    public ReportViewSettingsDto? ViewSettings { get; set; }
+}
+
+public class ReportViewSettingsDto
+{
+    /// <summary>
+    /// نمایش تب جدول محوری (Pivot): null = تشخیص خودکار (پیش‌فرض فعال)، true = نمایش اجباری، false = عدم نمایش
+    /// </summary>
+    public bool? ShowPivotTab { get; set; }
+
+    /// <summary>
+    /// نمایش تب ارزیابی عملکرد و کارنامه: null = تشخیص خودکار، true = نمایش اجباری، false = عدم نمایش
+    /// </summary>
+    public bool? ShowPerformanceTab { get; set; }
+
+    /// <summary>
+    /// نمایش تب داشبورد شاخص‌های کلیدی عملکرد (KPI): null = تشخیص خودکار، true = نمایش اجباری، false = عدم نمایش
+    /// </summary>
+    public bool? ShowExecutiveKpiTab { get; set; }
+
+    /// <summary>
+    /// نمایش تب خلاصه آماری و نمودار SQL Server: null = تشخیص خودکار، true = نمایش اجباری، false = عدم نمایش
+    /// </summary>
+    public bool? ShowSqlSummaryTab { get; set; }
+
+    /// <summary>
+    /// نوع کارنامه ارزیابی عملکرد: "auto" | "auditor" | "decree" | "office" | "none"
+    /// </summary>
+    public string ActorMode { get; set; } = "auto";
 }

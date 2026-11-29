@@ -52,4 +52,14 @@ public interface ICustomDatasetService
     Task<Result<CustomDatasetConfigJsonDto>> GetCustomDatasetConfigAsync(
         string reportCode, 
         CancellationToken ct = default);
+
+    Task<Result<PivotGroupedDataPayloadDto>> QueryCustomDatasetPivotAsync(
+        string reportCode,
+        PivotQueryRequestDto request,
+        CancellationToken ct = default);
+
+    Task<Result<List<string>>> GetCustomDatasetFieldDistinctValuesAsync(
+        string reportCode,
+        PivotFieldValuesRequestDto request,
+        CancellationToken ct = default);
 }

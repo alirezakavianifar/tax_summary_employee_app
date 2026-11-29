@@ -32,8 +32,10 @@ public class SemanticAuditFieldMapper
     public string? DaysAssignmentToFinalField { get; set; }
     public string? DaysNoticeToFinalField { get; set; }
     public bool IsDecreeReport { get; set; }
+    public bool IsDecreeActor { get; set; }
 
     public bool HasAuditorData => !string.IsNullOrWhiteSpace(AuditorNameField);
+    public bool HasOfficeData => !string.IsNullOrWhiteSpace(OfficeNameField);
 
     public static SemanticAuditFieldMapper FromColumns(IEnumerable<CustomDatasetColumnDto> columns)
     {
@@ -42,27 +44,34 @@ public class SemanticAuditFieldMapper
 
         foreach (var col in colList)
         {
-            var raw = col.OriginalHeader ?? col.PersianLabel ?? string.Empty;
+            var raw = !string.IsNullOrWhiteSpace(col.OriginalHeader)
+                ? col.OriginalHeader
+                : (col.PersianLabel ?? string.Empty);
             var header = Normalize(raw);
             var field = col.FieldName;
 
             // 1. Auditor / Decree Supervisor Name
-            if (mapper.AuditorNameField == null &&
-                (header.Contains("نام حسابرس") || 
-                 (header.Contains("حسابرس") && (header.Contains("نام") || header.Contains("کارشناس"))) ||
-                 header == "حسابرس" || header.Contains("نام ممیز") ||
-                 header.Contains("نام سرپرست مجری قرار") ||
-                 header.Contains("سرپرست مجری قرار") ||
-                 header.Contains("مجری قرار") ||
-                 header.Contains("کارشناس اجرای قرار") ||
-                 header.Contains("کارشناس قرار") ||
-                 header.Contains("نام سرپرست") ||
-                 header.Contains("سرپرست مجری")))
+            var isDecreeNameHeader =
+                header.Contains("نام سرپرست مجری قرار") ||
+                header.Contains("سرپرست مجری قرار") ||
+                header.Contains("مجری قرار") ||
+                header.Contains("کارشناس اجرای قرار") ||
+                header.Contains("کارشناس قرار") ||
+                header.Contains("سرپرست مجری");
+            var isAuditorNameHeader =
+                header.Contains("نام حسابرس") ||
+                (header.Contains("حسابرس") && (header.Contains("نام") || header.Contains("کارشناس"))) ||
+                header == "حسابرس" || header.Contains("نام ممیز") ||
+                header.Contains("نام سرپرست");
+
+            if (mapper.AuditorNameField == null && (isDecreeNameHeader || isAuditorNameHeader))
             {
-                // Ensure it's not "طول نام..." or "کد ملی..."
-                if (!header.Contains("طول") && !header.Contains("کد"))
+                // Ensure it's not a code, length, ID, date, or duration column
+                if (!header.Contains("طول") && !header.Contains("کد") &&
+                    !header.Contains("شناسه") && !header.Contains("تاریخ") && !header.Contains("فاصله"))
                 {
                     mapper.AuditorNameField = field;
+                    mapper.IsDecreeActor = isDecreeNameHeader;
                 }
             }
 
@@ -134,9 +143,12 @@ public class SemanticAuditFieldMapper
 
             // 9. Office Name
             if (mapper.OfficeNameField == null &&
-                (header.Contains("نام اداره امور سنیم") || header.Contains("نام اداره سنیم") || 
-                 header.Contains("نام اداره") || header.Contains("اداره امور مالیاتی") || 
-                 header.Contains("اداره کل") || header.Contains("ساختمان دادرسی")))
+                (header.Contains("نام اداره امور سنیم") || header.Contains("نام اداره سنیم") ||
+                 header.Contains("اداره نهایی") || header.Contains("اداره-اولیه") || header.Contains("اداره اولیه") ||
+                 header.Contains("نام اداره") || header.Contains("اداره امور مالیاتی") ||
+                 header.Contains("اداره امورمالیاتی") || header.Contains("اداره مالیاتی") ||
+                 header.Contains("اداره کل") || header.Contains("واحد سازمانی") ||
+                 header.Contains("ساختمان دادرسی") || header == "اداره"))
             {
                 if (!header.Contains("کد"))
                 {
@@ -241,10 +253,21 @@ public class SemanticAuditFieldMapper
         {
             var fallback = colList.FirstOrDefault(c =>
             {
-                var h = Normalize(c.OriginalHeader ?? c.PersianLabel);
-                return (h.Contains("حسابرس") || h.Contains("مجری قرار") || h.Contains("سرپرست مجری")) && !h.Contains("کد") && !h.Contains("طول");
+                var raw = !string.IsNullOrWhiteSpace(c.OriginalHeader) ? c.OriginalHeader : c.PersianLabel;
+                var h = Normalize(raw);
+                return (h.Contains("حسابرس") || h.Contains("مجری قرار") || h.Contains("سرپرست مجری")) &&
+                       !h.Contains("کد") && !h.Contains("طول") && !h.Contains("شناسه") &&
+                       !h.Contains("تاریخ") && !h.Contains("شماره") && !h.Contains("نوع") &&
+                       !h.Contains("وضعیت") && !h.Contains("فاصله") && !h.Contains("درجه") &&
+                       !h.Contains("حسابرسی");
             });
-            if (fallback != null) mapper.AuditorNameField = fallback.FieldName;
+            if (fallback != null)
+            {
+                var raw = !string.IsNullOrWhiteSpace(fallback.OriginalHeader) ? fallback.OriginalHeader : fallback.PersianLabel;
+                var h = Normalize(raw);
+                mapper.AuditorNameField = fallback.FieldName;
+                mapper.IsDecreeActor = h.Contains("مجری قرار") || h.Contains("سرپرست مجری");
+            }
         }
 
         // Detect if this dataset is decree / dispute resolution

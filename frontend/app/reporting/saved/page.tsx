@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { reportingApi } from '@/lib/api/reporting'
-import { SavedReportPreset } from '@/types/reporting'
+import { SavedReportPreset, SavedPivotPresetEnvelope } from '@/types/reporting'
 import {
   BookmarkCheck,
   Play,
@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   AlertCircle,
   PlusCircle,
+  Columns3,
 } from 'lucide-react'
 
 export default function SavedReportsPage() {
@@ -101,16 +102,37 @@ export default function SavedReportsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {presets.map((preset) => (
+          {presets.map((preset) => {
+            let isPivotPreset = false
+            if (preset.visibleColumnsJson) {
+              try {
+                const parsed = JSON.parse(preset.visibleColumnsJson) as SavedPivotPresetEnvelope
+                if (parsed?.viewMode === 'pivot') isPivotPreset = true
+              } catch {
+                // ignore non-JSON
+              }
+            }
+            const targetHref = `/reporting/standard/${preset.reportCode}?presetId=${preset.id}${
+              isPivotPreset ? '&view=pivot' : ''
+            }`
+            return (
             <div
               key={preset.id}
               className="group bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs hover:shadow-md hover:border-amber-300 transition-all duration-200 flex flex-col justify-between"
             >
               <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
-                    {preset.reportCode}
-                  </span>
+                <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                      {preset.reportCode}
+                    </span>
+                    {isPivotPreset && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                        <Columns3 className="w-3 h-3" />
+                        جدول محوری (Pivot)
+                      </span>
+                    )}
+                  </div>
 
                   {preset.isSharedWithOffice && (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
@@ -141,7 +163,7 @@ export default function SavedReportsPage() {
                 </button>
 
                 <Link
-                  href={`/reporting/standard/${preset.reportCode}`}
+                  href={targetHref}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 transition-all shadow-xs"
                 >
                   <Play className="w-3 h-3 fill-current" />
@@ -149,7 +171,8 @@ export default function SavedReportsPage() {
                 </Link>
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

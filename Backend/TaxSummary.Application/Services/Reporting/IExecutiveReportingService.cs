@@ -78,4 +78,23 @@ public interface IExecutiveReportingService
     Task<Result<ReportExecutiveKpiDto>> GetCombinedExecutiveKpiOverviewAsync(
         List<Guid>? userAssignedOfficeIds = null, 
         CancellationToken ct = default);
+
+    /// <summary>
+    /// استخراج داده‌های غیرصفحه‌بندی‌شده گزارش سیستمی استاندارد با اعمال فیلترهای کاربر جهت پردازش جدول محوری (Pivot)
+    /// </summary>
+    Task<Result<(List<ReportColumnMetadataDto> Columns, List<Dictionary<string, object?>> Rows, int TotalCount)>> GetSystemReportRowsForPivotAsync(
+        string reportCode,
+        ReportFilterParametersDto parameters,
+        List<Guid>? userAssignedOfficeIds,
+        string? userRole = null,
+        int maxRows = 100000,
+        CancellationToken ct = default);
+    /// <summary>
+    /// به‌روزرسانی تنظیمات نمایش زبانه‌ها و نوع کارنامه گزارش (قابل استفاده برای گزارش‌های سیستمی، اکسل و SQL Server)
+    /// </summary>
+    Task<Result<ReportDefinitionDto>> UpdateReportViewSettingsAsync(
+        string reportCode,
+        ReportViewSettingsDto viewSettings,
+        string? userRole = null,
+        CancellationToken ct = default);
 }

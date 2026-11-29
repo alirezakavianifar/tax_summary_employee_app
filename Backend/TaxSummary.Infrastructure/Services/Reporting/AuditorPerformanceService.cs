@@ -23,17 +23,20 @@ public class AuditorPerformanceService : IAuditorPerformanceService
     private readonly IReportingRepository _reportingRepository;
     private readonly ILogger<AuditorPerformanceService> _logger;
     private readonly IHostEnvironment? _environment;
+    private readonly ISqlServerReportService? _sqlServerReportService;
 
     public AuditorPerformanceService(
         TaxSummaryDbContext db, 
         IReportingRepository reportingRepository,
         ILogger<AuditorPerformanceService> logger,
-        IHostEnvironment? environment = null)
+        IHostEnvironment? environment = null,
+        ISqlServerReportService? sqlServerReportService = null)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _reportingRepository = reportingRepository ?? throw new ArgumentNullException(nameof(reportingRepository));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _environment = environment;
+        _sqlServerReportService = sqlServerReportService;
     }
 
     private string? ResolveAuditorPhotoUrl(string? nationalId)
@@ -317,63 +320,80 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         // 1. If no report code or SYSTEM, query standard database
         if (string.IsNullOrWhiteSpace(reportCode) || reportCode.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase))
         {
-            var query = _db.SanimAuditAssessments.AsNoTracking().Where(s => !string.IsNullOrEmpty(s.AuditorName));
-
-            if (fiscalYear.HasValue)
-                query = query.Where(s => s.FiscalYear == fiscalYear.Value);
-
-            if (!string.IsNullOrWhiteSpace(officeName))
-                query = query.Where(s => s.FinalOfficeName.Contains(officeName.Trim()));
-
-            var cases = await query.Select(s => new AuditorCaseRecord
-            {
-                AuditorName = s.AuditorName.Trim(),
-                AuditorNationalId = s.AuditorNationalId,
-                FinalOfficeName = s.FinalOfficeName,
-                AuditStatus = !string.IsNullOrWhiteSpace(s.CurrentStatus) ? s.CurrentStatus : s.AuditStatus,
-                RiskLevel = s.RiskLevel,
-                TaxpayerTin = s.TaxpayerTin,
-                CaseType = s.CaseType,
-                TaxSource = s.TaxSource,
-                CurrentStatus = s.CurrentStatus,
-                FinalizationSource = s.FinalizationSource,
-                AssessmentNoticeDateJalali = s.AssessmentNoticeDateJalali,
-                FinalNoticeDateJalali = s.FinalNoticeDateJalali,
-                AuditorAssignmentDateJalali = s.AuditorAssignmentDateJalali,
-                DeclaredTaxAmount = s.DeclaredTaxAmount,
-                AssessedTaxAmount = s.AssessedTaxAmount,
-                FinalTaxAmount = s.FinalTaxAmount,
-                DaysAssignmentToNotice = s.DaysAssignmentToNotice,
-                DaysNoticeToFinal = s.DaysNoticeToFinal,
-                DaysAssignmentToFinal = s.DaysAssignmentToFinal,
-                FiscalYear = s.FiscalYear,
-                ImportanceType = s.ImportanceType
-            }).ToListAsync(ct);
-
-            return Result.Success(cases);
+            return await LoadFromSanimAuditDbAsync(fiscalYear, officeName, isOfficeMode: false, ct);
         }
 
-        // 2. Query custom uploaded dataset
+        // 2. Load ReportDefinition and determine actor evaluation mode
         var report = await _reportingRepository.GetReportDefinitionByCodeAsync(reportCode, ct);
         if (report == null)
             return Result.Failure<List<AuditorCaseRecord>>($"گزارش با کد '{reportCode}' یافت نشد.");
 
+        var sourceKind = ExecutiveReportingService.DetermineSourceKind(report);
+        var viewSettings = ExecutiveReportingService.ParseViewSettingsFromJson(report.ConfigurationJson);
+        var capabilities = ExecutiveReportingService.ResolveCapabilities(report, sourceKind, report.ConfigurationJson, viewSettings);
+        var isOfficeMode = string.Equals(capabilities.ActorType, "office", StringComparison.OrdinalIgnoreCase);
+
+        if (report.Code.Equals("REP_SANIM_AUDIT_ASSESSMENT", StringComparison.OrdinalIgnoreCase))
+        {
+            return await LoadFromSanimAuditDbAsync(fiscalYear, officeName, isOfficeMode, ct);
+        }
+
         var config = JsonSerializer.Deserialize<CustomDatasetConfigJsonDto>(
-            report.ConfigurationJson, 
+            report.ConfigurationJson,
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
-        if (config == null || string.IsNullOrWhiteSpace(config.DatasetTableName))
-            return Result.Failure<List<AuditorCaseRecord>>("پیکربندی این مجموعه داده نامعتبر است.");
+        if (config == null || config.Columns == null || !config.Columns.Any())
+            return Result.Failure<List<AuditorCaseRecord>>("پیکربندی ستون‌های این گزارش نامعتبر است.");
 
         var mapper = SemanticAuditFieldMapper.FromColumns(config.Columns);
-        if (!mapper.HasAuditorData)
-            return Result.Failure<List<AuditorCaseRecord>>("در این گزارش ستون مربوط به نام حسابرس شناسایی نشد.");
+        var groupingField = isOfficeMode ? mapper.OfficeNameField : mapper.AuditorNameField;
+        if (string.IsNullOrWhiteSpace(groupingField))
+        {
+            return Result.Failure<List<AuditorCaseRecord>>(
+                isOfficeMode
+                    ? "در این گزارش ستون مربوط به نام اداره مالیاتی شناسایی نشد."
+                    : "در این گزارش ستون مربوط به نام حسابرس شناسایی نشد.");
+        }
+
+        // 3. Support SQL Server live reports when Performance tab is enabled
+        if (sourceKind == "SqlServer" && _sqlServerReportService != null)
+        {
+            var sqlResult = await _sqlServerReportService.QuerySqlServerReportAsync(
+                reportCode,
+                new ReportFilterParametersDto
+                {
+                    PageNumber = 1,
+                    PageSize = 100000,
+                    Department = officeName,
+                    FiscalYear = fiscalYear
+                },
+                userAssignedOfficeIds: null,
+                ct: ct);
+
+            if (sqlResult.IsFailure)
+                return Result.Failure<List<AuditorCaseRecord>>(sqlResult.Error ?? "خطا در واکشی داده‌های SQL Server جهت ارزیابی عملکرد.");
+
+            var sqlCases = new List<AuditorCaseRecord>();
+            foreach (var row in sqlResult.Value.Rows)
+            {
+                var mapped = MapRowToAuditorCaseRecord(
+                    field => row.TryGetValue(field, out var val) ? val : null,
+                    mapper,
+                    groupingField,
+                    isOfficeMode);
+                if (mapped != null) sqlCases.Add(mapped);
+            }
+            return Result.Success(sqlCases);
+        }
+
+        if (string.IsNullOrWhiteSpace(config.DatasetTableName))
+            return Result.Failure<List<AuditorCaseRecord>>("پیکربندی منبع داده این گزارش برای ارزیابی عملکرد پشتیبانی نمی‌شود.");
 
         var connection = (SqliteConnection)_db.Database.GetDbConnection();
         if (connection.State != ConnectionState.Open) await connection.OpenAsync(ct);
 
         var sql = new StringBuilder();
-        sql.Append($"SELECT * FROM [{config.DatasetTableName}] WHERE [{mapper.AuditorNameField}] IS NOT NULL AND TRIM([{mapper.AuditorNameField}]) != ''");
+        sql.Append($"SELECT * FROM [{config.DatasetTableName}] WHERE [{groupingField}] IS NOT NULL AND TRIM(CAST([{groupingField}] AS TEXT)) != ''");
 
         var sqlParams = new List<SqliteParameter>();
 
@@ -392,85 +412,149 @@ public class AuditorPerformanceService : IAuditorPerformanceService
 
         while (await reader.ReadAsync(ct))
         {
-            var rawAuditor = reader[mapper.AuditorNameField]?.ToString()?.Trim();
-            if (string.IsNullOrWhiteSpace(rawAuditor)) continue;
-
-            var rec = new AuditorCaseRecord
-            {
-                AuditorName = rawAuditor,
-                AuditorNationalId = mapper.AuditorNationalIdField != null ? reader[mapper.AuditorNationalIdField]?.ToString()?.Trim() : null,
-                FinalOfficeName = mapper.OfficeNameField != null ? reader[mapper.OfficeNameField]?.ToString()?.Trim() : null,
-                AuditStatus = mapper.AuditStatusField != null ? reader[mapper.AuditStatusField]?.ToString()?.Trim() : null,
-                RiskLevel = mapper.RiskLevelField != null ? reader[mapper.RiskLevelField]?.ToString()?.Trim() : null,
-                DeclaredTaxAmount = mapper.DeclaredTaxField != null ? ParseDecimal(reader[mapper.DeclaredTaxField]) : 0m,
-                AssessedTaxAmount = mapper.AssessedTaxField != null ? ParseDecimal(reader[mapper.AssessedTaxField]) : 0m,
-                FinalTaxAmount = mapper.FinalTaxField != null ? ParseDecimal(reader[mapper.FinalTaxField]) : 0m,
-                ImportanceType = mapper.ImportanceTypeField != null ? reader[mapper.ImportanceTypeField]?.ToString()?.Trim() : null,
-                TaxpayerTin = mapper.TaxpayerTinField != null ? reader[mapper.TaxpayerTinField]?.ToString()?.Trim() : null,
-                TaxSource = mapper.TaxSourceField != null ? reader[mapper.TaxSourceField]?.ToString()?.Trim() : null,
-                CaseType = mapper.CaseTypeField != null ? reader[mapper.CaseTypeField]?.ToString()?.Trim() : null,
-                CurrentStatus = mapper.CurrentStatusField != null ? reader[mapper.CurrentStatusField]?.ToString()?.Trim() : null,
-                FinalizationSource = mapper.FinalizationSourceField != null ? reader[mapper.FinalizationSourceField]?.ToString()?.Trim() : null,
-                AssessmentNoticeDateJalali = mapper.NoticeDateField != null ? reader[mapper.NoticeDateField]?.ToString()?.Trim() : null,
-                FinalNoticeDateJalali = mapper.FinalNoticeDateField != null ? reader[mapper.FinalNoticeDateField]?.ToString()?.Trim() : null,
-                AuditorAssignmentDateJalali = mapper.AssignmentDateField != null ? reader[mapper.AssignmentDateField]?.ToString()?.Trim() : null
-            };
-
-            // 1. Assignment to Notice Days (Direct from Sanim or calculate from dates)
-            if (mapper.DaysAssignmentToNoticeField != null && reader[mapper.DaysAssignmentToNoticeField] != DBNull.Value)
-            {
-                if (double.TryParse(reader[mapper.DaysAssignmentToNoticeField]?.ToString(), out double dNotice) && dNotice >= 0)
-                {
-                    rec.DaysAssignmentToNotice = dNotice;
-                }
-            }
-            if (!rec.DaysAssignmentToNotice.HasValue)
-            {
-                DateTime? assignDt = mapper.AssignmentDateField != null ? TryParsePersianDate(reader[mapper.AssignmentDateField]) : null;
-                DateTime? noticeDt = mapper.NoticeDateField != null ? TryParsePersianDate(reader[mapper.NoticeDateField]) : null;
-
-                if (assignDt.HasValue && noticeDt.HasValue)
-                {
-                    var diff = (noticeDt.Value - assignDt.Value).TotalDays;
-                    if (diff >= 0 && diff <= 1500)
-                        rec.DaysAssignmentToNotice = diff;
-                }
-            }
-
-            // 2. Assignment to Final Days (Direct from Sanim or calculate from dates)
-            if (mapper.DaysAssignmentToFinalField != null && reader[mapper.DaysAssignmentToFinalField] != DBNull.Value)
-            {
-                if (double.TryParse(reader[mapper.DaysAssignmentToFinalField]?.ToString(), out double dFinal) && dFinal >= 0)
-                {
-                    rec.DaysAssignmentToFinal = dFinal;
-                }
-            }
-            if (!rec.DaysAssignmentToFinal.HasValue)
-            {
-                DateTime? assignDt = mapper.AssignmentDateField != null ? TryParsePersianDate(reader[mapper.AssignmentDateField]) : null;
-                DateTime? finalDt = mapper.FinalNoticeDateField != null ? TryParsePersianDate(reader[mapper.FinalNoticeDateField]) : null;
-
-                if (assignDt.HasValue && finalDt.HasValue)
-                {
-                    var diff = (finalDt.Value - assignDt.Value).TotalDays;
-                    if (diff >= 0 && diff <= 1500)
-                        rec.DaysAssignmentToFinal = diff;
-                }
-            }
-
-            // 3. Notice to Final Days (Direct from Sanim or calculate from dates)
-            if (mapper.DaysNoticeToFinalField != null && reader[mapper.DaysNoticeToFinalField] != DBNull.Value)
-            {
-                if (double.TryParse(reader[mapper.DaysNoticeToFinalField]?.ToString(), out double dNtF) && dNtF >= 0)
-                {
-                    rec.DaysNoticeToFinal = dNtF;
-                }
-            }
-
-            results.Add(rec);
+            var mapped = MapRowToAuditorCaseRecord(
+                field => reader[field],
+                mapper,
+                groupingField,
+                isOfficeMode);
+            if (mapped != null) results.Add(mapped);
         }
 
         return Result.Success(results);
+    }
+
+    private async Task<Result<List<AuditorCaseRecord>>> LoadFromSanimAuditDbAsync(
+        int? fiscalYear,
+        string? officeName,
+        bool isOfficeMode,
+        CancellationToken ct)
+    {
+        var query = _db.SanimAuditAssessments.AsNoTracking()
+            .Where(s => isOfficeMode
+                ? !string.IsNullOrEmpty(s.FinalOfficeName)
+                : !string.IsNullOrEmpty(s.AuditorName));
+
+        if (fiscalYear.HasValue)
+            query = query.Where(s => s.FiscalYear == fiscalYear.Value);
+
+        if (!string.IsNullOrWhiteSpace(officeName))
+            query = query.Where(s => s.FinalOfficeName.Contains(officeName.Trim()));
+
+        var cases = await query.Select(s => new AuditorCaseRecord
+        {
+            AuditorName = isOfficeMode ? s.FinalOfficeName.Trim() : s.AuditorName.Trim(),
+            AuditorNationalId = isOfficeMode ? null : s.AuditorNationalId,
+            FinalOfficeName = s.FinalOfficeName,
+            AuditStatus = !string.IsNullOrWhiteSpace(s.CurrentStatus) ? s.CurrentStatus : s.AuditStatus,
+            RiskLevel = s.RiskLevel,
+            TaxpayerTin = s.TaxpayerTin,
+            CaseType = s.CaseType,
+            TaxSource = s.TaxSource,
+            CurrentStatus = s.CurrentStatus,
+            FinalizationSource = s.FinalizationSource,
+            AssessmentNoticeDateJalali = s.AssessmentNoticeDateJalali,
+            FinalNoticeDateJalali = s.FinalNoticeDateJalali,
+            AuditorAssignmentDateJalali = s.AuditorAssignmentDateJalali,
+            DeclaredTaxAmount = s.DeclaredTaxAmount,
+            AssessedTaxAmount = s.AssessedTaxAmount,
+            FinalTaxAmount = s.FinalTaxAmount,
+            DaysAssignmentToNotice = s.DaysAssignmentToNotice,
+            DaysNoticeToFinal = s.DaysNoticeToFinal,
+            DaysAssignmentToFinal = s.DaysAssignmentToFinal,
+            FiscalYear = s.FiscalYear,
+            ImportanceType = s.ImportanceType
+        }).ToListAsync(ct);
+
+        return Result.Success(cases);
+    }
+
+    private static AuditorCaseRecord? MapRowToAuditorCaseRecord(
+        Func<string, object?> getField,
+        SemanticAuditFieldMapper mapper,
+        string groupingField,
+        bool isOfficeMode)
+    {
+        var rawActor = getField(groupingField)?.ToString()?.Trim();
+        if (string.IsNullOrWhiteSpace(rawActor)) return null;
+
+        var officeVal = mapper.OfficeNameField != null ? getField(mapper.OfficeNameField)?.ToString()?.Trim() : null;
+
+        var rec = new AuditorCaseRecord
+        {
+            AuditorName = rawActor,
+            AuditorNationalId = !isOfficeMode && mapper.AuditorNationalIdField != null ? getField(mapper.AuditorNationalIdField)?.ToString()?.Trim() : null,
+            FinalOfficeName = isOfficeMode ? rawActor : officeVal,
+            AuditStatus = mapper.AuditStatusField != null ? getField(mapper.AuditStatusField)?.ToString()?.Trim() : null,
+            RiskLevel = mapper.RiskLevelField != null ? getField(mapper.RiskLevelField)?.ToString()?.Trim() : null,
+            DeclaredTaxAmount = mapper.DeclaredTaxField != null ? ParseDecimal(getField(mapper.DeclaredTaxField)) : 0m,
+            AssessedTaxAmount = mapper.AssessedTaxField != null ? ParseDecimal(getField(mapper.AssessedTaxField)) : 0m,
+            FinalTaxAmount = mapper.FinalTaxField != null ? ParseDecimal(getField(mapper.FinalTaxField)) : 0m,
+            ImportanceType = mapper.ImportanceTypeField != null ? getField(mapper.ImportanceTypeField)?.ToString()?.Trim() : null,
+            TaxpayerTin = mapper.TaxpayerTinField != null ? getField(mapper.TaxpayerTinField)?.ToString()?.Trim() : null,
+            TaxSource = mapper.TaxSourceField != null ? getField(mapper.TaxSourceField)?.ToString()?.Trim() : null,
+            CaseType = mapper.CaseTypeField != null ? getField(mapper.CaseTypeField)?.ToString()?.Trim() : null,
+            CurrentStatus = mapper.CurrentStatusField != null ? getField(mapper.CurrentStatusField)?.ToString()?.Trim() : null,
+            FinalizationSource = mapper.FinalizationSourceField != null ? getField(mapper.FinalizationSourceField)?.ToString()?.Trim() : null,
+            AssessmentNoticeDateJalali = mapper.NoticeDateField != null ? getField(mapper.NoticeDateField)?.ToString()?.Trim() : null,
+            FinalNoticeDateJalali = mapper.FinalNoticeDateField != null ? getField(mapper.FinalNoticeDateField)?.ToString()?.Trim() : null,
+            AuditorAssignmentDateJalali = mapper.AssignmentDateField != null ? getField(mapper.AssignmentDateField)?.ToString()?.Trim() : null
+        };
+
+        // 1. Assignment to Notice Days (Direct from Sanim or calculate from dates)
+        if (mapper.DaysAssignmentToNoticeField != null)
+        {
+            var val = getField(mapper.DaysAssignmentToNoticeField);
+            if (val != null && val != DBNull.Value && double.TryParse(val.ToString(), out double dNotice) && dNotice >= 0)
+            {
+                rec.DaysAssignmentToNotice = dNotice;
+            }
+        }
+        if (!rec.DaysAssignmentToNotice.HasValue)
+        {
+            DateTime? assignDt = mapper.AssignmentDateField != null ? TryParsePersianDate(getField(mapper.AssignmentDateField)) : null;
+            DateTime? noticeDt = mapper.NoticeDateField != null ? TryParsePersianDate(getField(mapper.NoticeDateField)) : null;
+
+            if (assignDt.HasValue && noticeDt.HasValue)
+            {
+                var diff = (noticeDt.Value - assignDt.Value).TotalDays;
+                if (diff >= 0 && diff <= 1500)
+                    rec.DaysAssignmentToNotice = diff;
+            }
+        }
+
+        // 2. Assignment to Final Days (Direct from Sanim or calculate from dates)
+        if (mapper.DaysAssignmentToFinalField != null)
+        {
+            var val = getField(mapper.DaysAssignmentToFinalField);
+            if (val != null && val != DBNull.Value && double.TryParse(val.ToString(), out double dFinal) && dFinal >= 0)
+            {
+                rec.DaysAssignmentToFinal = dFinal;
+            }
+        }
+        if (!rec.DaysAssignmentToFinal.HasValue)
+        {
+            DateTime? assignDt = mapper.AssignmentDateField != null ? TryParsePersianDate(getField(mapper.AssignmentDateField)) : null;
+            DateTime? finalDt = mapper.FinalNoticeDateField != null ? TryParsePersianDate(getField(mapper.FinalNoticeDateField)) : null;
+
+            if (assignDt.HasValue && finalDt.HasValue)
+            {
+                var diff = (finalDt.Value - assignDt.Value).TotalDays;
+                if (diff >= 0 && diff <= 1500)
+                    rec.DaysAssignmentToFinal = diff;
+            }
+        }
+
+        // 3. Notice to Final Days (Direct from Sanim or calculate from dates)
+        if (mapper.DaysNoticeToFinalField != null)
+        {
+            var val = getField(mapper.DaysNoticeToFinalField);
+            if (val != null && val != DBNull.Value && double.TryParse(val.ToString(), out double dNtF) && dNtF >= 0)
+            {
+                rec.DaysNoticeToFinal = dNtF;
+            }
+        }
+
+        return rec;
     }
 
     public async Task<Result<List<AuditorScorecardDto>>> EvaluateAuditorsAsync(

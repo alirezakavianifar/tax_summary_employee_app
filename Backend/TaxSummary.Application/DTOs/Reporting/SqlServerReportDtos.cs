@@ -115,6 +115,7 @@ public class CreateSqlServerReportRequestDto
     public string? RequiredRole { get; set; }
     public int? ValidityDays { get; set; }
     public DateTime? ExpiresAt { get; set; }
+    public ReportViewSettingsDto? ViewSettings { get; set; }
 }
 
 public class SqlServerReportSourceConfigDto

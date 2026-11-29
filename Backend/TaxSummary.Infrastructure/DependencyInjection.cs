@@ -121,6 +121,7 @@ public static class DependencyInjection
         services.AddScoped<TaxSummary.Application.Services.Reporting.IAuditorVerificationExcelService, TaxSummary.Infrastructure.Services.Reporting.AuditorVerificationExcelService>();
         services.AddScoped<TaxSummary.Application.Services.Reporting.IReportCategoryService, TaxSummary.Infrastructure.Services.Reporting.ReportCategoryService>();
         services.AddScoped<TaxSummary.Application.Services.Reporting.ICustomDatasetService, TaxSummary.Infrastructure.Services.Reporting.CustomDatasetService>();
+        services.AddScoped<TaxSummary.Application.Services.Reporting.IPivotReportingService, TaxSummary.Infrastructure.Services.Reporting.PivotReportingService>();
 
         // Persist Data Protection keys alongside the SQLite database so updates preserve encrypted credentials
         var keysDir = Path.Combine(Directory.GetCurrentDirectory(), "dataprotection-keys");

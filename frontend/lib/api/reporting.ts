@@ -12,6 +12,10 @@ import {
   DynamicQueryMetadata,
   SavedReportPreset,
   ReportExecutiveKpi,
+  PivotQueryRequest,
+  PivotExecutionResult,
+  PivotFieldValuesRequest,
+  ReportViewSettings,
 } from '@/types/reporting'
 
 const BASE_URL = '/reporting'
@@ -66,6 +70,11 @@ export const reportingApi = {
     return res.data
   },
 
+  async updateViewSettings(code: string, viewSettings: ReportViewSettings): Promise<ReportDefinition> {
+    const res = await apiClient.patch<ReportDefinition>(`${BASE_URL}/standard/${code}/view-settings`, viewSettings)
+    return res.data
+  },
+
   async executeStandardReport(code: string, params: ReportFilterParameters): Promise<ReportExecutionResult> {
     const res = await apiClient.post<ReportExecutionResult>(`${BASE_URL}/standard/${code}/execute`, params)
     return res.data
@@ -82,6 +91,27 @@ export const reportingApi = {
       timeout: 180000, // 3 minutes timeout for heavy exports up to 100,000 records
     })
     downloadBlob(res.data, fileName || `${code}_Report.xlsx`)
+  },
+
+  // 2b. Interactive Pivot Engine
+  async executePivot(code: string, request: PivotQueryRequest): Promise<PivotExecutionResult> {
+    const res = await apiClient.post<PivotExecutionResult>(`${BASE_URL}/standard/${code}/pivot`, request, {
+      timeout: 120000,
+    })
+    return res.data
+  },
+
+  async getPivotFieldValues(code: string, request: PivotFieldValuesRequest): Promise<string[]> {
+    const res = await apiClient.post<string[]>(`${BASE_URL}/standard/${code}/pivot/field-values`, request)
+    return res.data
+  },
+
+  async exportPivotExcel(code: string, request: PivotQueryRequest, fileName?: string): Promise<void> {
+    const res = await apiClient.post(`${BASE_URL}/standard/${code}/pivot/export/excel`, request, {
+      responseType: 'blob',
+      timeout: 180000,
+    })
+    downloadBlob(res.data, fileName || `${code}_Pivot.xlsx`)
   },
 
   // 3. Dynamic Query Builder

@@ -152,6 +152,30 @@ public class ReportingDataSeederTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task SeedReportingAsync_PreservesExistingViewSettings_OnReseed()
+    {
+        // Arrange: Seed initial reports, then inject viewSettings on a system report
+        await ReportingDataSeeder.SeedReportingAsync(_context);
+        var report = await _context.ReportDefinitions.FirstAsync(r => r.Code == "REP_PAYROLL_BUDGET_UTIL");
+        var updatedJson = System.Text.Json.Nodes.JsonNode.Parse(report.ConfigurationJson)!.AsObject();
+        updatedJson["viewSettings"] = System.Text.Json.Nodes.JsonNode.Parse(
+            "{\"showPivotTab\":false,\"showPerformanceTab\":true,\"actorMode\":\"office\"}");
+        report.Update(report.Title, report.Description, updatedJson.ToJsonString(), report.RequiredRole);
+        await _context.SaveChangesAsync();
+
+        // Act: Re-run seeder (simulating app restart)
+        await ReportingDataSeeder.SeedReportingAsync(_context);
+
+        // Assert: viewSettings is preserved
+        var reloaded = await _context.ReportDefinitions.AsNoTracking().FirstAsync(r => r.Code == "REP_PAYROLL_BUDGET_UTIL");
+        using var doc = JsonDocument.Parse(reloaded.ConfigurationJson);
+        doc.RootElement.TryGetProperty("viewSettings", out var vs).Should().BeTrue();
+        vs.GetProperty("showPivotTab").GetBoolean().Should().BeFalse();
+        vs.GetProperty("showPerformanceTab").GetBoolean().Should().BeTrue();
+        vs.GetProperty("actorMode").GetString().Should().Be("office");
+    }
+
     public void Dispose()
     {
         _context.Dispose();

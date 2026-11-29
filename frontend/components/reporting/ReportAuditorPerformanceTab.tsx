@@ -44,7 +44,7 @@ import { toPersianDigits } from '@/lib/jalali'
 
 interface ReportAuditorPerformanceTabProps {
   reportCode: string
-  reportActorType?: 'auditor' | 'decree'
+  reportActorType?: 'auditor' | 'decree' | 'office'
   onViewAuditorCases?: (auditorName: string) => void
 }
 
@@ -54,6 +54,10 @@ export function ReportAuditorPerformanceTab({
   onViewAuditorCases,
 }: ReportAuditorPerformanceTabProps) {
   const isDecree = reportActorType === 'decree' || (reportCode ? reportCode.toUpperCase().includes('REP_2') : false)
+  const isOffice = reportActorType === 'office'
+  const entitySingular = isDecree ? 'مجری قرار' : isOffice ? 'اداره مالیاتی' : 'حسابرس'
+  const entityPlural = isDecree ? 'مجریان قرار' : isOffice ? 'ادارات مالیاتی' : 'حسابرسان'
+  const entityUnit = isOffice ? 'اداره' : 'نفر'
   const [evaluationModel, setEvaluationModel] = useState<'srs' | 'legacy'>('srs')
   const [modelConfig, setModelConfig] = useState<{
     enableSrs: boolean
@@ -174,9 +178,7 @@ export function ReportAuditorPerformanceTab({
       setError(
         err?.response?.data?.error ||
           err.message ||
-          (isDecree
-            ? 'خطا در محاسبه شاخص‌های ارزیابی عملکرد مجریان قرار'
-            : 'خطا در محاسبه شاخص‌های ارزیابی عملکرد حسابرسان')
+          `خطا در محاسبه شاخص‌های ارزیابی عملکرد ${entityPlural}`
       )
     } finally {
       setLoading(false)
@@ -565,13 +567,13 @@ export function ReportAuditorPerformanceTab({
       <div className="bg-white rounded-2xl border border-slate-200/90 p-12 text-center shadow-xs space-y-4">
         <RefreshCw className="w-8 h-8 text-amber-600 animate-spin mx-auto" />
         <p className="text-sm font-bold text-slate-700">
-          {isDecree
-            ? 'در حال پردازش هوشمند ریزداده‌ها و محاسبه کارنامه عملکرد مجریان قرار...'
-            : 'در حال پردازش هوشمند ریزداده‌ها و محاسبه کارنامه عملکرد حسابرسان...'}
+          {`در حال پردازش هوشمند ریزداده‌ها و محاسبه کارنامه عملکرد ${entityPlural}...`}
         </p>
         <p className="text-xs text-slate-400">
           {isDecree
             ? 'نگاشت خودکار ۱۰,۳۰۰+ فقره قرار دادرسی و تطبیق با ۵ شاخص تخصصی اجرای قرار'
+            : isOffice
+            ? 'نگاشت خودکار پرونده‌ها به تفکیک ادارات امور مالیاتی و محاسبه شاخص‌های مصوب'
             : 'نگاشت خودکار ۲۹,۰۰۰+ پرونده و تطبیق با ۵ شاخص ارزیابی مصوب سازمانی'}
         </p>
       </div>
@@ -615,6 +617,8 @@ export function ReportAuditorPerformanceTab({
               <span>
                 {isDecree
                   ? 'داشبورد شاخص‌های کلیدی و سکوی افتخار مجریان (KPI)'
+                  : isOffice
+                  ? 'داشبورد شاخص‌های کلیدی و سکوی افتخار ادارات مالیاتی (KPI)'
                   : 'داشبورد شاخص‌های کلیدی و سکوی افتخار حسابرسان (KPI)'}
               </span>
               {isInsightsExpanded ? (
@@ -627,9 +631,7 @@ export function ReportAuditorPerformanceTab({
             {/* Micro-metrics pills (always visible in ribbon) */}
             <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-bold">
               <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200/60 font-mono">
-                {isDecree
-                  ? `${toPersianDigits(scorecards.length)} مجری`
-                  : `${toPersianDigits(scorecards.length)} حسابرس`}
+                {`${toPersianDigits(scorecards.length)} ${isDecree ? 'مجری' : entityUnit === 'اداره' ? 'اداره' : 'حسابرس'}`}
               </span>
               <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200/60 font-mono">
                 {isDecree
@@ -638,11 +640,11 @@ export function ReportAuditorPerformanceTab({
               </span>
               <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200/70 font-mono">
                 <span>رتبه A:</span>
-                <span>{toPersianDigits(stats.tierA)} نفر</span>
+                <span>{toPersianDigits(stats.tierA)} {entityUnit}</span>
               </span>
               <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200/70 font-mono">
                 <span>رتبه B:</span>
-                <span>{toPersianDigits(stats.tierB)} نفر</span>
+                <span>{toPersianDigits(stats.tierB)} {entityUnit}</span>
               </span>
               {stats.totalAssessed > 0 && (
                 <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-200/70 font-mono">
@@ -745,10 +747,10 @@ export function ReportAuditorPerformanceTab({
           </div>
           <div>
             <div className="text-xs font-bold text-emerald-900">
-              {isDecree ? 'مجریان ممتاز' : 'حسابرسان ممتاز'}
+              {`${entityPlural} ممتاز`}
             </div>
             <div className="text-lg font-black text-emerald-700 font-mono">
-              {toPersianDigits(stats.tierA)} <span className="text-xs font-normal">نفر</span>
+              {toPersianDigits(stats.tierA)} <span className="text-xs font-normal">{entityUnit}</span>
             </div>
           </div>
         </div>
@@ -760,7 +762,7 @@ export function ReportAuditorPerformanceTab({
           <div>
             <div className="text-xs font-bold text-blue-900">عملکرد مطلوب</div>
             <div className="text-lg font-black text-blue-700 font-mono">
-              {toPersianDigits(stats.tierB)} <span className="text-xs font-normal">نفر</span>
+              {toPersianDigits(stats.tierB)} <span className="text-xs font-normal">{entityUnit}</span>
             </div>
           </div>
         </div>
@@ -772,7 +774,7 @@ export function ReportAuditorPerformanceTab({
           <div>
             <div className="text-xs font-bold text-amber-900">عملکرد متوسط</div>
             <div className="text-lg font-black text-amber-700 font-mono">
-              {toPersianDigits(stats.tierC)} <span className="text-xs font-normal">نفر</span>
+              {toPersianDigits(stats.tierC)} <span className="text-xs font-normal">{entityUnit}</span>
             </div>
           </div>
         </div>
@@ -786,7 +788,7 @@ export function ReportAuditorPerformanceTab({
               {isDecree ? 'نیازمند تسریع و پیگیری' : 'نیازمند بهبود'}
             </div>
             <div className="text-lg font-black text-rose-700 font-mono">
-              {toPersianDigits(stats.tierD)} <span className="text-xs font-normal">نفر</span>
+              {toPersianDigits(stats.tierD)} <span className="text-xs font-normal">{entityUnit}</span>
             </div>
           </div>
         </div>
@@ -804,17 +806,21 @@ export function ReportAuditorPerformanceTab({
                 <h4 className="text-sm font-black text-amber-200">
                   {isDecree
                     ? 'پیشتازان برتر اجرای قرار و دادرسی مالیاتی استان خوزستان'
+                    : isOffice
+                    ? 'ادارات مالیاتی پیشتاز استان خوزستان'
                     : 'پیشتازان برتر رسیدگی و ارزیابی استان خوزستان'}
                 </h4>
                 <p className="text-[11px] text-slate-400">
                   {isDecree
                     ? 'مجریان و سرپرستان حائز بالاترین امتیاز تراز شده در اجرای قرارهای دادرسی سنیم'
+                    : isOffice
+                    ? 'ادارات امور مالیاتی حائز بالاترین امتیاز عملکرد در رسیدگی به پرونده‌های مالیاتی'
                     : 'حسابرسان حائز بالاترین امتیاز تراز شده در سامانه یکپارچه سنیم'}
                 </p>
               </div>
             </div>
             <span className="text-xs px-2.5 py-1 rounded-full bg-amber-400/10 text-amber-300 border border-amber-400/20 font-bold">
-              {isDecree ? 'سکوی افتخار مجریان قرار' : 'سکوی افتخار حسابرسی'}
+              {isDecree ? 'سکوی افتخار مجریان قرار' : isOffice ? 'سکوی افتخار ادارات مالیاتی' : 'سکوی افتخار حسابرسی'}
             </span>
           </div>
 
@@ -1051,21 +1057,23 @@ export function ReportAuditorPerformanceTab({
               <BarChart3 className="w-4 h-4 text-amber-600" />
               <span>
                 {evaluationModel === 'srs'
-                  ? 'جدول رتبه‌بندی امتیازی حسابرسان بر اساس دستورالعمل مصوب (SRS)'
+                  ? `جدول رتبه‌بندی امتیازی ${entityPlural} بر اساس دستورالعمل مصوب (SRS)`
                   : isDecree
                   ? 'جدول رتبه‌بندی عملکرد مجریان قرار دادرسی این مجموعه داده'
+                  : isOffice
+                  ? 'جدول رتبه‌بندی عملکرد ادارات امور مالیاتی این مجموعه داده'
                   : 'جدول رتبه‌بندی عملکرد حسابرسان این مجموعه داده'}
               </span>
               <span className="text-xs font-bold text-slate-400">
-                ({toPersianDigits(evaluationModel === 'srs' ? filteredSrsScorecards.length : filteredScorecards.length)} {isDecree ? 'مجری قرار' : 'حسابرس'})
+                ({toPersianDigits(evaluationModel === 'srs' ? filteredSrsScorecards.length : filteredScorecards.length)} {entitySingular})
               </span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {evaluationModel === 'srs'
-                ? 'ترتیب رتبه‌ها بر اساس مجموع امتیازات مکتسبه از ۸ شاخص و ۷ دسته‌بندی پرونده‌ها محاسبه شده است. جهت مشاهده ماتریس کارنامه روی نام حسابرس کلیک فرمایید.'
+                ? `ترتیب رتبه‌ها بر اساس مجموع امتیازات مکتسبه از ۸ شاخص و ۷ دسته‌بندی پرونده‌ها محاسبه شده است. جهت مشاهده ماتریس کارنامه روی نام ${entitySingular} کلیک فرمایید.`
                 : isDecree
                 ? 'ترتیب رتبه‌ها بر اساس امتیاز وزنی کل از ۱۰۰ محاسبه شده است. جهت مشاهده جزئیات قرارها روی نام مجری کلیک فرمایید.'
-                : 'ترتیب رتبه‌ها بر اساس امتیاز وزنی کل از ۱۰۰ محاسبه شده است. جهت مشاهده جزئیات پرونده‌ها روی نام حسابرس کلیک فرمایید.'}
+                : `ترتیب رتبه‌ها بر اساس امتیاز وزنی کل از ۱۰۰ محاسبه شده است. جهت مشاهده جزئیات پرونده‌ها روی نام ${entitySingular} کلیک فرمایید.`}
             </p>
           </div>
 
@@ -1075,7 +1083,13 @@ export function ReportAuditorPerformanceTab({
               <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
               <input
                 type="text"
-                placeholder={isDecree ? 'جستجوی نام یا کدملی مجری قرار...' : 'جستجوی نام یا کدملی حسابرس...'}
+                placeholder={
+                  isDecree
+                    ? 'جستجوی نام یا کدملی مجری قرار...'
+                    : isOffice
+                    ? 'جستجوی نام اداره مالیاتی...'
+                    : 'جستجوی نام یا کدملی حسابرس...'
+                }
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-3 pr-9 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 w-56"
@@ -1134,7 +1148,7 @@ export function ReportAuditorPerformanceTab({
                     title="مرتب‌سازی بر اساس نام"
                   >
                     <div className="flex items-center gap-1.5">
-                      <span>نام و مشخصات حسابرس</span>
+                      <span>{`نام و مشخصات ${entitySingular}`}</span>
                       {renderSortIcon('name')}
                     </div>
                   </th>
@@ -1187,7 +1201,7 @@ export function ReportAuditorPerformanceTab({
                 {paginatedSrsScorecards.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-12 text-center text-slate-400">
-                      حسابرسی مطابق با فیلترها یافت نشد.
+                      {`${entitySingular} مطابق با فیلترها یافت نشد.`}
                     </td>
                   </tr>
                 ) : (
@@ -1312,7 +1326,13 @@ export function ReportAuditorPerformanceTab({
                   title="مرتب‌سازی بر اساس نام"
                 >
                   <div className="flex items-center gap-1.5">
-                    <span>{isDecree ? 'نام و مشخصات مجری / سرپرست قرار' : 'نام و مشخصات حسابرس'}</span>
+                    <span>
+                      {isDecree
+                        ? 'نام و مشخصات مجری / سرپرست قرار'
+                        : isOffice
+                        ? 'نام اداره امور مالیاتی'
+                        : 'نام و مشخصات حسابرس'}
+                    </span>
                     {renderSortIcon('name')}
                   </div>
                 </th>
@@ -1365,9 +1385,7 @@ export function ReportAuditorPerformanceTab({
               {paginatedScorecards.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-8 text-center text-slate-400">
-                    {isDecree
-                      ? 'مجری قرار منطبق با فیلترهای انتخابی یافت نشد.'
-                      : 'حسابرس منطبق با فیلترهای انتخابی یافت نشد.'}
+                    {`${entitySingular} منطبق با فیلترهای انتخابی یافت نشد.`}
                   </td>
                 </tr>
               ) : (
@@ -1513,7 +1531,7 @@ export function ReportAuditorPerformanceTab({
               نمایش ردیف‌های <span className="font-bold text-slate-800 font-mono">{toPersianDigits(startRow)}</span> تا{' '}
               <span className="font-bold text-slate-800 font-mono">{toPersianDigits(endRow)}</span> از مجموع{' '}
               <span className="font-extrabold text-amber-700 font-mono">{toPersianDigits(totalRowCount)}</span>{' '}
-              {isDecree ? 'مجری قرار' : 'حسابرس'}
+              {entitySingular}
             </span>
 
             <div className="flex items-center gap-1.5 text-slate-500">

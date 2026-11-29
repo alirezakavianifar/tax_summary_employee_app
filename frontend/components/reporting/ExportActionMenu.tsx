@@ -1,11 +1,12 @@
 'use client'
 
 import React, { useState, useRef, useEffect } from 'react'
-import { Download, FileSpreadsheet, FileText, ChevronDown, Loader2 } from 'lucide-react'
+import { Download, FileSpreadsheet, FileText, ChevronDown, Loader2, Columns } from 'lucide-react'
 import { FloatingTooltipBadge } from '@/components/reporting/IconTooltipAction'
 
 interface ExportActionMenuProps {
   onExportExcel: () => Promise<void>
+  onExportNativePivotExcel?: () => Promise<void>
   onPrint?: () => void
   disabled?: boolean
   label?: string
@@ -14,6 +15,7 @@ interface ExportActionMenuProps {
 
 export function ExportActionMenu({
   onExportExcel,
+  onExportNativePivotExcel,
   onPrint,
   disabled = false,
   label = 'دریافت خروجی',
@@ -38,6 +40,17 @@ export function ExportActionMenu({
       setIsLoading(true)
       setIsOpen(false)
       await onExportExcel()
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleNativePivotExcelClick = async () => {
+    if (!onExportNativePivotExcel) return
+    try {
+      setIsLoading(true)
+      setIsOpen(false)
+      await onExportNativePivotExcel()
     } finally {
       setIsLoading(false)
     }
@@ -87,7 +100,7 @@ export function ExportActionMenu({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 mt-2 w-52 rounded-2xl bg-white shadow-xl ring-1 ring-black/5 divide-y divide-slate-100 z-50 text-xs overflow-hidden border border-slate-200">
+        <div className="absolute left-0 mt-2 w-60 rounded-2xl bg-white shadow-xl ring-1 ring-black/5 divide-y divide-slate-100 z-50 text-xs overflow-hidden border border-slate-200">
           <div className="p-1">
             <button
               type="button"
@@ -102,6 +115,22 @@ export function ExportActionMenu({
                 <span className="text-[10px] text-slate-400">راست‌به‌چپ با فرمول‌های جمع کل</span>
               </div>
             </button>
+
+            {onExportNativePivotExcel && (
+              <button
+                type="button"
+                onClick={handleNativePivotExcelClick}
+                className="group flex w-full items-center gap-2.5 rounded-xl px-3 py-2 mt-0.5 text-slate-700 hover:bg-amber-50 hover:text-amber-900 transition-colors text-right cursor-pointer"
+              >
+                <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
+                  <Columns className="w-4 h-4" />
+                </div>
+                <div className="flex flex-col text-right">
+                  <span className="font-bold">اکسل + PivotTable تعاملی</span>
+                  <span className="text-[10px] text-slate-400">دارای برگه داده‌های مبنا و PivotTable بومی</span>
+                </div>
+              </button>
+            )}
           </div>
 
           <div className="p-1">

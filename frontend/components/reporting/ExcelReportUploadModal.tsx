@@ -33,8 +33,12 @@ import {
   CustomDatasetDataType,
   CreateCustomDatasetRequest,
 } from '@/types/customDataset'
-import { ReportDefinition } from '@/types/reporting'
+import { ReportDefinition, ReportViewSettings } from '@/types/reporting'
 import { toPersianDigits } from '@/lib/jalali'
+import {
+  DEFAULT_REPORT_VIEW_SETTINGS,
+  ReportViewSettingsEditor,
+} from '@/components/reporting/ReportViewSettingsEditor'
 
 interface ExcelReportUploadModalProps {
   isOpen: boolean
@@ -71,6 +75,7 @@ export function ExcelReportUploadModal({
   const [selectedCategory, setSelectedCategory] = useState<number | null>(6)
   const [isRoleRestricted, setIsRoleRestricted] = useState(false)
   const [selectedRoles, setSelectedRoles] = useState<string[]>(['Admin', 'DirectorGeneral', 'Manager', 'Expert'])
+  const [viewSettings, setViewSettings] = useState<ReportViewSettings>(DEFAULT_REPORT_VIEW_SETTINGS)
 
   // Success state
   const [createdReport, setCreatedReport] = useState<ReportDefinition | null>(null)
@@ -256,6 +261,7 @@ export function ExcelReportUploadModal({
       defaultSortDescending: true,
       validityDays: validityDays || undefined,
       requiredRole: isRoleRestricted && selectedRoles.length > 0 ? selectedRoles.join(',') : undefined,
+      viewSettings,
     }
 
     try {
@@ -627,6 +633,14 @@ export function ExcelReportUploadModal({
                       )}
                     </div>
                   </div>
+
+                  {/* View & Tabs Configuration */}
+                  <ReportViewSettingsEditor
+                    value={viewSettings}
+                    onChange={setViewSettings}
+                    sourceKind="Excel"
+                    accentColor="emerald"
+                  />
 
                   {/* Quick Filters Picker */}
                   <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4">

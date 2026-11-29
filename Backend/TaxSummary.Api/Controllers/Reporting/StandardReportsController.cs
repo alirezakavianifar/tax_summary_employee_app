@@ -170,6 +170,29 @@ public class StandardReportsController : ReportingControllerBase
         return File(result.Value, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
     }
 
+    /// <summary>
+    /// به‌روزرسانی تنظیمات نمایش زبانه‌ها و نوع کارنامه گزارش (قابل استفاده برای گزارش‌های سیستمی، اکسل و SQL Server)
+    /// </summary>
+    [HttpPatch("{code}/view-settings")]
+    [RequireModuleAccess("action_reporting_edit_custom_dataset")]
+    [ProducesResponseType(typeof(ReportDefinitionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ReportDefinitionDto>> UpdateViewSettings(
+        [FromRoute] string code,
+        [FromBody] ReportViewSettingsDto request,
+        CancellationToken ct)
+    {
+        if (request == null)
+            return BadRequest(new { error = "تنظیمات نمایش نامعتبر است." });
+
+        var role = GetCurrentUserRole();
+        var result = await _reportingService.UpdateReportViewSettingsAsync(code, request, role, ct);
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
     private async Task LogExecutionMetricAsync(
         string reportCode, 
         long durationMs, 

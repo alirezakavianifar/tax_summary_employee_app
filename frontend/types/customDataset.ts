@@ -1,4 +1,5 @@
 import type { BaseFilterCondition, SqlServerReportSourceConfig } from './sqlServerReport'
+import type { ReportViewSettings } from './reporting'
 
 export type CustomDatasetDataType = 'string' | 'currency' | 'number' | 'id' | 'year' | 'badge' | 'date'
 
@@ -42,6 +43,7 @@ export interface CreateCustomDatasetRequest {
   requiredRole?: string
   validityDays?: number | null
   expiresAt?: string | null
+  viewSettings?: ReportViewSettings | null
 }
 
 export interface TweakCustomReportRequest {
@@ -58,6 +60,7 @@ export interface TweakCustomReportRequest {
   baseFilters?: BaseFilterCondition[]
   officeScopeColumnName?: string | null
   customSqlQuery?: string | null
+  viewSettings?: ReportViewSettings | null
 }
 
 export interface CustomDatasetConfig {
@@ -77,4 +80,5 @@ export interface CustomDatasetConfig {
   defaultSortDescending: boolean
   quickFilterColumns: string[]
   columns: CustomDatasetColumn[]
+  viewSettings?: ReportViewSettings | null
 }
