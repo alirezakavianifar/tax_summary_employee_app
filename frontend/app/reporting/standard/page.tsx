@@ -30,6 +30,10 @@ import {
   Pencil,
   Database,
   LayoutGrid,
+  Pin,
+  PinOff,
+  GripVertical,
+  ListRestart,
 } from 'lucide-react'
 import { reportCategoriesApi, ReportCategoryItem } from '@/lib/api/reportCategories'
 import { IconTooltipAction, FloatingTooltipBadge } from '@/components/reporting/IconTooltipAction'
@@ -121,7 +125,7 @@ export default function StandardReportsCatalogPage() {
   const [categories, setCategories] = useState<ReportCategoryItem[]>([])
   const [selectedSource, setSelectedSource] = useState<number | undefined>(undefined)
   const [searchTerm, setSearchTerm] = useState<string>('')
-  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'title'>('newest')
+  const [sortBy, setSortBy] = useState<'default' | 'newest' | 'oldest' | 'title'>('default')
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [isHeaderExpanded, setIsHeaderExpanded] = useState<boolean>(true)
 
@@ -165,6 +169,12 @@ export default function StandardReportsCatalogPage() {
   const [pinTitle, setPinTitle] = useState('')
   const [pinSubmitting, setPinSubmitting] = useState(false)
   const [pinFeedback, setPinFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const [togglingPinCode, setTogglingPinCode] = useState<string | null>(null)
+  const [pinErrorMessage, setPinErrorMessage] = useState<string | null>(null)
+  const [draggingCode, setDraggingCode] = useState<string | null>(null)
+  const [dragOverCode, setDragOverCode] = useState<string | null>(null)
+  const [savingOrder, setSavingOrder] = useState<boolean>(false)
+  const [resettingOrder, setResettingOrder] = useState<boolean>(false)
 
   const isReportInMenu = (code: string) => {
     const norm = code.toLowerCase()
@@ -216,11 +226,159 @@ export default function StandardReportsCatalogPage() {
     }
   }
 
+  const handleTogglePinReport = async (report: ReportDefinition) => {
+    try {
+      setPinErrorMessage(null)
+      setTogglingPinCode(report.code)
+      const updated = await reportingApi.toggleReportPin(report.code)
+      setReports((prev) =>
+        prev.map((r) =>
+          r.code === updated.code
+            ? { ...r, isPinned: updated.isPinned, pinnedAt: updated.pinnedAt, displayOrder: updated.displayOrder }
+            : r
+        )
+      )
+    } catch (err: any) {
+      console.error('Failed to toggle report pin status:', err)
+      setPinErrorMessage(err?.response?.data?.error || 'خطا در تغییر وضعیت سنجاق گزارش')
+    } finally {
+      setTogglingPinCode(null)
+    }
+  }
+
+  const hasCustomOrder = reports.some((r) => r.displayOrder != null)
+
+  const compareReportsInDefaultOrder = (a: ReportDefinition, b: ReportDefinition) => {
+    const pinDiff = Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned))
+    if (pinDiff !== 0) return pinDiff
+
+    const hasOrderA = a.displayOrder != null
+    const hasOrderB = b.displayOrder != null
+    if (hasOrderA !== hasOrderB) return hasOrderA ? 1 : -1
+    if (hasOrderA && hasOrderB && a.displayOrder !== b.displayOrder) {
+      return (a.displayOrder ?? 0) - (b.displayOrder ?? 0)
+    }
+
+    if (a.isPinned && b.isPinned) {
+      const pinTimeA = a.pinnedAt ? new Date(a.pinnedAt).getTime() : 0
+      const pinTimeB = b.pinnedAt ? new Date(b.pinnedAt).getTime() : 0
+      if (pinTimeB !== pinTimeA) return pinTimeB - pinTimeA
+    }
+
+    const diff = getEffectiveTimestamp(b) - getEffectiveTimestamp(a)
+    if (diff !== 0) return diff
+    const createdDiff =
+      (b.createdAt ? new Date(b.createdAt).getTime() : 0) -
+      (a.createdAt ? new Date(a.createdAt).getTime() : 0)
+    if (createdDiff !== 0) return createdDiff
+    return a.title.localeCompare(b.title, 'fa')
+  }
+
+  const handleCardDragStart = (e: React.DragEvent<HTMLDivElement>, report: ReportDefinition) => {
+    if (!isAdmin || !report.isActive || searchTerm.trim()) {
+      e.preventDefault()
+      return
+    }
+    setDraggingCode(report.code)
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', report.code)
+  }
+
+  const handleCardDragOver = (e: React.DragEvent<HTMLDivElement>, targetReport: ReportDefinition) => {
+    if (!draggingCode || draggingCode === targetReport.code) return
+    const draggedReport = reports.find((r) => r.code === draggingCode)
+    if (!draggedReport || Boolean(draggedReport.isPinned) !== Boolean(targetReport.isPinned)) {
+      e.dataTransfer.dropEffect = 'none'
+      if (dragOverCode === targetReport.code) setDragOverCode(null)
+      return
+    }
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    if (dragOverCode !== targetReport.code) {
+      setDragOverCode(targetReport.code)
+    }
+  }
+
+  const handleCardDrop = async (e: React.DragEvent<HTMLDivElement>, targetReport: ReportDefinition) => {
+    e.preventDefault()
+    const sourceCode = draggingCode || e.dataTransfer.getData('text/plain')
+    setDraggingCode(null)
+    setDragOverCode(null)
+
+    if (!isAdmin || !sourceCode || sourceCode === targetReport.code) return
+
+    const activePool = [...reports]
+      .filter((r) => r.isActive)
+      .sort(compareReportsInDefaultOrder)
+
+    const sourceReport = activePool.find((r) => r.code === sourceCode)
+    const destReport = activePool.find((r) => r.code === targetReport.code)
+    if (!sourceReport || !destReport) return
+    if (Boolean(sourceReport.isPinned) !== Boolean(destReport.isPinned)) {
+      setPinErrorMessage('گزارش‌های سنجاق‌شده همیشه در بالای فهرست باقی می‌مانند؛ امکان جابجایی بین بخش سنجاق‌شده و عادی وجود ندارد.')
+      return
+    }
+
+    const fromIndex = activePool.findIndex((r) => r.code === sourceCode)
+    const toIndex = activePool.findIndex((r) => r.code === targetReport.code)
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return
+
+    const reorderedActive = [...activePool]
+    const [moved] = reorderedActive.splice(fromIndex, 1)
+    reorderedActive.splice(toIndex, 0, moved)
+
+    const payload = reorderedActive.map((item, idx) => ({
+      code: item.code,
+      displayOrder: idx + 1,
+    }))
+    const orderMap = new Map(payload.map((p) => [p.code, p.displayOrder]))
+
+    const previousReports = reports
+    setPinErrorMessage(null)
+    setSortBy('default')
+    setReports((prev) =>
+      prev.map((r) => (orderMap.has(r.code) ? { ...r, displayOrder: orderMap.get(r.code)! } : r))
+    )
+
+    try {
+      setSavingOrder(true)
+      const updatedCatalog = await reportingApi.reorderReports(payload)
+      setReports(updatedCatalog)
+    } catch (err: any) {
+      console.error('Failed to save custom report order:', err)
+      setReports(previousReports)
+      setPinErrorMessage(err?.response?.data?.error || 'خطا در ذخیره ترتیب سفارشی گزارش‌ها')
+    } finally {
+      setSavingOrder(false)
+    }
+  }
+
+  const handleCardDragEnd = (e: React.DragEvent<HTMLDivElement>) => {
+    e.currentTarget.setAttribute('draggable', 'false')
+    setDraggingCode(null)
+    setDragOverCode(null)
+  }
+
+  const handleResetCustomOrder = async () => {
+    try {
+      setPinErrorMessage(null)
+      setResettingOrder(true)
+      await reportingApi.resetReportsOrder()
+      setReports((prev) => prev.map((r) => ({ ...r, displayOrder: null })))
+      setSortBy('default')
+    } catch (err: any) {
+      console.error('Failed to reset report order:', err)
+      setPinErrorMessage(err?.response?.data?.error || 'خطا در بازگردانی ترتیب پیش‌فرض گزارش‌ها')
+    } finally {
+      setResettingOrder(false)
+    }
+  }
+
   const loadCatalog = async () => {
     try {
       setIsLoading(true)
       const isArchivedTab = selectedSource === -1
-      const querySource = isArchivedTab ? undefined : selectedSource
+      const querySource = isAdmin || isArchivedTab ? undefined : selectedSource
       // Admins load all including inactive to allow archiving management
       const [data, cats] = await Promise.all([
         reportingApi.getCatalog(querySource, isAdmin),
@@ -271,16 +429,41 @@ export default function StandardReportsCatalogPage() {
     )
   })
 
+  const getEffectiveTimestamp = (r: ReportDefinition) => {
+    const iso = r.updatedAt || r.createdAt
+    if (!iso) return 0
+    const ms = new Date(iso).getTime()
+    return Number.isNaN(ms) ? 0 : ms
+  }
+
   const sortedReports = [...filteredReports].sort((a, b) => {
+    if (sortBy === 'default') {
+      return compareReportsInDefaultOrder(a, b)
+    }
+
+    // Pinned reports always appear on top regardless of the selected sort mode
+    const pinDiff = Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned))
+    if (pinDiff !== 0) return pinDiff
+
+    if (a.isPinned && b.isPinned) {
+      const pinTimeA = a.pinnedAt ? new Date(a.pinnedAt).getTime() : 0
+      const pinTimeB = b.pinnedAt ? new Date(b.pinnedAt).getTime() : 0
+      if (pinTimeB !== pinTimeA) return pinTimeB - pinTimeA
+    }
+
     if (sortBy === 'newest') {
-      const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0
-      const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0
-      return dateB - dateA
+      const diff = getEffectiveTimestamp(b) - getEffectiveTimestamp(a)
+      if (diff !== 0) return diff
+      const createdDiff =
+        (b.createdAt ? new Date(b.createdAt).getTime() : 0) -
+        (a.createdAt ? new Date(a.createdAt).getTime() : 0)
+      if (createdDiff !== 0) return createdDiff
+      return a.title.localeCompare(b.title, 'fa')
     }
     if (sortBy === 'oldest') {
-      const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0
-      const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0
-      return dateA - dateB
+      const diff = getEffectiveTimestamp(a) - getEffectiveTimestamp(b)
+      if (diff !== 0) return diff
+      return a.title.localeCompare(b.title, 'fa')
     }
     return a.title.localeCompare(b.title, 'fa')
   })
@@ -448,16 +631,36 @@ export default function StandardReportsCatalogPage() {
               <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <select
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'title')}
+                onChange={(e) => setSortBy(e.target.value as 'default' | 'newest' | 'oldest' | 'title')}
                 aria-label="مرتب‌سازی گزارش‌ها"
                 className="bg-transparent font-bold text-slate-700 text-xs focus:outline-none cursor-pointer"
               >
-                <option value="newest">جدیدترین (تاریخ ایجاد)</option>
+                <option value="default">
+                  {hasCustomOrder ? 'پیش‌فرض (چیدمان سفارشی مدیر)' : 'پیش‌فرض (جدیدترین بروزرسانی)'}
+                </option>
+                <option value="newest">جدیدترین (آخرین بروزرسانی)</option>
                 <option value="oldest">قدیمی‌ترین</option>
                 <option value="title">عنوان (الفبا)</option>
               </select>
               <FloatingTooltipBadge label="مرتب‌سازی" showOnFocusWithin />
             </div>
+
+            {isAdmin && hasCustomOrder && (
+              <IconTooltipAction
+                size="md"
+                label="بازگردانی ترتیب پیش‌فرض"
+                ariaLabel="پاک‌سازی چیدمان دستی و بازگشت به ترتیب پیش‌فرض جدیدترین"
+                disabled={resettingOrder || savingOrder}
+                onClick={handleResetCustomOrder}
+                className="border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 shadow-2xs"
+              >
+                {resettingOrder ? (
+                  <div className="w-4 h-4 border-2 border-amber-600 border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <ListRestart className="w-4 h-4" />
+                )}
+              </IconTooltipAction>
+            )}
 
             <div className="relative w-full sm:w-56">
               <input
@@ -548,6 +751,23 @@ export default function StandardReportsCatalogPage() {
         })}
       </div>
 
+      {/* Pin Error Alert */}
+      {pinErrorMessage && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-2.5 rounded-xl text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{pinErrorMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPinErrorMessage(null)}
+            className="p-1 rounded-lg hover:bg-rose-100 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Report Cards Grid */}
       {isLoading ? (
         <div className="flex items-center justify-center py-20 text-xs font-bold text-slate-400">
@@ -570,10 +790,18 @@ export default function StandardReportsCatalogPage() {
               report.domainSource === 6 ||
               report.code.startsWith('REP_CUSTOM_')
             const isInactive = !report.isActive
+            const canDragCard = isAdmin && !isInactive && !searchTerm.trim() && !savingOrder
+            const isDragging = draggingCode === report.code
+            const isDragOver = dragOverCode === report.code
 
             return (
               <div
                 key={report.code}
+                data-report-card={report.code}
+                onDragStart={(e) => handleCardDragStart(e, report)}
+                onDragOver={(e) => handleCardDragOver(e, report)}
+                onDrop={(e) => handleCardDrop(e, report)}
+                onDragEnd={handleCardDragEnd}
                 className={`min-w-0 group relative rounded-2xl p-5 border shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between ${
                   isInactive
                     ? 'border-slate-300 bg-slate-50/70 opacity-80'
@@ -582,16 +810,72 @@ export default function StandardReportsCatalogPage() {
                     : isCustom
                     ? 'border-emerald-200 bg-gradient-to-b from-white to-emerald-50/20 hover:border-emerald-400'
                     : 'border-slate-200/90 bg-white hover:border-amber-300'
-                }`}
+                } ${report.isPinned && !isInactive ? 'ring-2 ring-amber-400/60 border-amber-300' : ''} ${
+                  isDragging ? 'opacity-50 scale-[0.98]' : ''
+                } ${isDragOver ? 'ring-2 ring-indigo-500 border-indigo-400 bg-indigo-50/30' : ''}`}
               >
                 <div>
                   {/* Badges */}
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200" dir="ltr">
-                      {report.code}
-                    </span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {isAdmin && !isInactive && (
+                        <button
+                          type="button"
+                          disabled={!canDragCard}
+                          onMouseEnter={(e) => {
+                            if (canDragCard) {
+                              e.currentTarget.closest('[data-report-card]')?.setAttribute('draggable', 'true')
+                            }
+                          }}
+                          onMouseDown={(e) => {
+                            if (canDragCard) {
+                              e.currentTarget.closest('[data-report-card]')?.setAttribute('draggable', 'true')
+                            }
+                          }}
+                          onMouseLeave={(e) => {
+                            if (!draggingCode) {
+                              e.currentTarget.closest('[data-report-card]')?.setAttribute('draggable', 'false')
+                            }
+                          }}
+                          onMouseUp={(e) => {
+                            if (!draggingCode) {
+                              e.currentTarget.closest('[data-report-card]')?.setAttribute('draggable', 'false')
+                            }
+                          }}
+                          title={
+                            searchTerm.trim()
+                              ? 'برای جابجایی کارت‌ها ابتدا عبارت جستجو را پاک کنید'
+                              : 'برای تغییر ترتیب نمایش، این دستگیره را بکشید و روی کارت دیگر رها کنید'
+                          }
+                          aria-label="جابجایی ترتیب نمایش گزارش با کشیدن و رها کردن"
+                          className={`p-1 rounded-lg border transition-colors shrink-0 ${
+                            canDragCard
+                              ? 'border-slate-200 bg-slate-50 text-slate-400 hover:text-amber-700 hover:bg-amber-50 hover:border-amber-300 cursor-grab active:cursor-grabbing'
+                              : 'border-slate-100 bg-slate-50/50 text-slate-300 cursor-not-allowed'
+                          }`}
+                        >
+                          <GripVertical className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 truncate" dir="ltr">
+                        {report.code}
+                      </span>
+                    </div>
 
                     <div className="flex items-center gap-1.5 flex-wrap">
+                      {report.isPinned && (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border bg-amber-100 text-amber-800 border-amber-300"
+                          title={
+                            report.pinnedAt
+                              ? `سنجاق شده در ${formatIsoToJalali(report.pinnedAt, true)}`
+                              : 'سنجاق شده در بالای فهرست'
+                          }
+                        >
+                          <Pin className="w-2.5 h-2.5 shrink-0" />
+                          <span>سنجاق‌شده</span>
+                        </span>
+                      )}
                       {isInactive && (
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
@@ -652,13 +936,17 @@ export default function StandardReportsCatalogPage() {
                 {/* Footer details & Actions */}
                 <div className="pt-3 border-t border-slate-100 flex flex-col gap-3 mt-auto">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-slate-400">
-                    {report.createdAt && (
+                    {(report.updatedAt || report.createdAt) && (
                       <span
                         className="flex items-center gap-1 text-slate-600 font-medium whitespace-nowrap"
-                        title={`تاریخ ایجاد گزارش: ${formatIsoToJalali(report.createdAt, true)}`}
+                        title={
+                          report.updatedAt
+                            ? `آخرین بروزرسانی: ${formatIsoToJalali(report.updatedAt, true)} | تاریخ ایجاد: ${formatIsoToJalali(report.createdAt, true)}`
+                            : `تاریخ ایجاد گزارش: ${formatIsoToJalali(report.createdAt, true)}`
+                        }
                       >
                         <Calendar className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <span>{formatIsoToJalali(report.createdAt, true)}</span>
+                        <span>{formatIsoToJalali(report.updatedAt || report.createdAt, true)}</span>
                       </span>
                     )}
                     <span className="flex items-center gap-1 whitespace-nowrap">
@@ -731,7 +1019,29 @@ export default function StandardReportsCatalogPage() {
                       </>
                     )}
 
-                    {/* Admin Add to Menu action */}
+                    {/* Admin Pin to Top & Add to Menu actions */}
+                    {isAdmin && (
+                      <IconTooltipAction
+                        label={report.isPinned ? 'لغو سنجاق' : 'سنجاق به بالا'}
+                        ariaLabel={report.isPinned ? 'لغو سنجاق گزارش از بالای فهرست' : 'سنجاق کردن گزارش در بالای فهرست'}
+                        disabled={togglingPinCode === report.code}
+                        onClick={() => handleTogglePinReport(report)}
+                        className={
+                          report.isPinned
+                            ? 'text-amber-800 bg-amber-100 border border-amber-300 hover:bg-amber-200 shadow-2xs'
+                            : 'text-slate-600 bg-slate-100 hover:bg-amber-100 hover:text-amber-800 shadow-2xs'
+                        }
+                      >
+                        {togglingPinCode === report.code ? (
+                          <div className="w-3.5 h-3.5 border-2 border-amber-600 border-t-transparent rounded-full animate-spin" />
+                        ) : report.isPinned ? (
+                          <PinOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Pin className="w-3.5 h-3.5" />
+                        )}
+                      </IconTooltipAction>
+                    )}
+
                     {isAdmin && (
                       isReportInMenu(report.code) ? (
                         <IconTooltipAction

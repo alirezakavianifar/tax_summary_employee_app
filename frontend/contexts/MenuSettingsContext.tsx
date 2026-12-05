@@ -168,14 +168,7 @@ export function MenuSettingsProvider({ children }: { children: React.ReactNode }
     if (item.allowedRoles && item.allowedRoles.length > 0) {
       if (!user?.role) return false
       const userRole = user.role.toLowerCase()
-      return item.allowedRoles.some((r) => {
-        const rLower = r.toLowerCase()
-        return (
-          rLower === userRole ||
-          (userRole === 'expert' && rLower === 'employee') ||
-          (userRole === 'officehead' && rLower === 'manager')
-        )
-      })
+      return item.allowedRoles.some((r) => r.toLowerCase() === userRole)
     }
     return true
   }, [isAdmin, user?.role])

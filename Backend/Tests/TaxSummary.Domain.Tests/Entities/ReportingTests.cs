@@ -181,8 +181,10 @@ public class ReportingTests
     [InlineData("Admin,DirectorGeneral,Manager", "DirectorGeneral", true)]
     [InlineData("Admin,DirectorGeneral,Manager", "Expert", false)]
     [InlineData("Admin,DirectorGeneral,Manager,Expert", "Expert", true)]
-    [InlineData("Employee", "Expert", true)]
-    [InlineData("Manager", "OfficeHead", true)]
+    [InlineData("Employee", "Expert", false)]
+    [InlineData("Manager", "OfficeHead", false)]
+    [InlineData("Manager", "Manager", true)]
+    [InlineData("Employee", "Employee", true)]
     [InlineData("Admin", "Expert", false)]
     [InlineData("Manager", "Employee", false)]
     public void ReportDefinition_IsRoleAllowed_EvaluatesCorrectly(string? requiredRole, string userRole, bool expected)
@@ -225,6 +227,86 @@ public class ReportingTests
 
         report.SetActive(true);
         Assert.True(report.IsActive);
+    }
+
+    [Fact]
+    public void ReportDefinition_SetPinned_ByAdmin_TogglesPinWithoutMutatingUpdatedAt()
+    {
+        var report = ReportDefinition.Create(
+            "REP_PIN_TEST", "گزارش سنجاق", "شرح",
+            ReportDomainSource.PayrollAndWelfare, ReportCategory.Financial,
+            ReportType.Tabular, "{}");
+
+        Assert.False(report.IsPinned);
+        Assert.Null(report.PinnedAt);
+        Assert.Null(report.UpdatedAt);
+
+        report.SetPinned(true, byAdmin: true);
+        Assert.True(report.IsPinned);
+        Assert.NotNull(report.PinnedAt);
+        Assert.Null(report.UpdatedAt);
+
+        report.SetPinned(false, byAdmin: true);
+        Assert.False(report.IsPinned);
+        Assert.Null(report.PinnedAt);
+        Assert.Null(report.UpdatedAt);
+    }
+
+    [Fact]
+    public void ReportDefinition_SetPinned_NonAdmin_ThrowsInvalidOperationException()
+    {
+        var report = ReportDefinition.Create(
+            "REP_PIN_GUARD", "گزارش", "شرح",
+            ReportDomainSource.PayrollAndWelfare, ReportCategory.Financial,
+            ReportType.Tabular, "{}");
+
+        Assert.Throws<InvalidOperationException>(() => report.SetPinned(true, byAdmin: false));
+    }
+
+    [Fact]
+    public void ReportDefinition_SyncSeedDefinition_PreservesUpdatedAt()
+    {
+        var report = ReportDefinition.Create(
+            "REP_SEED_SYNC", "عنوان اولیه", "شرح اولیه",
+            ReportDomainSource.PayrollAndWelfare, ReportCategory.Financial,
+            ReportType.Tabular, "{}");
+
+        Assert.Null(report.UpdatedAt);
+
+        report.SyncSeedDefinition("عنوان جدید", "شرح جدید", "{\"columns\":[]}", "Manager");
+        Assert.Equal("عنوان جدید", report.Title);
+        Assert.Equal("شرح جدید", report.Description);
+        Assert.Equal("Manager", report.RequiredRole);
+        Assert.Null(report.UpdatedAt);
+    }
+
+    [Fact]
+    public void ReportDefinition_SetDisplayOrder_ByAdmin_SetsAndClearsWithoutMutatingUpdatedAt()
+    {
+        var report = ReportDefinition.Create(
+            "REP_ORDER_TEST", "گزارش ترتیب", "شرح",
+            ReportDomainSource.PayrollAndWelfare, ReportCategory.Financial,
+            ReportType.Tabular, "{}");
+
+        report.SetDisplayOrder(3, byAdmin: true);
+        Assert.Equal(3, report.DisplayOrder);
+        Assert.Null(report.UpdatedAt);
+
+        report.SetDisplayOrder(null, byAdmin: true);
+        Assert.Null(report.DisplayOrder);
+        Assert.Null(report.UpdatedAt);
+    }
+
+    [Fact]
+    public void ReportDefinition_SetDisplayOrder_GuardsNonAdminAndInvalidValues()
+    {
+        var report = ReportDefinition.Create(
+            "REP_ORDER_GUARD", "گزارش", "شرح",
+            ReportDomainSource.PayrollAndWelfare, ReportCategory.Financial,
+            ReportType.Tabular, "{}");
+
+        Assert.Throws<InvalidOperationException>(() => report.SetDisplayOrder(1, byAdmin: false));
+        Assert.Throws<ArgumentOutOfRangeException>(() => report.SetDisplayOrder(0, byAdmin: true));
     }
 
     // ==========================================

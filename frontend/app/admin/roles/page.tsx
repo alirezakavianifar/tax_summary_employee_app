@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { rolesApi, RoleDto, CreateRoleRequest, UpdateRoleRequest } from '@/lib/api/roles';
+import { invalidateOrganizationalRolesCache } from '@/hooks/useOrganizationalRoles';
 import { 
     Shield, 
     ShieldCheck, 
@@ -122,6 +123,7 @@ export default function RolesManagementPage() {
             };
 
             await rolesApi.createRole(payload);
+            invalidateOrganizationalRolesCache();
             setSuccessMessage(`نقش سازمانی «${trimmedTitle}» با موفقیت ایجاد شد.`);
             setShowCreateModal(false);
             setCreateName('');
@@ -168,6 +170,7 @@ export default function RolesManagementPage() {
             };
 
             await rolesApi.updateRole(editingRole.id, payload);
+            invalidateOrganizationalRolesCache();
             setSuccessMessage(`اطلاعات نقش «${trimmedTitle}» با موفقیت بروزرسانی شد.`);
             setEditingRole(null);
             await loadRoles();
@@ -186,6 +189,7 @@ export default function RolesManagementPage() {
         try {
             setDeleteSubmitting(true);
             await rolesApi.deleteRole(deletingRole.id);
+            invalidateOrganizationalRolesCache();
             setSuccessMessage(`نقش «${deletingRole.title}» با موفقیت حذف شد.`);
             setDeletingRole(null);
             await loadRoles();

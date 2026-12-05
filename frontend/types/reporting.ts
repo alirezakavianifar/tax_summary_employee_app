@@ -124,6 +124,9 @@ export interface ReportDefinition {
   requiredRole?: string | null
   createdAt: string
   updatedAt?: string | null
+  isPinned: boolean
+  pinnedAt?: string | null
+  displayOrder?: number | null
   expiresAt?: string | null
   isExpired?: boolean
   columns: ReportColumnMetadata[]
@@ -442,4 +445,9 @@ export interface SavedPivotPresetEnvelope {
   viewMode: 'pivot'
   pivotConfig: Omit<PivotQueryRequest, 'filterParameters' | 'includeRawDataSheetInExport'>
   showHeatmap?: boolean
+}
+
+export interface ReportOrderItem {
+  code: string
+  displayOrder: number
 }

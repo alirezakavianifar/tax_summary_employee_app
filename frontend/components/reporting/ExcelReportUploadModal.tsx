@@ -26,7 +26,8 @@ import {
 } from 'lucide-react'
 import { customDatasetApi } from '@/lib/api/customDataset'
 import { reportCategoriesApi, ReportCategoryItem } from '@/lib/api/reportCategories'
-import { ORGANIZATIONAL_ROLES, toggleRoleSelection } from '@/lib/constants/menuRoles'
+import { toggleRoleSelection } from '@/lib/constants/menuRoles'
+import { useOrganizationalRoles } from '@/hooks/useOrganizationalRoles'
 import {
   ExcelInspectionResult,
   CustomDatasetColumn,
@@ -75,6 +76,7 @@ export function ExcelReportUploadModal({
   const [selectedCategory, setSelectedCategory] = useState<number | null>(6)
   const [isRoleRestricted, setIsRoleRestricted] = useState(false)
   const [selectedRoles, setSelectedRoles] = useState<string[]>(['Admin', 'DirectorGeneral', 'Manager', 'Expert'])
+  const { organizationalRoles } = useOrganizationalRoles({ alwaysRefreshOnMount: true })
   const [viewSettings, setViewSettings] = useState<ReportViewSettings>(DEFAULT_REPORT_VIEW_SETTINGS)
 
   // Success state
@@ -611,8 +613,8 @@ export function ExcelReportUploadModal({
                             نقش‌های مجاز برای مشاهده و اجرای این گزارش را انتخاب کنید:
                           </span>
                           <div className="flex flex-wrap gap-1.5">
-                            {ORGANIZATIONAL_ROLES.map((r) => {
-                              const isSelected = selectedRoles.includes(r.key)
+                            {organizationalRoles.map((r) => {
+                              const isSelected = selectedRoles.some((sr) => sr.toLowerCase() === r.key.toLowerCase())
                               return (
                                 <button
                                   key={r.key}

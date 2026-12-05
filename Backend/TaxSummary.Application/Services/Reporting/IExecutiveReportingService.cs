@@ -57,6 +57,30 @@ public interface IExecutiveReportingService
         CancellationToken ct = default);
 
     /// <summary>
+    /// سنجاق کردن یا لغو سنجاق گزارش در بالای کاتالوگ توسط مدیر سامانه
+    /// </summary>
+    Task<Result<ReportDefinitionDto>> ToggleReportPinAsync(
+        string reportCode,
+        bool? explicitPinned = null,
+        string? userRole = null,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// ذخیره ترتیب سفارشی نمایش گزارش‌ها در کاتالوگ توسط مدیر سامانه (کشیدن و رها کردن)
+    /// </summary>
+    Task<Result<List<ReportDefinitionDto>>> ReorderReportsAsync(
+        ReorderReportsRequestDto request,
+        string? userRole = null,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// بازگردانی ترتیب نمایش گزارش‌ها به حالت پیش‌فرض سامانه توسط مدیر سامانه
+    /// </summary>
+    Task<Result> ResetReportsOrderAsync(
+        string? userRole = null,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// حذف کامل گزارش و جداول پایگاه داده مرتبط
     /// </summary>
     Task<Result<bool>> DeleteReportAsync(

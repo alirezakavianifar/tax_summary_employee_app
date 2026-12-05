@@ -17,8 +17,10 @@ public class MenuSettingTests
 
         Assert.Equal("module_test", setting.MenuKey);
         Assert.False(setting.AdminOnly);
-        Assert.Equal("Admin,OfficeHead,GroupHead,Expert,ITSpecialist,Manager,Employee", setting.AllowedRoles);
+        Assert.Equal("Admin,DirectorGeneral,Treasury,OfficeHead,GroupHead,Expert,ITSpecialist,Manager,Employee", setting.AllowedRoles);
         Assert.True(setting.IsRoleAllowed("Admin"));
+        Assert.True(setting.IsRoleAllowed("DirectorGeneral"));
+        Assert.True(setting.IsRoleAllowed("Treasury"));
         Assert.True(setting.IsRoleAllowed("OfficeHead"));
         Assert.True(setting.IsRoleAllowed("GroupHead"));
         Assert.True(setting.IsRoleAllowed("Expert"));

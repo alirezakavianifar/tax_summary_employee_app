@@ -67,6 +67,9 @@ public class ReportDefinition
 
     public DateTime CreatedAt { get; private set; }
     public DateTime? UpdatedAt { get; private set; }
+    public bool IsPinned { get; private set; }
+    public DateTime? PinnedAt { get; private set; }
+    public int? DisplayOrder { get; private set; }
     public Guid? CreatedByUserId { get; private set; }
     public User? CreatedByUser { get; private set; }
 
@@ -168,6 +171,41 @@ public class ReportDefinition
         UpdatedAt = DateTime.UtcNow;
     }
 
+    public void SetPinned(bool isPinned, bool byAdmin = false)
+    {
+        if (!byAdmin)
+            throw new InvalidOperationException("تنها مدیر ارشد سامانه مجاز به سنجاق کردن یا لغو سنجاق گزارش‌ها می‌باشد.");
+
+        IsPinned = isPinned;
+        PinnedAt = isPinned ? DateTime.UtcNow : null;
+        DisplayOrder = null;
+    }
+
+    public void SetDisplayOrder(int? displayOrder, bool byAdmin = false)
+    {
+        if (!byAdmin)
+            throw new InvalidOperationException("تنها مدیر ارشد سامانه مجاز به تغییر ترتیب نمایش گزارش‌ها می‌باشد.");
+
+        if (displayOrder.HasValue && displayOrder.Value < 1)
+            throw new ArgumentOutOfRangeException(nameof(displayOrder), "شماره ترتیب نمایش باید بزرگتر یا مساوی ۱ باشد.");
+
+        DisplayOrder = displayOrder;
+    }
+
+    public void SyncSeedDefinition(string title, string description, string configurationJson, string? requiredRole)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            throw new ArgumentException("عنوان گزارش نمی‌تواند خالی باشد.", nameof(title));
+
+        if (string.IsNullOrWhiteSpace(configurationJson))
+            throw new ArgumentException("پیکربندی ستون‌های گزارش الزامی است.", nameof(configurationJson));
+
+        Title = title.Trim();
+        Description = description?.Trim() ?? string.Empty;
+        ConfigurationJson = configurationJson.Trim();
+        RequiredRole = string.IsNullOrWhiteSpace(requiredRole) ? null : requiredRole.Trim();
+    }
+
     public bool IsRoleAllowed(string? role)
     {
         if (string.IsNullOrWhiteSpace(RequiredRole))
@@ -180,11 +218,7 @@ public class ReportDefinition
             return true;
 
         var roles = RequiredRole.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return roles.Any(r =>
-            string.Equals(r, role, StringComparison.OrdinalIgnoreCase) ||
-            (string.Equals(role, "Expert", StringComparison.OrdinalIgnoreCase) && string.Equals(r, "Employee", StringComparison.OrdinalIgnoreCase)) ||
-            (string.Equals(role, "OfficeHead", StringComparison.OrdinalIgnoreCase) && string.Equals(r, "Manager", StringComparison.OrdinalIgnoreCase))
-        );
+        return roles.Any(r => string.Equals(r, role, StringComparison.OrdinalIgnoreCase));
     }
 
     public void UpdateRequiredRole(string? requiredRole)

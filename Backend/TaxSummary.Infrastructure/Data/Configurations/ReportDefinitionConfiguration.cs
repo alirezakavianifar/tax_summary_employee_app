@@ -56,10 +56,22 @@ public class ReportDefinitionConfiguration : IEntityTypeConfiguration<ReportDefi
         builder.Property(r => r.ExpiresAt)
             .IsRequired(false);
 
+        builder.Property(r => r.IsPinned)
+            .IsRequired()
+            .HasDefaultValue(false);
+
+        builder.Property(r => r.PinnedAt)
+            .IsRequired(false);
+
+        builder.Property(r => r.DisplayOrder)
+            .IsRequired(false);
+
         builder.HasIndex(r => r.DomainSource).HasDatabaseName("IX_ReportDefinitions_DomainSource");
         builder.HasIndex(r => r.Category).HasDatabaseName("IX_ReportDefinitions_Category");
         builder.HasIndex(r => r.IsActive).HasDatabaseName("IX_ReportDefinitions_IsActive");
         builder.HasIndex(r => r.ExpiresAt).HasDatabaseName("IX_ReportDefinitions_ExpiresAt");
+        builder.HasIndex(r => new { r.IsPinned, r.PinnedAt }).HasDatabaseName("IX_ReportDefinitions_IsPinned_PinnedAt");
+        builder.HasIndex(r => r.DisplayOrder).HasDatabaseName("IX_ReportDefinitions_DisplayOrder");
 
         builder.HasOne(r => r.CreatedByUser)
             .WithMany()

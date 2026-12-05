@@ -34,7 +34,8 @@ import {
 } from 'lucide-react'
 import { sqlServerReportApi } from '@/lib/api/sqlServerReport'
 import { reportCategoriesApi, ReportCategoryItem } from '@/lib/api/reportCategories'
-import { ORGANIZATIONAL_ROLES, toggleRoleSelection } from '@/lib/constants/menuRoles'
+import { toggleRoleSelection } from '@/lib/constants/menuRoles'
+import { useOrganizationalRoles } from '@/hooks/useOrganizationalRoles'
 import { useAuth } from '@/contexts/AuthContext'
 import { BaseFiltersEditor } from '@/components/reporting/BaseFiltersEditor'
 import type {
@@ -125,6 +126,7 @@ export function SqlServerReportModal({
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null)
   const [isRoleRestricted, setIsRoleRestricted] = useState(false)
   const [selectedRoles, setSelectedRoles] = useState<string[]>(['Admin', 'DirectorGeneral', 'Manager', 'Expert'])
+  const { organizationalRoles } = useOrganizationalRoles({ alwaysRefreshOnMount: true })
   const [baseFilters, setBaseFilters] = useState<BaseFilterCondition[]>([])
   const [officeScopeColumnName, setOfficeScopeColumnName] = useState<string>('')
   const [viewSettings, setViewSettings] = useState<ReportViewSettings>(DEFAULT_REPORT_VIEW_SETTINGS)
@@ -1239,8 +1241,8 @@ export function SqlServerReportModal({
                       </div>
                       {isRoleRestricted && (
                         <div className="pt-2 border-t border-slate-200/80 flex flex-wrap gap-1.5">
-                          {ORGANIZATIONAL_ROLES.map((r) => {
-                            const isSelected = selectedRoles.includes(r.key)
+                          {organizationalRoles.map((r) => {
+                            const isSelected = selectedRoles.some((sr) => sr.toLowerCase() === r.key.toLowerCase())
                             return (
                               <button
                                 key={r.key}

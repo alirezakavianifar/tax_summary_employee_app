@@ -239,4 +239,123 @@ public class ReportingControllersTests
         createdResult!.StatusCode.Should().Be(StatusCodes.Status201Created);
         createdResult.Value.Should().Be(presetDto);
     }
+
+    [Fact]
+    public async Task StandardReportsController_ToggleReportPin_ReturnsOkWithUpdatedDto()
+    {
+        // Arrange
+        var controller = new StandardReportsController(
+            _execReportingServiceMock.Object,
+            _reportingRepoMock.Object,
+            _standardLoggerMock.Object)
+        {
+            ControllerContext = CreateContext("Admin", Guid.NewGuid())
+        };
+
+        var updatedDto = new ReportDefinitionDto
+        {
+            Code = "REP_01",
+            IsPinned = true,
+            PinnedAt = DateTime.UtcNow
+        };
+
+        _execReportingServiceMock
+            .Setup(s => s.ToggleReportPinAsync("REP_01", true, "Admin", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(updatedDto));
+
+        // Act
+        var response = await controller.ToggleReportPin("REP_01", true, CancellationToken.None);
+
+        // Assert
+        var okResult = response.Result as OkObjectResult;
+        okResult.Should().NotBeNull();
+        okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
+        okResult.Value.Should().Be(updatedDto);
+    }
+
+    [Fact]
+    public async Task StandardReportsController_ToggleReportPin_WhenServiceFails_ReturnsBadRequest()
+    {
+        // Arrange
+        var controller = new StandardReportsController(
+            _execReportingServiceMock.Object,
+            _reportingRepoMock.Object,
+            _standardLoggerMock.Object)
+        {
+            ControllerContext = CreateContext("Admin", Guid.NewGuid())
+        };
+
+        _execReportingServiceMock
+            .Setup(s => s.ToggleReportPinAsync("MISSING", null, "Admin", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Failure<ReportDefinitionDto>("گزارش یافت نشد."));
+
+        // Act
+        var response = await controller.ToggleReportPin("MISSING", null, CancellationToken.None);
+
+        // Assert
+        response.Result.Should().BeOfType<BadRequestObjectResult>();
+    }
+
+    [Fact]
+    public async Task StandardReportsController_ReorderReports_ReturnsOkWithOrderedList()
+    {
+        // Arrange
+        var controller = new StandardReportsController(
+            _execReportingServiceMock.Object,
+            _reportingRepoMock.Object,
+            _standardLoggerMock.Object)
+        {
+            ControllerContext = CreateContext("Admin", Guid.NewGuid())
+        };
+
+        var req = new ReorderReportsRequestDto
+        {
+            Items = new List<ReportOrderItemDto>
+            {
+                new() { Code = "REP_02", DisplayOrder = 1 },
+                new() { Code = "REP_01", DisplayOrder = 2 }
+            }
+        };
+        var expected = new List<ReportDefinitionDto>
+        {
+            new() { Code = "REP_02", DisplayOrder = 1 },
+            new() { Code = "REP_01", DisplayOrder = 2 }
+        };
+
+        _execReportingServiceMock
+            .Setup(s => s.ReorderReportsAsync(req, "Admin", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(expected));
+
+        // Act
+        var response = await controller.ReorderReports(req, CancellationToken.None);
+
+        // Assert
+        var okResult = response.Result as OkObjectResult;
+        okResult.Should().NotBeNull();
+        okResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
+        okResult.Value.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task StandardReportsController_ResetReportsOrder_ReturnsOk()
+    {
+        // Arrange
+        var controller = new StandardReportsController(
+            _execReportingServiceMock.Object,
+            _reportingRepoMock.Object,
+            _standardLoggerMock.Object)
+        {
+            ControllerContext = CreateContext("Admin", Guid.NewGuid())
+        };
+
+        _execReportingServiceMock
+            .Setup(s => s.ResetReportsOrderAsync("Admin", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success());
+
+        // Act
+        var response = await controller.ResetReportsOrder(CancellationToken.None);
+
+        // Assert
+        response.Should().BeOfType<OkObjectResult>();
+    }
 }

@@ -16,6 +16,7 @@ import {
   PivotExecutionResult,
   PivotFieldValuesRequest,
   ReportViewSettings,
+  ReportOrderItem,
 } from '@/types/reporting'
 
 const BASE_URL = '/reporting'
@@ -62,6 +63,23 @@ export const reportingApi = {
     const res = await apiClient.patch<{ message: string; isActive: boolean }>(`${BASE_URL}/standard/${code}/toggle-status`, null, {
       params: { isActive },
     })
+    return res.data
+  },
+
+  async toggleReportPin(code: string, isPinned?: boolean): Promise<ReportDefinition> {
+    const res = await apiClient.patch<ReportDefinition>(`${BASE_URL}/standard/${code}/toggle-pin`, null, {
+      params: { isPinned },
+    })
+    return res.data
+  },
+
+  async reorderReports(items: ReportOrderItem[]): Promise<ReportDefinition[]> {
+    const res = await apiClient.put<ReportDefinition[]>(`${BASE_URL}/standard/reorder`, { items })
+    return res.data
+  },
+
+  async resetReportsOrder(): Promise<{ message: string }> {
+    const res = await apiClient.post<{ message: string }>(`${BASE_URL}/standard/reset-order`)
     return res.data
   },
 

@@ -75,6 +75,65 @@ public class StandardReportsController : ReportingControllerBase
     }
 
     /// <summary>
+    /// سنجاق کردن یا لغو سنجاق گزارش در بالای کاتالوگ توسط مدیر سامانه
+    /// </summary>
+    [HttpPatch("{code}/toggle-pin")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(ReportDefinitionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ReportDefinitionDto>> ToggleReportPin(
+        [FromRoute] string code,
+        [FromQuery] bool? isPinned,
+        CancellationToken ct)
+    {
+        var role = GetCurrentUserRole();
+        var result = await _reportingService.ToggleReportPinAsync(code, isPinned, role, ct);
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// ذخیره ترتیب سفارشی نمایش گزارش‌ها در کاتالوگ توسط مدیر سامانه (کشیدن و رها کردن)
+    /// </summary>
+    [HttpPut("reorder")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(List<ReportDefinitionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<List<ReportDefinitionDto>>> ReorderReports(
+        [FromBody] ReorderReportsRequestDto request,
+        CancellationToken ct)
+    {
+        if (request?.Items == null || request.Items.Count == 0)
+            return BadRequest(new { error = "فهرست ترتیب گزارش‌ها ارسال نشده است." });
+
+        var role = GetCurrentUserRole();
+        var result = await _reportingService.ReorderReportsAsync(request, role, ct);
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// بازگردانی ترتیب نمایش گزارش‌ها به حالت پیش‌فرض سامانه توسط مدیر سامانه
+    /// </summary>
+    [HttpPost("reset-order")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ResetReportsOrder(CancellationToken ct)
+    {
+        var role = GetCurrentUserRole();
+        var result = await _reportingService.ResetReportsOrderAsync(role, ct);
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(new { message = "ترتیب نمایش گزارش‌ها به حالت پیش‌فرض بازگردانده شد." });
+    }
+
+    /// <summary>
     /// حذف کامل گزارش و جداول پایگاه داده مرتبط (مخصوص گزارش‌های سفارشی اکسل و گزارش‌های ساخته شده)
     /// </summary>
     [HttpDelete("{code}")]

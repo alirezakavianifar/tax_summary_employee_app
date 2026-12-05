@@ -1045,6 +1045,9 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasDefaultValue("");
 
+                    b.Property<int?>("DisplayOrder")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("DomainSource")
                         .HasColumnType("INTEGER");
 
@@ -1056,10 +1059,18 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(true);
 
+                    b.Property<bool>("IsPinned")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("IsSystemReport")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("PinnedAt")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("RequiredRole")
                         .HasMaxLength(64)
@@ -1087,6 +1098,9 @@ namespace TaxSummary.Infrastructure.Data.Migrations
 
                     b.HasIndex("CreatedByUserId");
 
+                    b.HasIndex("DisplayOrder")
+                        .HasDatabaseName("IX_ReportDefinitions_DisplayOrder");
+
                     b.HasIndex("DomainSource")
                         .HasDatabaseName("IX_ReportDefinitions_DomainSource");
 
@@ -1095,6 +1109,9 @@ namespace TaxSummary.Infrastructure.Data.Migrations
 
                     b.HasIndex("IsActive")
                         .HasDatabaseName("IX_ReportDefinitions_IsActive");
+
+                    b.HasIndex("IsPinned", "PinnedAt")
+                        .HasDatabaseName("IX_ReportDefinitions_IsPinned_PinnedAt");
 
                     b.ToTable("ReportDefinitions", (string)null);
                 });

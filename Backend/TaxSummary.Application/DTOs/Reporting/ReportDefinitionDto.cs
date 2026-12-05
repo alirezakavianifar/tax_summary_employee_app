@@ -19,6 +19,9 @@ public class ReportDefinitionDto
     public bool IsExpired { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
+    public bool IsPinned { get; set; }
+    public DateTime? PinnedAt { get; set; }
+    public int? DisplayOrder { get; set; }
     public List<ReportColumnMetadataDto> Columns { get; set; } = new();
     public PivotQueryRequestDto? DefaultPivotConfig { get; set; }
     public ReportViewSettingsDto? ViewSettings { get; set; }
@@ -36,4 +39,15 @@ public class ResolvedReportCapabilitiesDto
     /// نوع موجودیت ارزیابی‌شده در گزارش: "auditor" | "decree" | "office" | null
     /// </summary>
     public string? ActorType { get; set; }
+}
+
+public class ReportOrderItemDto
+{
+    public string Code { get; set; } = string.Empty;
+    public int DisplayOrder { get; set; }
+}
+
+public class ReorderReportsRequestDto
+{
+    public List<ReportOrderItemDto> Items { get; set; } = new();
 }

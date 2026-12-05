@@ -359,7 +359,7 @@ public static class ReportingDataSeeder
         else
         {
             var mergedConfig = MergePreservedViewSettings(existing.ConfigurationJson, report.ConfigurationJson);
-            existing.Update(report.Title, report.Description, mergedConfig, report.RequiredRole);
+            existing.SyncSeedDefinition(report.Title, report.Description, mergedConfig, report.RequiredRole);
         }
     }
 

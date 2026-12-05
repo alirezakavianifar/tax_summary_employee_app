@@ -303,7 +303,10 @@ public class CustomDatasetService : ICustomDatasetService
                 ExpiresAt = report.ExpiresAt,
                 IsExpired = report.IsExpired,
                 CreatedAt = report.CreatedAt,
-                UpdatedAt = report.UpdatedAt
+                UpdatedAt = report.UpdatedAt,
+                IsPinned = report.IsPinned,
+                PinnedAt = report.PinnedAt,
+                DisplayOrder = report.DisplayOrder
             };
             ExecutiveReportingService.PopulateDtoMetadata(report, dto);
 
@@ -424,7 +427,10 @@ public class CustomDatasetService : ICustomDatasetService
                 ExpiresAt = report.ExpiresAt,
                 IsExpired = report.IsExpired,
                 CreatedAt = report.CreatedAt,
-                UpdatedAt = report.UpdatedAt
+                UpdatedAt = report.UpdatedAt,
+                IsPinned = report.IsPinned,
+                PinnedAt = report.PinnedAt,
+                DisplayOrder = report.DisplayOrder
             };
             ExecutiveReportingService.PopulateDtoMetadata(report, dto);
 

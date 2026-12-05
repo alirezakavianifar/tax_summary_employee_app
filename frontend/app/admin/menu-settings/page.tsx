@@ -11,12 +11,12 @@ import { useBranding } from '@/contexts/BrandingContext'
 import { menuSettingsApi } from '@/lib/api/menuSettings'
 import { resolveMenuIcon } from '@/lib/icons/menuIcons'
 import {
-  ORGANIZATIONAL_ROLES,
   getRoleLabel,
   getPresetRoles,
   toggleRoleSelection,
   type RolePreset,
 } from '@/lib/constants/menuRoles'
+import { useOrganizationalRoles } from '@/hooks/useOrganizationalRoles'
 import type {
   MenuSettingItem,
   UpdateMenuSettingItem,
@@ -48,20 +48,10 @@ import {
   BarChart3,
 } from 'lucide-react'
 
-function sanitizeMenuItemRoles(data: MenuSettingItem[]): MenuSettingItem[] {
-  return data.map((item) => {
-    let roles = item.allowedRoles ? [...item.allowedRoles] : []
-    if (!roles.some((r) => r.toLowerCase() === 'officehead')) {
-      roles = roles.filter((r) => r.toLowerCase() !== 'manager')
-    }
-    if (!roles.some((r) => r.toLowerCase() === 'expert')) {
-      roles = roles.filter((r) => r.toLowerCase() !== 'employee')
-    }
-    return { ...item, allowedRoles: roles }
-  })
-}
-
 function MenuSettingsAdminContent() {
+  const { organizationalRoles, allGeneralRoleKeys, adminTitle } = useOrganizationalRoles({
+    alwaysRefreshOnMount: true,
+  })
   const searchParams = useSearchParams()
   const highlightKey = searchParams?.get('highlight') || null
   const {
@@ -138,9 +128,8 @@ function MenuSettingsAdminContent() {
   }
 
   const syncWithServerList = (data: MenuSettingItem[]) => {
-    const sanitized = sanitizeMenuItemRoles(data)
-    setItems(sanitized)
-    setOriginalItems(JSON.parse(JSON.stringify(sanitized)))
+    setItems(data)
+    setOriginalItems(JSON.parse(JSON.stringify(data)))
   }
 
   // Load all settings for admin
@@ -239,7 +228,7 @@ function MenuSettingsAdminContent() {
       prev.map((item) => {
         if (item.menuKey === menuKey) {
           const newAdminOnly = !item.adminOnly
-          const newRoles = newAdminOnly ? ['Admin'] : ['Admin', 'Manager', 'Employee']
+          const newRoles = newAdminOnly ? ['Admin'] : [...allGeneralRoleKeys]
           return { ...item, adminOnly: newAdminOnly, allowedRoles: newRoles }
         }
         return item
@@ -247,22 +236,90 @@ function MenuSettingsAdminContent() {
     )
   }
 
-  // Toggle specific role for a menu item
+  // Toggle specific role for a menu item (and auto-enable on parent module when granting on a child)
   const toggleRole = (menuKey: string, role: string) => {
+    const targetItem = items.find((i) => i.menuKey === menuKey)
+    if (!targetItem) return
+
+    const currentRoles = targetItem.allowedRoles && targetItem.allowedRoles.length > 0
+      ? [...targetItem.allowedRoles]
+      : (targetItem.adminOnly ? ['Admin'] : [...allGeneralRoleKeys])
+
+    const newRoles = toggleRoleSelection(currentRoles, role)
+    const isActuallyAdminOnly = !newRoles.some((r) => r.toLowerCase() !== 'admin')
+    const wasAdded = newRoles.some((r) => r.toLowerCase() === role.toLowerCase()) &&
+      !currentRoles.some((r) => r.toLowerCase() === role.toLowerCase())
+
+    let parentAutoSyncedTitle: string | null = null
+    if (wasAdded && targetItem.parentKey) {
+      const parentItem = items.find(
+        (p) => p.menuKey.toLowerCase() === targetItem.parentKey!.toLowerCase()
+      )
+      if (parentItem) {
+        const parentRoles = parentItem.allowedRoles && parentItem.allowedRoles.length > 0
+          ? [...parentItem.allowedRoles]
+          : (parentItem.adminOnly ? ['Admin'] : [...allGeneralRoleKeys])
+        if (!parentRoles.some((r) => r.toLowerCase() === role.toLowerCase())) {
+          parentAutoSyncedTitle = parentItem.title
+        }
+      }
+    }
+
     setItems((prev) =>
       prev.map((item) => {
         if (item.menuKey === menuKey) {
-          const currentRoles = item.allowedRoles && item.allowedRoles.length > 0
-            ? [...item.allowedRoles]
-            : (item.adminOnly ? ['Admin'] : ['Admin', 'OfficeHead', 'GroupHead', 'Expert', 'ITSpecialist', 'Manager', 'Employee'])
-
-          const newRoles = toggleRoleSelection(currentRoles, role)
-          const isActuallyAdminOnly = !newRoles.some((r) => r.toLowerCase() !== 'admin')
-
           return {
             ...item,
             allowedRoles: newRoles,
             adminOnly: isActuallyAdminOnly,
+          }
+        }
+        if (
+          parentAutoSyncedTitle &&
+          targetItem.parentKey &&
+          item.menuKey.toLowerCase() === targetItem.parentKey.toLowerCase()
+        ) {
+          const pRoles = item.allowedRoles && item.allowedRoles.length > 0
+            ? [...item.allowedRoles]
+            : (item.adminOnly ? ['Admin'] : [...allGeneralRoleKeys])
+          const nextParentRoles = toggleRoleSelection(pRoles, role)
+          return {
+            ...item,
+            allowedRoles: nextParentRoles,
+            adminOnly: !nextParentRoles.some((r) => r.toLowerCase() !== 'admin'),
+          }
+        }
+        return item
+      })
+    )
+
+    if (parentAutoSyncedTitle) {
+      const roleLabel = getRoleLabel(role, organizationalRoles, adminTitle)
+      setStatusMessage({
+        type: 'success',
+        text: `نقش «${roleLabel}» به صورت خودکار به ماژول والد «${parentAutoSyncedTitle}» نیز اضافه شد (برای اعمال نهایی دکمه ذخیره را بزنید).`,
+      })
+    }
+  }
+
+  const syncMissingRolesToParent = (parentMenuKey: string, missingRoles: string[]) => {
+    if (missingRoles.length === 0) return
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.menuKey.toLowerCase() === parentMenuKey.toLowerCase()) {
+          const pRoles = item.allowedRoles && item.allowedRoles.length > 0
+            ? [...item.allowedRoles]
+            : (item.adminOnly ? ['Admin'] : [...allGeneralRoleKeys])
+          let nextRoles = [...pRoles]
+          for (const mr of missingRoles) {
+            if (!nextRoles.some((r) => r.toLowerCase() === mr.toLowerCase())) {
+              nextRoles.push(mr)
+            }
+          }
+          return {
+            ...item,
+            allowedRoles: nextRoles,
+            adminOnly: !nextRoles.some((r) => r.toLowerCase() !== 'admin'),
           }
         }
         return item
@@ -272,7 +329,7 @@ function MenuSettingsAdminContent() {
 
   // Set roles by quick preset
   const setRolesPreset = (menuKey: string, preset: RolePreset) => {
-    const newRoles = getPresetRoles(preset)
+    const newRoles = getPresetRoles(preset, allGeneralRoleKeys)
 
     setItems((prev) =>
       prev.map((item) => {
@@ -293,7 +350,7 @@ function MenuSettingsAdminContent() {
     const parent = items.find((i) => i.menuKey === parentKey)
     if (!parent) return
 
-    const parentRoles = parent.allowedRoles || (parent.adminOnly ? ['Admin'] : ['Admin', 'Manager', 'Employee'])
+    const parentRoles = parent.allowedRoles || (parent.adminOnly ? ['Admin'] : [...allGeneralRoleKeys])
 
     setItems((prev) =>
       prev.map((item) => {
@@ -324,13 +381,9 @@ function MenuSettingsAdminContent() {
       setStatusMessage(null)
 
       const updatePayload: UpdateMenuSettingItem[] = items.map((i) => {
-        let roles = i.allowedRoles ? [...i.allowedRoles] : (i.adminOnly ? ['Admin'] : ['Admin', 'Manager', 'Employee'])
-        if (!roles.some((r) => r.toLowerCase() === 'officehead')) {
-          roles = roles.filter((r) => r.toLowerCase() !== 'manager')
-        }
-        if (!roles.some((r) => r.toLowerCase() === 'expert')) {
-          roles = roles.filter((r) => r.toLowerCase() !== 'employee')
-        }
+        const roles = i.allowedRoles && i.allowedRoles.length > 0
+          ? [...i.allowedRoles]
+          : (i.adminOnly ? ['Admin'] : [...allGeneralRoleKeys])
         return {
           menuKey: i.menuKey,
           isVisible: i.isVisible,
@@ -406,10 +459,45 @@ function MenuSettingsAdminContent() {
     setIsFormModalOpen(true)
   }
 
+  const ensureParentHasChildRoles = async (
+    parentKey: string | null | undefined,
+    childRoles: string[] | undefined,
+    latestList: MenuSettingItem[]
+  ): Promise<MenuSettingItem[]> => {
+    if (!parentKey || !childRoles || childRoles.length === 0) return latestList
+    const parent = latestList.find((i) => i.menuKey.toLowerCase() === parentKey.toLowerCase())
+    if (!parent) return latestList
+
+    const parentRoles = parent.allowedRoles && parent.allowedRoles.length > 0
+      ? [...parent.allowedRoles]
+      : (parent.adminOnly ? ['Admin'] : [...allGeneralRoleKeys])
+
+    const missing = childRoles.filter(
+      (cr) => cr.toLowerCase() !== 'admin' && !parentRoles.some((pr) => pr.toLowerCase() === cr.toLowerCase())
+    )
+    if (missing.length === 0 && parent.isVisible) return latestList
+
+    const mergedParentRoles = [...parentRoles, ...missing]
+    return updateSettings({
+      settings: [
+        {
+          menuKey: parent.menuKey,
+          isVisible: true,
+          adminOnly: !mergedParentRoles.some((r) => r.toLowerCase() !== 'admin'),
+          allowedRoles: mergedParentRoles,
+          displayOrder: parent.displayOrder,
+        },
+      ],
+    })
+  }
+
   const handleCreateCustomItem = async (payload: CreateMenuSettingPayload) => {
     setMutatingCustom(true)
     try {
-      const updated = await createSetting(payload)
+      let updated = await createSetting(payload)
+      if (payload.isVisible !== false) {
+        updated = await ensureParentHasChildRoles(payload.parentKey, payload.allowedRoles, updated)
+      }
       syncWithServerList(updated)
       setStatusMessage({
         type: 'success',
@@ -426,7 +514,10 @@ function MenuSettingsAdminContent() {
   ) => {
     setMutatingCustom(true)
     try {
-      const updated = await updateSettingMetadata(menuKey, payload)
+      let updated = await updateSettingMetadata(menuKey, payload)
+      if (payload.isVisible !== false) {
+        updated = await ensureParentHasChildRoles(payload.parentKey, payload.allowedRoles, updated)
+      }
       syncWithServerList(updated)
       setStatusMessage({
         type: 'success',
@@ -876,14 +967,13 @@ function MenuSettingsAdminContent() {
                               </span>
                             ) : (
                               <div className="flex items-center gap-1 flex-wrap">
-                                {(module.allowedRoles && module.allowedRoles.length > 0 ? module.allowedRoles : ['Admin', 'OfficeHead', 'GroupHead', 'Expert', 'ITSpecialist'])
-                                  .filter((r) => !['manager', 'employee'].includes(r.toLowerCase()))
+                                {(module.allowedRoles && module.allowedRoles.length > 0 ? module.allowedRoles : allGeneralRoleKeys)
                                   .map((r) => (
                                     <span
                                       key={r}
                                       className="text-[9px] font-bold px-1.5 py-0.5 rounded border bg-purple-50 text-purple-700 border-purple-200"
                                     >
-                                      {getRoleLabel(r)}
+                                      {getRoleLabel(r, organizationalRoles, adminTitle)}
                                     </span>
                                   ))}
                               </div>
@@ -922,14 +1012,14 @@ function MenuSettingsAdminContent() {
                               title="مدیر ارشد سیستم همواره به تمامی بخش‌ها دسترسی دارد"
                             >
                               <Shield className="w-3 h-3 text-purple-600" />
-                              مدیر ارشد
+                              {adminTitle}
                             </span>
 
                             {/* Organizational Roles Pills */}
-                            {ORGANIZATIONAL_ROLES.map((roleDef) => {
+                            {organizationalRoles.map((roleDef) => {
                               const roles = module.allowedRoles && module.allowedRoles.length > 0
                                 ? module.allowedRoles
-                                : (module.adminOnly ? ['Admin'] : ['Admin', 'OfficeHead', 'GroupHead', 'Expert', 'ITSpecialist', 'Manager', 'Employee'])
+                                : (module.adminOnly ? ['Admin'] : allGeneralRoleKeys)
                               const isActive = roles.some((r) => r.toLowerCase() === roleDef.key.toLowerCase())
 
                               return (
@@ -1097,12 +1187,21 @@ function MenuSettingsAdminContent() {
                     {children.length > 0 && !isCollapsed && (
                       <div className="p-4 sm:p-5 bg-gray-50/40 space-y-3">
                         {isParentHidden && (
-                          <div className="p-3 bg-amber-50 text-amber-800 border border-amber-200 rounded-xl text-xs flex items-center gap-2 mb-3">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
-                            <span>
-                              توجه: به دلیل غیرفعال بودن این ماژول، تمامی زیرمنوهای آن نیز در نوار
-                              ناوبری و صفحه اصلی به صورت خودکار مخفی خواهند بود.
-                            </span>
+                          <div className="p-3 bg-amber-50 text-amber-800 border border-amber-200 rounded-xl text-xs flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <div className="flex items-center gap-2">
+                              <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                              <span>
+                                توجه: به دلیل غیرفعال بودن این ماژول، تمامی زیرمنوهای آن نیز در نوار
+                                ناوبری و صفحه اصلی به صورت خودکار مخفی خواهند بود.
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => toggleVisibility(module.menuKey)}
+                              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold transition-colors shrink-0"
+                            >
+                              فعال‌سازی ماژول والد
+                            </button>
                           </div>
                         )}
 
@@ -1237,10 +1336,10 @@ function MenuSettingsAdminContent() {
                                   </span>
 
                                   <div className="flex items-center gap-1 bg-gray-50/90 p-0.5 rounded-lg border border-gray-200 flex-wrap">
-                                    {ORGANIZATIONAL_ROLES.map((roleDef) => {
+                                    {organizationalRoles.map((roleDef) => {
                                       const roles = child.allowedRoles && child.allowedRoles.length > 0
                                         ? child.allowedRoles
-                                        : (child.adminOnly ? ['Admin'] : ['Admin', 'OfficeHead', 'GroupHead', 'Expert', 'ITSpecialist', 'Manager', 'Employee'])
+                                        : (child.adminOnly ? ['Admin'] : allGeneralRoleKeys)
                                       const isActive = roles.some((r) => r.toLowerCase() === roleDef.key.toLowerCase())
 
                                       return (
@@ -1261,6 +1360,38 @@ function MenuSettingsAdminContent() {
                                     })}
                                   </div>
                                 </div>
+
+                                {(() => {
+                                  const parentRoles = module.allowedRoles && module.allowedRoles.length > 0
+                                    ? module.allowedRoles
+                                    : (module.adminOnly ? ['Admin'] : allGeneralRoleKeys)
+                                  const childRoles = child.allowedRoles && child.allowedRoles.length > 0
+                                    ? child.allowedRoles
+                                    : (child.adminOnly ? ['Admin'] : allGeneralRoleKeys)
+                                  const missingOnParent = childRoles.filter(
+                                    (r) =>
+                                      r.toLowerCase() !== 'admin' &&
+                                      !parentRoles.some((pr) => pr.toLowerCase() === r.toLowerCase())
+                                  )
+                                  if (missingOnParent.length === 0) return null
+                                  return (
+                                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] text-amber-800">
+                                      <span className="flex items-center gap-1.5 min-w-0">
+                                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                        <span className="truncate">
+                                          مسدود در ماژول والد ({missingOnParent.map((r) => getRoleLabel(r, organizationalRoles, adminTitle)).join('، ')})
+                                        </span>
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => syncMissingRolesToParent(module.menuKey, missingOnParent)}
+                                        className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0 transition-colors"
+                                      >
+                                        افزودن به والد
+                                      </button>
+                                    </div>
+                                  )
+                                })()}
                               </div>
                             )
                           })}

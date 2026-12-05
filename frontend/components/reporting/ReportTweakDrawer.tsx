@@ -27,7 +27,8 @@ import {
 import { customDatasetApi } from '@/lib/api/customDataset'
 import { sqlServerReportApi } from '@/lib/api/sqlServerReport'
 import { reportCategoriesApi, ReportCategoryItem } from '@/lib/api/reportCategories'
-import { ORGANIZATIONAL_ROLES, toggleRoleSelection } from '@/lib/constants/menuRoles'
+import { toggleRoleSelection } from '@/lib/constants/menuRoles'
+import { useOrganizationalRoles } from '@/hooks/useOrganizationalRoles'
 import { useAuth } from '@/contexts/AuthContext'
 import { BaseFiltersEditor } from '@/components/reporting/BaseFiltersEditor'
 import type { BaseFilterCondition } from '@/types/sqlServerReport'
@@ -88,6 +89,7 @@ export function ReportTweakDrawer({
   const [activeTab, setActiveTab] = useState<'columns' | 'filters' | 'roles' | 'maintenance'>('columns')
   const [isRoleRestricted, setIsRoleRestricted] = useState(false)
   const [selectedRoles, setSelectedRoles] = useState<string[]>([])
+  const { organizationalRoles } = useOrganizationalRoles({ alwaysRefreshOnMount: true })
   const [viewSettings, setViewSettings] = useState<ReportViewSettings>(DEFAULT_REPORT_VIEW_SETTINGS)
 
   useEffect(() => {
@@ -945,8 +947,8 @@ export function ReportTweakDrawer({
                         نقش‌های مجاز را انتخاب نمایید:
                       </span>
                       <div className="flex flex-wrap gap-2">
-                        {ORGANIZATIONAL_ROLES.map((r) => {
-                          const isSelected = selectedRoles.includes(r.key)
+                        {organizationalRoles.map((r) => {
+                          const isSelected = selectedRoles.some((sr) => sr.toLowerCase() === r.key.toLowerCase())
                           return (
                             <button
                               key={r.key}
@@ -965,7 +967,7 @@ export function ReportTweakDrawer({
                         })}
                       </div>
                       <p className="text-[11px] text-amber-700 bg-amber-50 p-2.5 rounded-lg border border-amber-200/80">
-                        توجه: مدیر ارشد سامانه (Admin) همواره دسترسی نامحدود دارد. نقش «کارشناس» دسترسی‌های سطح «کارمند» را نیز در بر می‌گیرد.
+                        توجه: مدیر ارشد سامانه (Admin) همواره دسترسی نامحدود دارد و سایر نقش‌ها به صورت مستقل کنترل می‌شوند.
                       </p>
                     </div>
                   )}

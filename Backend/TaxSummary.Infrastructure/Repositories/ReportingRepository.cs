@@ -55,7 +55,12 @@ public class ReportingRepository : IReportingRepository
             query = query.Where(r => r.DomainSource == source.Value);
 
         var list = await query
-            .OrderBy(r => r.DomainSource)
+            .OrderByDescending(r => r.IsPinned)
+            .ThenBy(r => r.DisplayOrder.HasValue ? 1 : 0)
+            .ThenBy(r => r.DisplayOrder)
+            .ThenByDescending(r => r.PinnedAt)
+            .ThenByDescending(r => r.UpdatedAt ?? r.CreatedAt)
+            .ThenByDescending(r => r.CreatedAt)
             .ThenBy(r => r.Title)
             .ToListAsync(ct);
 

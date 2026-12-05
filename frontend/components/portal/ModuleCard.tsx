@@ -16,7 +16,7 @@ interface ModuleCardProps {
 }
 
 export default function ModuleCard({ module, userRole }: ModuleCardProps) {
-  const { isActionVisible, getModuleSetting } = useMenuSettings()
+  const { settings, isActionVisible, getModuleSetting } = useMenuSettings()
   const moduleSetting = getModuleSetting(module.id)
 
   const theme = getCardTheme(moduleSetting?.colorTheme, module.id)
@@ -29,8 +29,11 @@ export default function ModuleCard({ module, userRole }: ModuleCardProps) {
     ? resolveMenuIcon(moduleSetting.iconName, module.icon)
     : module.icon
 
-  // Build authorized and customized actions
-  const baseActions = module.getAuthorizedActions(userRole)
+  // When dynamic MenuSettings are loaded for an authenticated user, MenuSettings is the authoritative RBAC source
+  const baseActions =
+    userRole && settings.length > 0
+      ? module.actions
+      : module.getAuthorizedActions(userRole)
 
   // Map of child settings for overrides
   const childSettingsByRoute: Record<string, MenuSettingItem> = {}

@@ -231,16 +231,11 @@ public class MenuSettingsService : IMenuSettingsService
 
     private static List<string> SanitizeAllowedRoles(IEnumerable<string>? roles)
     {
-        var list = roles?.ToList() ?? new List<string>();
-        if (!list.Any(r => string.Equals(r, "OfficeHead", StringComparison.OrdinalIgnoreCase)))
-        {
-            list.RemoveAll(r => string.Equals(r, "Manager", StringComparison.OrdinalIgnoreCase));
-        }
-        if (!list.Any(r => string.Equals(r, "Expert", StringComparison.OrdinalIgnoreCase)))
-        {
-            list.RemoveAll(r => string.Equals(r, "Employee", StringComparison.OrdinalIgnoreCase));
-        }
-        return list;
+        return (roles ?? Enumerable.Empty<string>())
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Select(r => r.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     private static string ValidateTitle(string? title)

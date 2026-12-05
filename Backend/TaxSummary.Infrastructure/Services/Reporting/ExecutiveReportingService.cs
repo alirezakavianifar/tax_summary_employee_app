@@ -432,6 +432,122 @@ public class ExecutiveReportingService : IExecutiveReportingService
         }
     }
 
+    public async Task<Result<ReportDefinitionDto>> ToggleReportPinAsync(
+        string reportCode,
+        bool? explicitPinned = null,
+        string? userRole = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(reportCode))
+                return Result.Failure<ReportDefinitionDto>("کد گزارش مشخص نشده است.");
+
+            var isAdmin = string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase);
+            if (!isAdmin)
+                return Result.Failure<ReportDefinitionDto>("تنها مدیر ارشد سامانه (Admin) مجاز به سنجاق کردن یا لغو سنجاق گزارش‌ها می‌باشد.");
+
+            var cleanCode = reportCode.Trim().ToUpperInvariant();
+            var report = await _reportingRepository.GetReportDefinitionByCodeAsync(cleanCode, ct);
+            if (report == null)
+                return Result.Failure<ReportDefinitionDto>($"گزارش با کد '{cleanCode}' یافت نشد.");
+
+            var targetPinned = explicitPinned ?? !report.IsPinned;
+            report.SetPinned(targetPinned, byAdmin: true);
+            await _reportingRepository.UpdateReportDefinitionAsync(report, ct);
+
+            var dto = _mapper.Map<ReportDefinitionDto>(report);
+            PopulateDtoMetadata(report, dto);
+            return Result.Success(dto);
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure<ReportDefinitionDto>($"خطا در به‌روزرسانی وضعیت سنجاق گزارش: {ex.Message}");
+        }
+    }
+
+    public async Task<Result<List<ReportDefinitionDto>>> ReorderReportsAsync(
+        ReorderReportsRequestDto request,
+        string? userRole = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var isAdmin = string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase);
+            if (!isAdmin)
+                return Result.Failure<List<ReportDefinitionDto>>("تنها مدیر ارشد سامانه (Admin) مجاز به تغییر ترتیب نمایش گزارش‌ها می‌باشد.");
+
+            if (request?.Items == null || request.Items.Count == 0)
+                return Result.Failure<List<ReportDefinitionDto>>("فهرست ترتیب گزارش‌ها ارسال نشده است.");
+
+            var orderByCode = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in request.Items)
+            {
+                if (string.IsNullOrWhiteSpace(item.Code)) continue;
+                if (item.DisplayOrder < 1)
+                    return Result.Failure<List<ReportDefinitionDto>>("شماره ترتیب نمایش باید بزرگتر یا مساوی ۱ باشد.");
+
+                orderByCode[item.Code.Trim().ToUpperInvariant()] = item.DisplayOrder;
+            }
+
+            if (orderByCode.Count == 0)
+                return Result.Failure<List<ReportDefinitionDto>>("کد گزارش معتبری در فهرست ترتیب یافت نشد.");
+
+            var targetCodes = orderByCode.Keys.ToList();
+            var reportsToUpdate = await _db.ReportDefinitions
+                .Where(r => targetCodes.Contains(r.Code.ToUpper()))
+                .ToListAsync(ct);
+
+            foreach (var report in reportsToUpdate)
+            {
+                if (orderByCode.TryGetValue(report.Code, out var newOrder))
+                {
+                    report.SetDisplayOrder(newOrder, byAdmin: true);
+                }
+            }
+
+            await _db.SaveChangesAsync(ct);
+
+            return await GetCatalogAsync(userRole, source: null, includeInactive: true, ct: ct);
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure<List<ReportDefinitionDto>>($"خطا در ذخیره ترتیب سفارشی گزارش‌ها: {ex.Message}");
+        }
+    }
+
+    public async Task<Result> ResetReportsOrderAsync(
+        string? userRole = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var isAdmin = string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase);
+            if (!isAdmin)
+                return Result.Failure("تنها مدیر ارشد سامانه (Admin) مجاز به بازگردانی ترتیب پیش‌فرض گزارش‌ها می‌باشد.");
+
+            var customizedReports = await _db.ReportDefinitions
+                .Where(r => r.DisplayOrder != null)
+                .ToListAsync(ct);
+
+            foreach (var report in customizedReports)
+            {
+                report.SetDisplayOrder(null, byAdmin: true);
+            }
+
+            if (customizedReports.Count > 0)
+            {
+                await _db.SaveChangesAsync(ct);
+            }
+
+            return Result.Success();
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure($"خطا در بازگردانی ترتیب پیش‌فرض گزارش‌ها: {ex.Message}");
+        }
+    }
+
     public async Task<Result<ReportDefinitionDto>> UpdateReportViewSettingsAsync(
         string reportCode,
         ReportViewSettingsDto viewSettings,
@@ -1649,6 +1765,14 @@ public class ExecutiveReportingService : IExecutiveReportingService
 
     internal static void PopulateDtoMetadata(ReportDefinition report, ReportDefinitionDto dto)
     {
+        dto.CreatedAt = DateTime.SpecifyKind(report.CreatedAt, DateTimeKind.Utc);
+        if (report.UpdatedAt.HasValue)
+            dto.UpdatedAt = DateTime.SpecifyKind(report.UpdatedAt.Value, DateTimeKind.Utc);
+        if (report.ExpiresAt.HasValue)
+            dto.ExpiresAt = DateTime.SpecifyKind(report.ExpiresAt.Value, DateTimeKind.Utc);
+        if (report.PinnedAt.HasValue)
+            dto.PinnedAt = DateTime.SpecifyKind(report.PinnedAt.Value, DateTimeKind.Utc);
+
         var sourceKind = DetermineSourceKind(report);
         dto.SourceKind = sourceKind;
 

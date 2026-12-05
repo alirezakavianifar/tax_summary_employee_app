@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useAuth } from '@/contexts/AuthContext'
 import { useBranding } from '@/contexts/BrandingContext'
 import { getUserDisplayName } from '@/types/auth'
-import { getAuthorizedPortalModules } from '@/lib/modules/portalRegistry'
+import { getAuthorizedPortalModules, PORTAL_MODULES } from '@/lib/modules/portalRegistry'
 import ModuleCard from '@/components/portal/ModuleCard'
 import Footer from '@/components/layout/Footer'
 import {
@@ -55,10 +55,12 @@ export default function HomePage() {
   }, [])
 
   const allPortalModules = useMemo(() => {
-    // 1. Authorized built-in modules
-    const builtInModules = getAuthorizedPortalModules(user?.role).filter((m) =>
-      isModuleVisible(m.id)
-    )
+    // 1. Authorized built-in modules (delegate to MenuSettings when loaded)
+    const builtInModules = (
+      isAuthenticated && settings.length > 0
+        ? PORTAL_MODULES
+        : getAuthorizedPortalModules(user?.role)
+    ).filter((m) => isModuleVisible(m.id))
 
     // 2. Custom root modules created by admin
     const customModules: BasePortalModule[] = []

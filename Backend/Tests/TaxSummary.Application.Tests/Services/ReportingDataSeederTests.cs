@@ -176,6 +176,120 @@ public class ReportingDataSeederTests : IDisposable
         vs.GetProperty("actorMode").GetString().Should().Be("office");
     }
 
+    [Fact]
+    public async Task ReportingRepository_GetAvailableReportsAsync_OrdersPinnedFirst_ThenMostRecentlyUpdated()
+    {
+        // Arrange
+        var rOld = TaxSummary.Domain.Entities.ReportDefinition.Create(
+            "REP_OLD", "گزارش قدیمی", "شرح",
+            TaxSummary.Domain.Enums.ReportDomainSource.CustomUploadedDataset,
+            TaxSummary.Domain.Enums.ReportCategory.Operational,
+            TaxSummary.Domain.Enums.ReportType.Tabular, "{}");
+        await Task.Delay(15);
+
+        var rMid = TaxSummary.Domain.Entities.ReportDefinition.Create(
+            "REP_MID", "گزارش میانی", "شرح",
+            TaxSummary.Domain.Enums.ReportDomainSource.CustomUploadedDataset,
+            TaxSummary.Domain.Enums.ReportCategory.Operational,
+            TaxSummary.Domain.Enums.ReportType.Tabular, "{}");
+        await Task.Delay(15);
+
+        var rNew = TaxSummary.Domain.Entities.ReportDefinition.Create(
+            "REP_NEW", "گزارش جدید", "شرح",
+            TaxSummary.Domain.Enums.ReportDomainSource.CustomUploadedDataset,
+            TaxSummary.Domain.Enums.ReportCategory.Operational,
+            TaxSummary.Domain.Enums.ReportType.Tabular, "{}");
+        await Task.Delay(15);
+
+        // Update rOld so its UpdatedAt is newer than rNew's CreatedAt
+        rOld.Update("گزارش قدیمی بروزشده", "شرح", "{}", null);
+        await Task.Delay(15);
+
+        // Pin rMid so it appears at the very top despite being older than rOld.UpdatedAt and rNew.CreatedAt
+        rMid.SetPinned(true, byAdmin: true);
+
+        await _context.ReportDefinitions.AddRangeAsync(rOld, rMid, rNew);
+        await _context.SaveChangesAsync();
+
+        var repo = new TaxSummary.Infrastructure.Repositories.ReportingRepository(_context);
+
+        // Act
+        var ordered = await repo.GetAvailableReportsAsync("Admin");
+
+        // Assert: Pinned first (REP_MID), then most recently updated (REP_OLD), then newest created (REP_NEW)
+        ordered.Select(r => r.Code).Should().ContainInOrder("REP_MID", "REP_OLD", "REP_NEW");
+    }
+
+    [Fact]
+    public async Task SeedReportingAsync_OnReseed_PreservesPinStatusAndDoesNotBumpUpdatedAt()
+    {
+        // Arrange
+        await ReportingDataSeeder.SeedReportingAsync(_context);
+        var report = await _context.ReportDefinitions.FirstAsync(r => r.Code == "REP_PAYROLL_BUDGET_UTIL");
+        report.SetPinned(true, byAdmin: true);
+        await _context.SaveChangesAsync();
+
+        // Act: Simulate app restart re-seed
+        await ReportingDataSeeder.SeedReportingAsync(_context);
+
+        // Assert
+        var reloaded = await _context.ReportDefinitions.AsNoTracking().FirstAsync(r => r.Code == "REP_PAYROLL_BUDGET_UTIL");
+        reloaded.IsPinned.Should().BeTrue();
+        reloaded.PinnedAt.Should().NotBeNull();
+        reloaded.UpdatedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReportingRepository_GetAvailableReportsAsync_OrdersCustomDisplayOrderAheadOfChronological_WhileKeepingNewReportsOnTop()
+    {
+        // Arrange
+        var r1 = TaxSummary.Domain.Entities.ReportDefinition.Create(
+            "REP_CUSTOM_1", "گزارش اول", "شرح",
+            TaxSummary.Domain.Enums.ReportDomainSource.CustomUploadedDataset,
+            TaxSummary.Domain.Enums.ReportCategory.Operational,
+            TaxSummary.Domain.Enums.ReportType.Tabular, "{}");
+        await Task.Delay(15);
+
+        var r2 = TaxSummary.Domain.Entities.ReportDefinition.Create(
+            "REP_CUSTOM_2", "گزارش دوم", "شرح",
+            TaxSummary.Domain.Enums.ReportDomainSource.CustomUploadedDataset,
+            TaxSummary.Domain.Enums.ReportCategory.Operational,
+            TaxSummary.Domain.Enums.ReportType.Tabular, "{}");
+        await Task.Delay(15);
+
+        // Admin manually puts older r1 before newer r2 via DisplayOrder
+        r1.SetDisplayOrder(1, byAdmin: true);
+        r2.SetDisplayOrder(2, byAdmin: true);
+        // Updating r2 does NOT override Admin's DisplayOrder
+        r2.Update("گزارش دوم بروزشده", "شرح", "{}", null);
+
+        // A brand-new report created later has DisplayOrder == null
+        var rBrandNew = TaxSummary.Domain.Entities.ReportDefinition.Create(
+            "REP_BRAND_NEW", "گزارش جدید", "شرح",
+            TaxSummary.Domain.Enums.ReportDomainSource.CustomUploadedDataset,
+            TaxSummary.Domain.Enums.ReportCategory.Operational,
+            TaxSummary.Domain.Enums.ReportType.Tabular, "{}");
+
+        // A pinned report always stays at the very top regardless of unpinned DisplayOrder
+        var rPinned = TaxSummary.Domain.Entities.ReportDefinition.Create(
+            "REP_PINNED", "گزارش سنجاق‌شده", "شرح",
+            TaxSummary.Domain.Enums.ReportDomainSource.CustomUploadedDataset,
+            TaxSummary.Domain.Enums.ReportCategory.Operational,
+            TaxSummary.Domain.Enums.ReportType.Tabular, "{}");
+        rPinned.SetPinned(true, byAdmin: true);
+
+        await _context.ReportDefinitions.AddRangeAsync(r1, r2, rBrandNew, rPinned);
+        await _context.SaveChangesAsync();
+
+        var repo = new TaxSummary.Infrastructure.Repositories.ReportingRepository(_context);
+
+        // Act
+        var ordered = await repo.GetAvailableReportsAsync("Admin");
+
+        // Assert: Pinned -> Brand new unordered (DisplayOrder == null) -> Admin custom order (1 before 2)
+        ordered.Select(r => r.Code).Should().ContainInOrder("REP_PINNED", "REP_BRAND_NEW", "REP_CUSTOM_1", "REP_CUSTOM_2");
+    }
+
     public void Dispose()
     {
         _context.Dispose();

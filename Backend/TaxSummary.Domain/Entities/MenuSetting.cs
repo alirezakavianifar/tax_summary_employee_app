@@ -123,7 +123,7 @@ public class MenuSetting
         }
         else
         {
-            resolvedRoles = "Admin,OfficeHead,GroupHead,Expert,ITSpecialist,Manager,Employee";
+            resolvedRoles = "Admin,DirectorGeneral,Treasury,OfficeHead,GroupHead,Expert,ITSpecialist,Manager,Employee";
         }
 
         bool isActuallyAdminOnly = adminOnly || !resolvedRoles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -164,11 +164,7 @@ public class MenuSetting
             return false;
 
         var roles = AllowedRoles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return roles.Any(r => 
-            string.Equals(r, role, StringComparison.OrdinalIgnoreCase) ||
-            (string.Equals(role, "Expert", StringComparison.OrdinalIgnoreCase) && string.Equals(r, "Employee", StringComparison.OrdinalIgnoreCase)) ||
-            (string.Equals(role, "OfficeHead", StringComparison.OrdinalIgnoreCase) && string.Equals(r, "Manager", StringComparison.OrdinalIgnoreCase))
-        );
+        return roles.Any(r => string.Equals(r, role, StringComparison.OrdinalIgnoreCase));
     }
 
     public void UpdateRoles(IEnumerable<string> roles, Guid? updatedByUserId = null)
@@ -202,7 +198,7 @@ public class MenuSetting
             else if (!AllowedRoles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Any(r => !string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase)))
             {
-                AllowedRoles = "Admin,OfficeHead,GroupHead,Expert,ITSpecialist,Manager,Employee";
+                AllowedRoles = "Admin,DirectorGeneral,Treasury,OfficeHead,GroupHead,Expert,ITSpecialist,Manager,Employee";
             }
         }
 

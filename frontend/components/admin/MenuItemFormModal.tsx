@@ -29,13 +29,12 @@ import { PORTAL_COLOR_THEMES } from '@/lib/constants/cardThemes'
 import { reportingApi } from '@/lib/api/reporting'
 import { ReportDefinition, DOMAIN_SOURCE_NAMES_FA } from '@/types/reporting'
 import {
-  ALL_GENERAL_ROLES,
-  ORGANIZATIONAL_ROLES,
   getPresetRoles,
   toggleRoleSelection,
   sanitizeRolesSelection,
   type RolePreset,
 } from '@/lib/constants/menuRoles'
+import { useOrganizationalRoles } from '@/hooks/useOrganizationalRoles'
 
 interface MenuItemFormModalProps {
   isOpen: boolean
@@ -81,7 +80,10 @@ export default function MenuItemFormModal({
   const [badgeText, setBadgeText] = useState<string>('')
   const [displayOrder, setDisplayOrder] = useState<number>(10)
   const [isVisible, setIsVisible] = useState(true)
-  const [allowedRoles, setAllowedRoles] = useState<string[]>([...ALL_GENERAL_ROLES])
+  const { organizationalRoles, allGeneralRoleKeys, adminTitle } = useOrganizationalRoles({
+    alwaysRefreshOnMount: true,
+  })
+  const [allowedRoles, setAllowedRoles] = useState<string[]>(() => [...allGeneralRoleKeys])
   const [formError, setFormError] = useState<string | null>(null)
 
   const availableParents = rootModules.filter(
@@ -139,7 +141,7 @@ export default function MenuItemFormModal({
             ? editingItem.allowedRoles
             : editingItem.adminOnly
             ? ['Admin']
-            : ALL_GENERAL_ROLES
+            : allGeneralRoleKeys
         )
       )
     } else {
@@ -158,7 +160,7 @@ export default function MenuItemFormModal({
       setBadgeText('')
       setDisplayOrder(rootModules.length + 1)
       setIsVisible(true)
-      setAllowedRoles([...ALL_GENERAL_ROLES])
+      setAllowedRoles([...allGeneralRoleKeys])
       const repCode = initialReportCode || ''
       setReportCode(repCode)
       setLinkTargetType(repCode || initialParentKey === 'module_reporting' ? 'report' : 'custom')
@@ -217,7 +219,7 @@ export default function MenuItemFormModal({
   if (!isOpen) return null
 
   const applyPreset = (preset: RolePreset) => {
-    setAllowedRoles(getPresetRoles(preset))
+    setAllowedRoles(getPresetRoles(preset, allGeneralRoleKeys))
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -817,9 +819,9 @@ export default function MenuItemFormModal({
             <div className="flex items-center gap-1.5 bg-gray-50 p-2 rounded-xl border border-gray-200 flex-wrap">
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
                 <Shield className="w-3 h-3 text-purple-600" />
-                مدیر ارشد
+                {adminTitle}
               </span>
-              {ORGANIZATIONAL_ROLES.map((roleDef) => {
+              {organizationalRoles.map((roleDef) => {
                 const active = allowedRoles.some(
                   (r) => r.toLowerCase() === roleDef.key.toLowerCase()
                 )
@@ -841,6 +843,27 @@ export default function MenuItemFormModal({
                 )
               })}
             </div>
+            {itemType === 'child' && parentKey && (() => {
+              const selectedParent = rootModules.find(
+                (m) => m.menuKey.toLowerCase() === parentKey.toLowerCase()
+              )
+              if (!selectedParent) return null
+              const parentRoles = selectedParent.allowedRoles && selectedParent.allowedRoles.length > 0
+                ? selectedParent.allowedRoles
+                : (selectedParent.adminOnly ? ['Admin'] : allGeneralRoleKeys)
+              const missingOnParent = allowedRoles.some(
+                (r) => r.toLowerCase() !== 'admin' && !parentRoles.some((pr) => pr.toLowerCase() === r.toLowerCase())
+              )
+              if (selectedParent.isVisible && !missingOnParent) return null
+              return (
+                <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    نقش‌های انتخاب‌شده و وضعیت نمایش ماژول والد («{selectedParent.title}») هنگام ذخیره به صورت خودکار همگام‌سازی خواهند شد تا این زیرمنو برای کاربران مجاز قابل مشاهده باشد.
+                  </span>
+                </div>
+              )
+            })()}
           </div>
 
           {/* Footer Actions */}

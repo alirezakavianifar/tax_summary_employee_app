@@ -365,4 +365,44 @@ public class MenuSettingsServiceTests
         Assert.Equal("/reporting/standard/REP_2", custom.Route);
         Assert.Equal("گزارش به‌روزرسانی شده سنیم", custom.Title);
     }
+
+    [Fact]
+    public async Task UpdateSettingsAsync_PreservesManagerAndEmployeeIndependently_WithoutOfficeHeadOrExpert()
+    {
+        // Arrange
+        var customItem = MenuSetting.Create("custom_sanim", "گزارشات سنیم", "/sanimReports");
+        var settings = DefaultMenuSettings.GetDefaults().Concat(new[] { customItem }).ToList();
+        _mockRepo.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(settings);
+
+        var request = new UpdateMenuSettingsRequestDto
+        {
+            Settings = new List<UpdateMenuSettingItemDto>
+            {
+                new()
+                {
+                    MenuKey = "custom_sanim",
+                    IsVisible = true,
+                    AdminOnly = false,
+                    AllowedRoles = new List<string> { "Admin", "Manager", "Employee" }
+                }
+            }
+        };
+
+        // Act
+        var result = await _service.UpdateSettingsAsync(request, Guid.NewGuid());
+
+        // Assert: Manager and Employee are preserved without requiring OfficeHead or Expert
+        _mockRepo.Verify(r => r.UpdateRangeAsync(
+            It.Is<IEnumerable<MenuSetting>>(list => list.Any(s =>
+                s.MenuKey == "custom_sanim" &&
+                s.AllowedRoles == "Admin,Manager,Employee")),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        var updated = result.First(s => s.MenuKey == "custom_sanim");
+        Assert.Contains("Manager", updated.AllowedRoles);
+        Assert.Contains("Employee", updated.AllowedRoles);
+        Assert.DoesNotContain("OfficeHead", updated.AllowedRoles);
+        Assert.DoesNotContain("Expert", updated.AllowedRoles);
+    }
 }

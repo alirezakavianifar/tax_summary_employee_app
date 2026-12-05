@@ -560,19 +560,6 @@ public static class DbInitializer
             }
         }
 
-        // Clean up legacy Manager role from action_payroll_create_cycle if OfficeHead is not in AllowedRoles
-        var cycleCreateSetting = await context.MenuSettings
-            .FirstOrDefaultAsync(m => m.MenuKey == "action_payroll_create_cycle");
-        if (cycleCreateSetting != null && cycleCreateSetting.AllowedRoles.Contains("Manager") && !cycleCreateSetting.AllowedRoles.Contains("OfficeHead"))
-        {
-            var cleanRoles = cycleCreateSetting.AllowedRoles
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(r => !string.Equals(r, "Manager", StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            cycleCreateSetting.UpdateRoles(cleanRoles);
-            hasModified = true;
-        }
-
         // Backfill default ColorTheme and BadgeText for existing root modules if empty
         var rootModules = await context.MenuSettings
             .Where(m => m.ParentKey == null)
@@ -1392,7 +1379,7 @@ public static class DbInitializer
                 }
             }
 
-            // 7. Ensure ReportDefinitions columns exist (ExpiresAt)
+            // 7. Ensure ReportDefinitions columns exist (ExpiresAt, IsPinned, PinnedAt)
             command.CommandText = "PRAGMA table_info(ReportDefinitions);";
             var reportDefColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using (var reader = await command.ExecuteReaderAsync())
@@ -1408,6 +1395,21 @@ public static class DbInitializer
                 if (!reportDefColumns.Contains("ExpiresAt"))
                 {
                     command.CommandText = "ALTER TABLE ReportDefinitions ADD COLUMN ExpiresAt TEXT NULL;";
+                    await command.ExecuteNonQueryAsync();
+                }
+                if (!reportDefColumns.Contains("IsPinned"))
+                {
+                    command.CommandText = "ALTER TABLE ReportDefinitions ADD COLUMN IsPinned INTEGER NOT NULL DEFAULT 0;";
+                    await command.ExecuteNonQueryAsync();
+                }
+                if (!reportDefColumns.Contains("PinnedAt"))
+                {
+                    command.CommandText = "ALTER TABLE ReportDefinitions ADD COLUMN PinnedAt TEXT NULL;";
+                    await command.ExecuteNonQueryAsync();
+                }
+                if (!reportDefColumns.Contains("DisplayOrder"))
+                {
+                    command.CommandText = "ALTER TABLE ReportDefinitions ADD COLUMN DisplayOrder INTEGER NULL;";
                     await command.ExecuteNonQueryAsync();
                 }
             }

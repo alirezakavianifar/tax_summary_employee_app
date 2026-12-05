@@ -7,7 +7,7 @@ namespace TaxSummary.Domain.Common;
 /// </summary>
 public static class DefaultMenuSettings
 {
-    public const string AllGeneralRoles = "Admin,OfficeHead,GroupHead,Expert,ITSpecialist,Manager,Employee";
+    public const string AllGeneralRoles = "Admin,DirectorGeneral,Treasury,OfficeHead,GroupHead,Expert,ITSpecialist,Manager,Employee";
     public const string AdminOnlyRoles = "Admin";
 
     public static List<MenuSetting> GetDefaults()
@@ -42,12 +42,12 @@ public static class DefaultMenuSettings
             MenuSetting.Create("action_admin_refund_workflow", "تنظیمات گردش کار استرداد", "/admin/refund-workflow", "module_tax_refund", "GitFork", true, true, 6, "پیکربندی مراحل تایید، حذف مراحل و تنظیم نقش‌های مجاز", null, AdminOnlyRoles),
 
             // 5. Executive Reporting & Business Intelligence (BI)
-            MenuSetting.Create("module_reporting", "هوش تجاری و گزارش‌های مدیریتی", "/reporting", null, "BarChart3", true, false, 5, "سامانه جامع گزارش‌های مدیریتی، داشبوردهای عملکردی و گزارش‌ساز پویا", null, "Admin,Manager,Auditor,DirectorGeneral", "amber", "هوش تجاری و نظارت"),
-            MenuSetting.Create("action_reporting_view_dashboard", "داشبورد شاخص‌های کلیدی", "/reporting", "module_reporting", "LayoutDashboard", true, false, 1, "پایش برخط شاخص‌های کلیدی عملکرد، روندهای ماهانه و بودجه", null, "Admin,Manager,Auditor,DirectorGeneral"),
-            MenuSetting.Create("action_reporting_standard_reports", "گزارش‌های استاندارد", "/reporting/standard", "module_reporting", "FileText", true, false, 2, "اجرا و استخراج گزارش‌های آماری و تحلیلی مصوب", null, "Admin,Manager,Auditor,DirectorGeneral"),
+            MenuSetting.Create("module_reporting", "هوش تجاری و گزارش‌های مدیریتی", "/reporting", null, "BarChart3", true, false, 5, "سامانه جامع گزارش‌های مدیریتی، داشبوردهای عملکردی و گزارش‌ساز پویا", null, "Admin,Manager,DirectorGeneral", "amber", "هوش تجاری و نظارت"),
+            MenuSetting.Create("action_reporting_view_dashboard", "داشبورد شاخص‌های کلیدی", "/reporting", "module_reporting", "LayoutDashboard", true, false, 1, "پایش برخط شاخص‌های کلیدی عملکرد، روندهای ماهانه و بودجه", null, "Admin,Manager,DirectorGeneral"),
+            MenuSetting.Create("action_reporting_standard_reports", "گزارش‌های استاندارد", "/reporting/standard", "module_reporting", "FileText", true, false, 2, "اجرا و استخراج گزارش‌های آماری و تحلیلی مصوب", null, "Admin,Manager,DirectorGeneral"),
             MenuSetting.Create("action_reporting_builder", "گزارش‌ساز پویا", "/reporting/builder", "module_reporting", "Sliders", true, false, 3, "طراحی و استخراج کوئری‌های سفارشی چندبعدی", null, "Admin,Manager,DirectorGeneral"),
-            MenuSetting.Create("action_reporting_saved", "الگوها و گزارش‌های ذخیره‌شده", "/reporting/saved", "module_reporting", "BookmarkCheck", true, false, 4, "مشاهده، مدیریت و اجرای سریع فیلترها و گزارش‌های ذخیره‌شده", null, "Admin,Manager,Auditor,DirectorGeneral"),
-            MenuSetting.Create("action_reporting_export", "خروجی اکسل و مستندات", "/reporting", "module_reporting", "Download", true, false, 5, "صدور داده‌ها در قالب فایل اکسل استاندارد با فرمول", null, "Admin,Manager,Auditor,DirectorGeneral"),
+            MenuSetting.Create("action_reporting_saved", "الگوها و گزارش‌های ذخیره‌شده", "/reporting/saved", "module_reporting", "BookmarkCheck", true, false, 4, "مشاهده، مدیریت و اجرای سریع فیلترها و گزارش‌های ذخیره‌شده", null, "Admin,Manager,DirectorGeneral"),
+            MenuSetting.Create("action_reporting_export", "خروجی اکسل و مستندات", "/reporting", "module_reporting", "Download", true, false, 5, "صدور داده‌ها در قالب فایل اکسل استاندارد با فرمول", null, "Admin,Manager,DirectorGeneral"),
             MenuSetting.Create("action_reporting_auditor_metrics", "شاخص‌های عملکرد حسابرسان", "/admin/auditor-metrics", "module_reporting", "Award", true, false, 6, "پیکربندی فرمول‌ها، اوزان و کارنامه ۳۶۰ درجه عملکرد حسابرسان", null, "Admin,Manager,DirectorGeneral"),
             MenuSetting.Create("action_reporting_create_custom_dataset", "ایجاد گزارش جدید از اکسل", "/reporting/standard?modal=upload", "module_reporting", "UploadCloud", true, false, 7, "بارگذاری فایل اکسل، استنتاج خودکار ساختار ستون‌ها و ساخت گزارش پویا", null, "Admin,DirectorGeneral,Manager"),
             MenuSetting.Create("action_reporting_create_sql_report", "ایجاد گزارش زنده از SQL Server", "/reporting/standard?modal=sql-server", "module_reporting", "Database", true, false, 8, "اتصال به پایگاه داده SQL Server، انتخاب جدول یا نما و ساخت گزارش زنده", null, "Admin,DirectorGeneral,Manager"),

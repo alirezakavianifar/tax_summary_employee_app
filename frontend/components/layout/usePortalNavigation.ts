@@ -21,7 +21,7 @@ import {
   ACTION_ROUTE_MAP,
   MODULE_KEY_MAP,
 } from '@/contexts/MenuSettingsContext'
-import { getAuthorizedPortalModules } from '@/lib/modules/portalRegistry'
+import { getAuthorizedPortalModules, PORTAL_MODULES } from '@/lib/modules/portalRegistry'
 import { resolveMenuIcon } from '@/lib/icons/menuIcons'
 import type { MenuSettingItem } from '@/types/menuSettings'
 
@@ -275,7 +275,7 @@ export function usePortalNavigation(options?: UsePortalNavigationOptions) {
       )
     }
 
-    const modules = getAuthorizedPortalModules(user?.role)
+    const modules = settings.length > 0 ? PORTAL_MODULES : getAuthorizedPortalModules(user?.role)
     const builtSections: NavSection[] = []
 
     modules.forEach((mod, index) => {
@@ -289,8 +289,12 @@ export function usePortalNavigation(options?: UsePortalNavigationOptions) {
 
       if (!moduleVisible && !(includeHidden && moduleSetting)) return
 
-      const builtInActions: NavActionItem[] = mod
-        .getAuthorizedActions(user?.role)
+      const candidateActions =
+        settings.length > 0 && !includeHidden
+          ? mod.actions
+          : mod.getAuthorizedActions(user?.role)
+
+      const builtInActions: NavActionItem[] = candidateActions
         .filter((a) => includeHidden || isActionVisible(a.href, mod.id))
         .map((a, actionIndex) => {
           const actionSetting = resolveActionSetting(a.href)
