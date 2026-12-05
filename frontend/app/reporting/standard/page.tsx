@@ -34,6 +34,12 @@ import {
   PinOff,
   GripVertical,
   ListRestart,
+  Users,
+  Wallet,
+  Receipt,
+  Combine,
+  ShieldCheck,
+  Code2,
 } from 'lucide-react'
 import { reportCategoriesApi, ReportCategoryItem } from '@/lib/api/reportCategories'
 import { IconTooltipAction, FloatingTooltipBadge } from '@/components/reporting/IconTooltipAction'
@@ -71,6 +77,15 @@ const CATALOG_HEADER_STORAGE_KEY = 'reporting_standard_catalog_header_expanded'
 const DEFAULT_CATALOG_TITLE = 'کاتالوگ گزارش‌های مصوب و پایگاه‌های داده'
 const DEFAULT_CATALOG_SUBTITLE =
   'مجموعه گزارش‌های استاندارد سازمانی و مجموعه داده‌های بارگذاری شده از اکسل با امکان فیلتر، سفارشی‌سازی و مدیریت چرخه عمر'
+
+const DOMAIN_FALLBACK_ICONS: Record<number, React.ComponentType<{ className?: string }>> = {
+  1: Users,
+  2: Wallet,
+  3: Receipt,
+  4: Combine,
+  5: ShieldCheck,
+  6: FileSpreadsheet,
+}
 
 export default function StandardReportsCatalogPage() {
   const { user } = useAuth()
@@ -843,6 +858,9 @@ export default function StandardReportsCatalogPage() {
               prefersReducedMotion,
               isInactive,
             })
+            const DomainBadgeIcon = categoriesMap[report.domainSource]?.iconName
+              ? resolveMenuIcon(categoriesMap[report.domainSource].iconName!, FolderKanban)
+              : DOMAIN_FALLBACK_ICONS[report.domainSource] || FolderKanban
             const CardCustomIcon = visuals.iconName ? resolveMenuIcon(visuals.iconName, FileSpreadsheet) : null
             const canDragCard = isAdmin && !isInactive && !savingOrder
             const isDragging = draggingCode === report.code
@@ -869,7 +887,7 @@ export default function StandardReportsCatalogPage() {
                 } ${isDragOver ? 'ring-2 ring-indigo-500 border-indigo-400 bg-indigo-50/30' : ''}`}
               >
                 {visuals.showTopBanner && (
-                  <div className={`h-1.5 -mx-5 -mt-5 mb-4 ${visuals.palette.topBannerGradient}`} />
+                  <div className={`h-1.5 -mx-5 -mt-5 mb-4 rounded-t-2xl ${visuals.palette.topBannerGradient}`} />
                 )}
                 <div>
                   {/* Badges */}
@@ -883,15 +901,18 @@ export default function StandardReportsCatalogPage() {
                           draggable={canDragCard}
                           onDragStart={(e) => handleCardDragStart(e, report)}
                           onDragEnd={handleCardDragEnd}
-                          title="برای تغییر ترتیب یا انتقال به دسته‌بندی دیگر، این دستگیره را بکشید و رها کنید"
                           aria-label="جابجایی ترتیب نمایش گزارش با کشیدن و رها کردن"
-                          className={`p-1 rounded-lg border transition-colors shrink-0 select-none ${
+                          className={`group/action relative p-1 rounded-lg border transition-colors shrink-0 select-none ${
                             canDragCard
                               ? 'border-slate-200 bg-slate-50 text-slate-400 hover:text-amber-700 hover:bg-amber-50 hover:border-amber-300 cursor-grab active:cursor-grabbing'
                               : 'border-slate-100 bg-slate-50/50 text-slate-300 cursor-not-allowed'
                           }`}
                         >
                           <GripVertical className="w-3.5 h-3.5" />
+                          <FloatingTooltipBadge
+                            placement="bottom"
+                            label="کشیدن و رها کردن برای تغییر ترتیب"
+                          />
                         </div>
                       )}
                       {CardCustomIcon && (
@@ -899,74 +920,97 @@ export default function StandardReportsCatalogPage() {
                           <CardCustomIcon className="w-3.5 h-3.5" />
                         </span>
                       )}
-                      <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 truncate" dir="ltr">
-                        {report.code}
-                      </span>
+                      <IconTooltipAction
+                        asStatus
+                        size="xs"
+                        tooltipPlacement="bottom"
+                        label={report.code}
+                        className="bg-slate-100 text-slate-600 border border-slate-200"
+                      >
+                        <Code2 className="w-3.5 h-3.5" />
+                      </IconTooltipAction>
                     </div>
 
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1 shrink-0">
                       {report.isPinned && (
-                        <span
-                          className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border bg-amber-100 text-amber-800 border-amber-300"
-                          title={
+                        <IconTooltipAction
+                          asStatus
+                          size="xs"
+                          tooltipPlacement="bottom"
+                          label={
                             report.pinnedAt
                               ? `سنجاق شده در ${formatIsoToJalali(report.pinnedAt, true)}`
                               : 'سنجاق شده در بالای فهرست'
                           }
+                          className="bg-amber-100 text-amber-800 border border-amber-300"
                         >
-                          <Pin className="w-2.5 h-2.5 shrink-0" />
-                          <span>سنجاق‌شده</span>
-                        </span>
+                          <Pin className="w-3.5 h-3.5" />
+                        </IconTooltipAction>
                       )}
                       {isInactive && (
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                        <IconTooltipAction
+                          asStatus
+                          size="xs"
+                          tooltipPlacement="bottom"
+                          label={report.isExpired ? 'بایگانی (انقضای مهلت)' : 'بایگانی شده'}
+                          className={`border ${
                             report.isExpired
                               ? 'bg-rose-50 text-rose-700 border-rose-300'
                               : 'bg-slate-200 text-slate-700 border-slate-300'
                           }`}
                         >
-                          {report.isExpired ? 'بایگانی (انقضای مهلت)' : 'بایگانی شده'}
-                        </span>
+                          <Archive className="w-3.5 h-3.5" />
+                        </IconTooltipAction>
                       )}
 
                       {!isInactive && report.expiresAt && (
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 ${
+                        <IconTooltipAction
+                          asStatus
+                          size="xs"
+                          tooltipPlacement="bottom"
+                          label={`${formatRemainingTtl(report.expiresAt)} — مهلت اعتبار تا ${formatIsoToJalali(report.expiresAt, true)}`}
+                          className={`border ${
                             isExpiringSoon(report.expiresAt)
                               ? 'bg-amber-100 text-amber-800 border-amber-300 animate-pulse'
                               : 'bg-blue-50 text-blue-700 border-blue-200'
                           }`}
-                          title={`مهلت اعتبار گزارش تا: ${formatIsoToJalali(report.expiresAt, true)}`}
                         >
-                          <Clock className="w-3 h-3 shrink-0" />
-                          <span>{formatRemainingTtl(report.expiresAt)}</span>
-                        </span>
+                          <Clock className="w-3.5 h-3.5" />
+                        </IconTooltipAction>
                       )}
 
                       {isSqlServer && (
-                        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full border bg-blue-50 text-blue-700 border-blue-200">
+                        <IconTooltipAction
+                          asStatus
+                          size="xs"
+                          tooltipPlacement="bottom"
+                          label="SQL Server زنده"
+                          className="bg-blue-50 text-blue-700 border border-blue-200"
+                        >
                           {visuals.showLiveBeacon ? (
-                            <span className="relative flex h-2 w-2 shrink-0">
+                            <span className="relative flex h-2.5 w-2.5 shrink-0">
                               <span
                                 className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${visuals.palette.liveDotPing}`}
                               />
                               <span
-                                className={`relative inline-flex rounded-full h-2 w-2 ${visuals.palette.liveDotBg}`}
+                                className={`relative inline-flex rounded-full h-2.5 w-2.5 ${visuals.palette.liveDotBg}`}
                               />
                             </span>
                           ) : (
-                            <Database className="w-2.5 h-2.5 shrink-0" />
+                            <Database className="w-3.5 h-3.5" />
                           )}
-                          <span>SQL Server زنده</span>
-                        </span>
+                        </IconTooltipAction>
                       )}
 
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${visuals.palette.badgeTint}`}
+                      <IconTooltipAction
+                        asStatus
+                        size="xs"
+                        tooltipPlacement="bottom"
+                        label={domainName}
+                        className={`border ${visuals.palette.badgeTint}`}
                       >
-                        {domainName}
-                      </span>
+                        <DomainBadgeIcon className="w-3.5 h-3.5" />
+                      </IconTooltipAction>
                     </div>
                   </div>
 
@@ -982,28 +1026,43 @@ export default function StandardReportsCatalogPage() {
 
                 {/* Footer details & Actions */}
                 <div className="pt-3 border-t border-slate-100 flex flex-col gap-3 mt-auto">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-slate-400">
-                    {(report.updatedAt || report.createdAt) && (
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                    {(report.updatedAt || report.createdAt) ? (
                       <span
-                        className="flex items-center gap-1 text-slate-600 font-medium whitespace-nowrap"
-                        title={
-                          report.updatedAt
-                            ? `آخرین بروزرسانی: ${formatIsoToJalali(report.updatedAt, true)} | تاریخ ایجاد: ${formatIsoToJalali(report.createdAt, true)}`
-                            : `تاریخ ایجاد گزارش: ${formatIsoToJalali(report.createdAt, true)}`
-                        }
+                        tabIndex={0}
+                        className="group/action relative flex items-center gap-1 text-slate-600 font-medium whitespace-nowrap rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40"
                       >
                         <Calendar className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                         <span>{formatIsoToJalali(report.updatedAt || report.createdAt, true)}</span>
+                        <FloatingTooltipBadge
+                          label={
+                            report.updatedAt
+                              ? `آخرین بروزرسانی: ${formatIsoToJalali(report.updatedAt, true)} | تاریخ ایجاد: ${formatIsoToJalali(report.createdAt, true)}`
+                              : `تاریخ ایجاد گزارش: ${formatIsoToJalali(report.createdAt, true)}`
+                          }
+                        />
                       </span>
+                    ) : (
+                      <span />
                     )}
-                    <span className="flex items-center gap-1 whitespace-nowrap">
-                      <Columns className="w-3.5 h-3.5 shrink-0" />
-                      {toPersianDigits(report.columns?.length || 0)} ستون
-                    </span>
-                    <span className="flex items-center gap-1 whitespace-nowrap">
-                      <Layers className="w-3.5 h-3.5 shrink-0" />
-                      {categoryName}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <IconTooltipAction
+                        asStatus
+                        size="xs"
+                        label={`${toPersianDigits(report.columns?.length || 0)} ستون`}
+                        className="bg-slate-100 text-slate-600 border border-slate-200"
+                      >
+                        <Columns className="w-3.5 h-3.5" />
+                      </IconTooltipAction>
+                      <IconTooltipAction
+                        asStatus
+                        size="xs"
+                        label={categoryName}
+                        className="bg-slate-100 text-slate-600 border border-slate-200"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                      </IconTooltipAction>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">

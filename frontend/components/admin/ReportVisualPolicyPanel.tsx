@@ -16,6 +16,7 @@ import {
   ArrowLeft,
   Calendar,
   Columns,
+  Code2,
 } from 'lucide-react'
 import type {
   ReportVisualPolicy,
@@ -32,6 +33,7 @@ import {
   type ReportOriginKind,
 } from '@/lib/constants/reportVisuals'
 import { resolveMenuIcon } from '@/lib/icons/menuIcons'
+import { IconTooltipAction } from '@/components/reporting/IconTooltipAction'
 
 interface ReportVisualPolicyPanelProps {
   policy: ReportVisualPolicy
@@ -579,7 +581,7 @@ export function ReportVisualPolicyPanel({
               className={`group relative rounded-2xl border transition-all duration-200 flex flex-col justify-between ${previewVisuals.cardContainerClass}`}
             >
               {previewVisuals.showTopBanner && (
-                <div className={`h-1.5 w-full ${previewVisuals.palette.topBannerGradient}`} />
+                <div className={`h-1.5 w-full rounded-t-2xl ${previewVisuals.palette.topBannerGradient}`} />
               )}
               <div className="p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -587,16 +589,25 @@ export function ReportVisualPolicyPanel({
                     <span className={`p-1.5 rounded-lg border ${previewVisuals.palette.iconBg}`}>
                       <PreviewIcon className="w-3.5 h-3.5" />
                     </span>
-                    <span
-                      className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 truncate"
-                      dir="ltr"
+                    <IconTooltipAction
+                      asStatus
+                      size="xs"
+                      tooltipPlacement="bottom"
+                      label={activeTabMeta.sampleCode}
+                      className="bg-slate-100 text-slate-600 border border-slate-200"
                     >
-                      {activeTabMeta.sampleCode}
-                    </span>
+                      <Code2 className="w-3.5 h-3.5" />
+                    </IconTooltipAction>
                   </div>
 
                   {previewVisuals.showLiveBeacon && (
-                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full border bg-blue-50 text-blue-700 border-blue-200">
+                    <IconTooltipAction
+                      asStatus
+                      size="xs"
+                      tooltipPlacement="bottom"
+                      label="SQL Server زنده"
+                      className="bg-blue-50 text-blue-700 border border-blue-200"
+                    >
                       <span className="relative flex h-2 w-2">
                         <span
                           className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${previewVisuals.palette.liveDotPing}`}
@@ -605,8 +616,7 @@ export function ReportVisualPolicyPanel({
                           className={`relative inline-flex rounded-full h-2 w-2 ${previewVisuals.palette.liveDotBg}`}
                         />
                       </span>
-                      <span>زنده</span>
-                    </span>
+                    </IconTooltipAction>
                   )}
                 </div>
 
@@ -616,14 +626,18 @@ export function ReportVisualPolicyPanel({
 
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1">
-                      <Calendar className="w-3 h-3" />
+                    <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
+                      <Calendar className="w-3 h-3 text-amber-600" />
                       ۱۴۰۵/۰۹/۱۱
                     </span>
-                    <span className="inline-flex items-center gap-1">
+                    <IconTooltipAction
+                      asStatus
+                      size="xs"
+                      label="۲۲ ستون"
+                      className="bg-slate-100 text-slate-600 border border-slate-200"
+                    >
                       <Columns className="w-3 h-3" />
-                      ۲۲ ستون
-                    </span>
+                    </IconTooltipAction>
                   </div>
                   <span
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold transition-colors ${previewVisuals.palette.runButton}`}

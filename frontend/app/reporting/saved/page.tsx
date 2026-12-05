@@ -12,6 +12,7 @@ import {
 import { useBranding } from '@/contexts/BrandingContext'
 import { resolveEffectiveReportVisuals } from '@/lib/constants/reportVisuals'
 import { resolveMenuIcon } from '@/lib/icons/menuIcons'
+import { IconTooltipAction } from '@/components/reporting/IconTooltipAction'
 import {
   BookmarkCheck,
   Play,
@@ -22,6 +23,7 @@ import {
   AlertCircle,
   PlusCircle,
   Columns3,
+  Code2,
 } from 'lucide-react'
 
 export default function SavedReportsPage() {
@@ -152,52 +154,71 @@ export default function SavedReportsPage() {
               } ${visuals.entranceAnimation ? 'animate-report-fade-up' : ''}`}
             >
               {visuals.showTopBanner && (
-                <div className={`h-1.5 -mx-5 -mt-5 mb-4 ${visuals.palette.topBannerGradient}`} />
+                <div className={`h-1.5 -mx-5 -mt-5 mb-4 rounded-t-2xl ${visuals.palette.topBannerGradient}`} />
               )}
               <div>
-                <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
-                  <div className="flex items-center gap-1.5">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <span className={`p-1 rounded-lg border shrink-0 ${visuals.palette.iconBg}`}>
                       <PresetIcon className="w-3.5 h-3.5" />
                     </span>
-                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
-                      {preset.reportCode}
-                    </span>
-                    {isPivotPreset && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-                        <Columns3 className="w-3 h-3" />
-                        جدول محوری (Pivot)
-                      </span>
-                    )}
+                    <IconTooltipAction
+                      asStatus
+                      size="xs"
+                      tooltipPlacement="bottom"
+                      label={preset.reportCode}
+                      className="bg-slate-100 text-slate-600 border border-slate-200"
+                    >
+                      <Code2 className="w-3.5 h-3.5" />
+                    </IconTooltipAction>
                   </div>
 
-                  {preset.isSharedWithOffice && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
-                      <Share2 className="w-3 h-3" />
-                      اشتراک با همکاران اداره
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {isPivotPreset && (
+                      <IconTooltipAction
+                        asStatus
+                        size="xs"
+                        tooltipPlacement="bottom"
+                        label="جدول محوری (Pivot)"
+                        className="bg-amber-50 text-amber-800 border border-amber-200"
+                      >
+                        <Columns3 className="w-3.5 h-3.5" />
+                      </IconTooltipAction>
+                    )}
+
+                    {preset.isSharedWithOffice && (
+                      <IconTooltipAction
+                        asStatus
+                        size="xs"
+                        tooltipPlacement="bottom"
+                        label="اشتراک با همکاران اداره"
+                        className="bg-teal-50 text-teal-700 border border-teal-200"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                      </IconTooltipAction>
+                    )}
+                  </div>
                 </div>
 
                 <h3 className={`font-extrabold text-sm text-slate-800 mb-2 leading-snug ${visuals.palette.titleHover} transition-colors`}>
                   {preset.presetName}
                 </h3>
 
-                <div className="text-[11px] text-slate-400 flex items-center gap-1 mb-4">
-                  <Calendar className="w-3 h-3" />
-                  <span>تاریخ ثبت: {new Date(preset.createdAt).toLocaleDateString('fa-IR')}</span>
+                <div className="text-[11px] text-slate-500 flex items-center gap-1 mb-4">
+                  <Calendar className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>{new Date(preset.createdAt).toLocaleDateString('fa-IR')}</span>
                 </div>
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-between mt-auto">
-                <button
-                  type="button"
+                <IconTooltipAction
+                  label="حذف الگو"
+                  ariaLabel={`حذف الگوی ${preset.presetName}`}
                   onClick={() => handleDelete(preset.id, preset.presetName)}
-                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                  title="حذف الگو"
+                  className="text-slate-500 bg-slate-50 hover:text-rose-600 hover:bg-rose-50"
                 >
                   <Trash2 className="w-4 h-4" />
-                </button>
+                </IconTooltipAction>
 
                 <Link
                   href={targetHref}

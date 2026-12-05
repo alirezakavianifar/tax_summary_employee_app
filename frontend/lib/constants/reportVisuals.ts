@@ -471,7 +471,7 @@ export function resolveEffectiveReportVisuals(options: {
       case 'left-accent':
         return `${palette.cardTint} ${palette.leftAccentBorder}`
       case 'top-banner':
-        return `${palette.cardTint} overflow-hidden`
+        return palette.cardTint
       default:
         return palette.cardTint
     }

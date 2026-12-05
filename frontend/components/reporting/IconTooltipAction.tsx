@@ -5,6 +5,8 @@ import Link from 'next/link'
 
 export interface FloatingTooltipBadgeProps {
   label: string
+  /** Preferred vertical placement relative to the `group/action` trigger. */
+  placement?: 'top' | 'bottom'
   /** Show tooltip whenever a child control (e.g. a `<select>`) is focused. */
   showOnFocusWithin?: boolean
   /** Optional class override for positioning or visibility suppression (e.g. while a menu is open). */
@@ -12,24 +14,32 @@ export interface FloatingTooltipBadgeProps {
 }
 
 /**
- * Dark pill tooltip anchored above a `group/action` parent trigger on hover or keyboard focus.
+ * Dark pill tooltip anchored above or below a `group/action` parent trigger on hover or keyboard focus.
  */
 export function FloatingTooltipBadge({
   label,
+  placement = 'top',
   showOnFocusWithin = false,
   className = '',
 }: FloatingTooltipBadgeProps) {
+  const isBottom = placement === 'bottom'
+  const positionClasses = isBottom
+    ? 'top-full mt-2 -translate-y-1 group-hover/action:translate-y-0 group-focus-visible/action:translate-y-0'
+    : 'bottom-full mb-2 translate-y-1 group-hover/action:translate-y-0 group-focus-visible/action:translate-y-0'
   const focusWithinClasses = showOnFocusWithin
     ? 'group-focus-within/action:opacity-100 group-focus-within/action:translate-y-0'
     : ''
+  const arrowClasses = isBottom
+    ? 'bottom-full border-b-slate-900'
+    : 'top-full border-t-slate-900'
 
   return (
     <span
       role="tooltip"
-      className={`pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold whitespace-nowrap shadow-lg opacity-0 translate-y-1 group-hover/action:opacity-100 group-hover/action:translate-y-0 group-focus-visible/action:opacity-100 group-focus-visible/action:translate-y-0 ${focusWithinClasses} transition-all duration-150 z-40 ${className}`}
+      className={`pointer-events-none absolute left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold whitespace-nowrap shadow-lg opacity-0 group-hover/action:opacity-100 group-focus-visible/action:opacity-100 ${positionClasses} ${focusWithinClasses} transition-all duration-150 z-40 ${className}`}
     >
       {label}
-      <span className="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-slate-900" />
+      <span className={`absolute left-1/2 -translate-x-1/2 border-4 border-transparent ${arrowClasses}`} />
     </span>
   )
 }
@@ -38,7 +48,8 @@ export interface IconTooltipActionProps {
   label: string
   ariaLabel?: string
   ariaExpanded?: boolean
-  size?: 'sm' | 'md'
+  size?: 'xs' | 'sm' | 'md'
+  tooltipPlacement?: 'top' | 'bottom'
   className: string
   children: React.ReactNode
   onClick?: () => void
@@ -56,6 +67,7 @@ export function IconTooltipAction({
   ariaLabel,
   ariaExpanded,
   size = 'sm',
+  tooltipPlacement = 'top',
   className,
   children,
   onClick,
@@ -63,10 +75,15 @@ export function IconTooltipAction({
   asStatus = false,
   disabled = false,
 }: IconTooltipActionProps) {
-  const sizeClass = size === 'md' ? 'w-9 h-9' : 'w-8 h-8'
-  const baseClass = `group/action relative inline-flex items-center justify-center ${sizeClass} rounded-xl transition-all shrink-0 focus:outline-none focus-visible:ring-2`
+  const sizeClass =
+    size === 'md'
+      ? 'w-9 h-9 rounded-xl'
+      : size === 'xs'
+      ? 'w-7 h-7 rounded-lg'
+      : 'w-8 h-8 rounded-xl'
+  const baseClass = `group/action relative inline-flex items-center justify-center ${sizeClass} transition-all shrink-0 focus:outline-none focus-visible:ring-2`
 
-  const tooltip = <FloatingTooltipBadge label={label} />
+  const tooltip = <FloatingTooltipBadge label={label} placement={tooltipPlacement} />
 
   if (asStatus) {
     return (
