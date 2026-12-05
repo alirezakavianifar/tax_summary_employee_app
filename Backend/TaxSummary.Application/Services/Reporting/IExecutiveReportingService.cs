@@ -129,4 +129,29 @@ public interface IExecutiveReportingService
         string reportCode,
         int categoryId,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// دریافت خلاصه و فهرست هشدارهای بروزرسانی و انقضای گزارش‌ها برای مدیر سامانه
+    /// </summary>
+    Task<Result<AdminReportFreshnessSummaryDto>> GetAdminFreshnessAlertsAsync(
+        string? userRole,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// تایید بروزرسانی یا بازبینی گزارش و بازنشانی شمارنده تازگی داده‌ها توسط مدیر سامانه
+    /// </summary>
+    Task<Result<ReportDefinitionDto>> MarkReportRefreshedAsync(
+        string reportCode,
+        MarkReportRefreshedRequestDto? request,
+        string? userRole,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// تنظیم دوره بروزرسانی مورد انتظار، معافیت یا تعویق موقت هشدار گزارش توسط مدیر سامانه
+    /// </summary>
+    Task<Result<ReportDefinitionDto>> UpdateReportFreshnessSettingsAsync(
+        string reportCode,
+        UpdateReportFreshnessSettingsRequestDto request,
+        string? userRole,
+        CancellationToken ct = default);
 }

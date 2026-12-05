@@ -1,5 +1,6 @@
 import { apiClient } from './client'
 import type {
+  ReportFreshnessPolicy,
   ReportVisualPolicy,
   SystemSettingsDto,
   UpdateSystemSettingsPayload,
@@ -65,6 +66,15 @@ export const systemSettingsApi = {
    */
   async updateReportVisualPolicy(policy: ReportVisualPolicy): Promise<SystemSettingsDto> {
     const response = await apiClient.put<SystemSettingsDto>('/system-settings/report-visual-policy', policy)
+    return response.data
+  },
+
+  /**
+   * Updates global report freshness & staleness notification policy defaults.
+   * Requires Admin role.
+   */
+  async updateReportFreshnessPolicy(policy: ReportFreshnessPolicy): Promise<SystemSettingsDto> {
+    const response = await apiClient.put<SystemSettingsDto>('/system-settings/report-freshness-policy', policy)
     return response.data
   },
 

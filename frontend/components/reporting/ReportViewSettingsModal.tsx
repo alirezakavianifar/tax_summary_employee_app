@@ -1,8 +1,10 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
-import { X, LayoutGrid, Save, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { X, LayoutGrid, Save, Loader2, AlertCircle, CheckCircle2, Clock } from 'lucide-react'
 import { reportingApi } from '@/lib/api/reporting'
+import { useAuth } from '@/contexts/AuthContext'
+import { useReportAlerts } from '@/contexts/ReportAlertsContext'
 import type { ReportDefinition, ReportViewSettings } from '@/types/reporting'
 import {
   DEFAULT_REPORT_VIEW_SETTINGS,
@@ -22,8 +24,13 @@ export function ReportViewSettingsModal({
   onClose,
   onSaved,
 }: ReportViewSettingsModalProps) {
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'Admin'
+  const { refreshAlerts } = useReportAlerts()
   const [viewSettings, setViewSettings] = useState<ReportViewSettings>(DEFAULT_REPORT_VIEW_SETTINGS)
+  const [freshnessIntervalDraft, setFreshnessIntervalDraft] = useState<string>('')
   const [isSaving, setIsSaving] = useState(false)
+  const [isMarkingRefreshed, setIsMarkingRefreshed] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
@@ -34,6 +41,11 @@ export function ReportViewSettingsModal({
         ...(report.viewSettings || {}),
         actorMode: report.viewSettings?.actorMode || 'auto',
       })
+      setFreshnessIntervalDraft(
+        report.freshness?.refreshIntervalDays != null
+          ? String(report.freshness.refreshIntervalDays)
+          : ''
+      )
       setError(null)
       setSuccess(null)
     }
@@ -45,8 +57,16 @@ export function ReportViewSettingsModal({
     try {
       setIsSaving(true)
       setError(null)
-      const updated = await reportingApi.updateViewSettings(report.code, viewSettings)
-      setSuccess('تنظیمات نمایش تب‌های گزارش با موفقیت ذخیره شد.')
+      let updated = await reportingApi.updateViewSettings(report.code, viewSettings)
+      if (isAdmin) {
+        const nextInterval = freshnessIntervalDraft === '' ? null : Number(freshnessIntervalDraft)
+        updated = await reportingApi.updateReportFreshnessSettings(report.code, {
+          refreshIntervalDays: nextInterval,
+          clearRefreshInterval: freshnessIntervalDraft === '',
+        })
+        await refreshAlerts(true)
+      }
+      setSuccess('تنظیمات نمایش و پایش تازگی گزارش با موفقیت ذخیره شد.')
       if (onSaved) onSaved(updated)
       setTimeout(() => {
         onClose()
@@ -108,6 +128,51 @@ export function ReportViewSettingsModal({
             sourceKind={report.sourceKind || 'System'}
             accentColor="amber"
           />
+
+          {isAdmin && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                <Clock className="h-4 w-4 text-amber-600" />
+                <span>پایش تازگی و چرخه بروزرسانی گزارش</span>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <select
+                  value={freshnessIntervalDraft}
+                  onChange={(e) => setFreshnessIntervalDraft(e.target.value)}
+                  className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 focus:border-amber-500 focus:outline-hidden"
+                >
+                  <option value="">دوره پیش‌فرض سراسری سامانه</option>
+                  <option value="7">هر ۷ روز (هفتگی)</option>
+                  <option value="14">هر ۱۴ روز (دو هفته‌ای)</option>
+                  <option value="30">هر ۳۰ روز (ماهانه)</option>
+                  <option value="90">هر ۹۰ روز (فصلی)</option>
+                  <option value="0">معاف از هشدار قدیمی‌شدن</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={isMarkingRefreshed}
+                  onClick={async () => {
+                    try {
+                      setIsMarkingRefreshed(true)
+                      setError(null)
+                      const updated = await reportingApi.markReportRefreshed(report.code)
+                      await refreshAlerts(true)
+                      if (onSaved) onSaved(updated)
+                      setSuccess('گزارش به عنوان بروزرسانی‌شده تایید شد.')
+                    } catch (err: any) {
+                      setError(err?.response?.data?.error || 'خطا در تایید بروزرسانی گزارش')
+                    } finally {
+                      setIsMarkingRefreshed(false)
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 px-3 py-2 text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>تایید بروزرسانی اکنون</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-5 py-3.5">

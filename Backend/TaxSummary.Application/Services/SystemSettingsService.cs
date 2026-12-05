@@ -272,6 +272,47 @@ public class SystemSettingsService : ISystemSettingsService
         }
     }
 
+    public async Task<Result<SystemSettingsDto>> UpdateReportFreshnessPolicyAsync(
+        ReportFreshnessPolicyDto policy,
+        string? updatedBy,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            if (policy == null)
+            {
+                return Result.Failure<SystemSettingsDto>("پیکربندی پایش تازگی گزارش‌ها نامعتبر است");
+            }
+
+            var sanitized = SanitizeReportFreshnessPolicy(policy);
+            var serialized = JsonSerializer.Serialize(sanitized, CamelJsonOptions);
+            if (serialized.Length > 2000)
+            {
+                return Result.Failure<SystemSettingsDto>("حجم پیکربندی پایش تازگی گزارش‌ها بیش از حد مجاز است");
+            }
+
+            var setting = await _repository.GetOrCreateDefaultAsync(cancellationToken);
+            setting.UpdateReportFreshnessPolicy(serialized, updatedBy);
+
+            await _repository.UpdateAsync(setting, cancellationToken);
+            _logger.LogInformation(
+                "Report freshness policy updated by {UpdatedBy}: Enabled={Enabled}, Excel={ExcelDays}d, Sql={SqlDays}d, System={SysDays}d",
+                updatedBy ?? "Unknown",
+                sanitized.Enabled,
+                sanitized.ExcelDefaultIntervalDays,
+                sanitized.SqlServerDefaultIntervalDays,
+                sanitized.SystemDefaultIntervalDays);
+
+            var dto = MapToDto(setting);
+            return Result.Success(dto);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "خطا در بروزرسانی تنظیمات پایش تازگی گزارش‌ها");
+            return Result.Failure<SystemSettingsDto>("خطا در ذخیره‌سازی تنظیمات پایش تازگی گزارش‌ها");
+        }
+    }
+
     public async Task<Result<SystemSettingsDto>> UpdateLogoAsync(
         IFormFile logoFile,
         string? updatedBy,
@@ -346,7 +387,40 @@ public class SystemSettingsService : ISystemSettingsService
         }
         dto.ReportVisualPolicy = ParseReportVisualPolicy(setting.ReportVisualPolicyJson);
         dto.ReportVisualPolicyJson = JsonSerializer.Serialize(dto.ReportVisualPolicy, CamelJsonOptions);
+        dto.ReportFreshnessPolicy = ParseReportFreshnessPolicy(setting.ReportFreshnessPolicyJson);
+        dto.ReportFreshnessPolicyJson = JsonSerializer.Serialize(dto.ReportFreshnessPolicy, CamelJsonOptions);
         return dto;
+    }
+
+    public static ReportFreshnessPolicyDto ParseReportFreshnessPolicy(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return SanitizeReportFreshnessPolicy(null);
+        }
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<ReportFreshnessPolicyDto>(json, JsonOptions);
+            return SanitizeReportFreshnessPolicy(parsed);
+        }
+        catch
+        {
+            return SanitizeReportFreshnessPolicy(null);
+        }
+    }
+
+    public static ReportFreshnessPolicyDto SanitizeReportFreshnessPolicy(ReportFreshnessPolicyDto? raw)
+    {
+        var src = raw ?? new ReportFreshnessPolicyDto();
+        return new ReportFreshnessPolicyDto
+        {
+            Enabled = src.Enabled,
+            ExcelDefaultIntervalDays = Math.Clamp(src.ExcelDefaultIntervalDays, 0, 3650),
+            SqlServerDefaultIntervalDays = Math.Clamp(src.SqlServerDefaultIntervalDays, 0, 3650),
+            SystemDefaultIntervalDays = Math.Clamp(src.SystemDefaultIntervalDays, 0, 3650),
+            WarningLeadDays = Math.Clamp(src.WarningLeadDays, 0, 90),
+            TtlWarningLeadDays = Math.Clamp(src.TtlWarningLeadDays, 0, 90)
+        };
     }
 
     public static ReportVisualPolicyDto ParseReportVisualPolicy(string? json)

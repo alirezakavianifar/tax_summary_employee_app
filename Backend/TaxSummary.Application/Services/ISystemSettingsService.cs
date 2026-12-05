@@ -12,6 +12,7 @@ public interface ISystemSettingsService
     Task<Result<SystemSettingsDto>> UpdateReportingSubNavAsync(bool isVisible, string? updatedBy, CancellationToken cancellationToken = default);
     Task<Result<SystemSettingsDto>> UpdateReportingCatalogHeaderAsync(string title, string? subtitle, string? updatedBy, CancellationToken cancellationToken = default);
     Task<Result<SystemSettingsDto>> UpdateReportVisualPolicyAsync(ReportVisualPolicyDto policy, string? updatedBy, CancellationToken cancellationToken = default);
+    Task<Result<SystemSettingsDto>> UpdateReportFreshnessPolicyAsync(ReportFreshnessPolicyDto policy, string? updatedBy, CancellationToken cancellationToken = default);
     Task<Result<SystemSettingsDto>> UpdateLogoAsync(IFormFile logoFile, string? updatedBy, CancellationToken cancellationToken = default);
     Task<Result<SystemSettingsDto>> ResetToDefaultsAsync(string? updatedBy, CancellationToken cancellationToken = default);
 }

@@ -274,6 +274,66 @@ public class StandardReportsController : ReportingControllerBase
         return Ok(result.Value);
     }
 
+    /// <summary>
+    /// دریافت فهرست هشدارهای گزارش‌های نیازمند بروزرسانی یا در آستانه انقضا (مخصوص مدیر سامانه)
+    /// </summary>
+    [HttpGet("admin-freshness-alerts")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(AdminReportFreshnessSummaryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<AdminReportFreshnessSummaryDto>> GetAdminFreshnessAlerts(CancellationToken ct)
+    {
+        var role = GetCurrentUserRole();
+        var result = await _reportingService.GetAdminFreshnessAlertsAsync(role, ct);
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// تایید بروزرسانی یا بازبینی گزارش و بازنشانی شمارنده تازگی داده‌ها (مخصوص مدیر سامانه)
+    /// </summary>
+    [HttpPost("{code}/mark-refreshed")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(ReportDefinitionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ReportDefinitionDto>> MarkReportRefreshed(
+        [FromRoute] string code,
+        [FromBody] MarkReportRefreshedRequestDto? request,
+        CancellationToken ct)
+    {
+        var role = GetCurrentUserRole();
+        var result = await _reportingService.MarkReportRefreshedAsync(code, request, role, ct);
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// تنظیم دوره بروزرسانی، معافیت یا تعویق موقت هشدار تازگی گزارش (مخصوص مدیر سامانه)
+    /// </summary>
+    [HttpPatch("{code}/freshness-settings")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(ReportDefinitionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ReportDefinitionDto>> UpdateReportFreshnessSettings(
+        [FromRoute] string code,
+        [FromBody] UpdateReportFreshnessSettingsRequestDto request,
+        CancellationToken ct)
+    {
+        if (request == null)
+            return BadRequest(new { error = "اطلاعات تنظیمات تازگی گزارش ارسال نشده است." });
+
+        var role = GetCurrentUserRole();
+        var result = await _reportingService.UpdateReportFreshnessSettingsAsync(code, request, role, ct);
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
     private async Task LogExecutionMetricAsync(
         string reportCode, 
         long durationMs, 

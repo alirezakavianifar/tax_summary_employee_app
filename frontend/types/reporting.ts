@@ -151,6 +151,7 @@ export interface ReportDefinition {
   defaultPivotConfig?: PivotQueryRequest | null
   viewSettings?: ReportViewSettings | null
   resolvedCapabilities?: ResolvedReportCapabilities
+  freshness?: ReportFreshnessStatus | null
 }
 
 export interface ReportColumnMetadata {
@@ -474,4 +475,65 @@ export interface SavedTablePresetEnvelope {
 export interface ReportOrderItem {
   code: string
   displayOrder: number
+}
+
+export type ReportFreshnessLevel =
+  | 'healthy'
+  | 'due_soon'
+  | 'stale'
+  | 'expiring_soon'
+  | 'critical'
+  | 'snoozed'
+  | 'exempt'
+
+export interface ReportFreshnessStatus {
+  level: ReportFreshnessLevel
+  effectiveReferenceDate: string
+  lastDataRefreshedAt?: string | null
+  refreshIntervalDays?: number | null
+  effectiveIntervalDays: number
+  ageDays: number
+  daysUntilStale?: number | null
+  daysUntilExpiry?: number | null
+  freshnessSnoozedUntil?: string | null
+  isSnoozed: boolean
+  needsAttention: boolean
+  reasons: string[]
+  recommendedActions: string[]
+}
+
+export interface AdminReportFreshnessAlertItem {
+  code: string
+  title: string
+  domainSource: ReportDomainSource
+  sourceKind: 'System' | 'Excel' | 'SqlServer'
+  createdAt: string
+  updatedAt?: string | null
+  expiresAt?: string | null
+  freshness: ReportFreshnessStatus
+}
+
+export interface AdminReportFreshnessSummary {
+  totalActiveReports: number
+  criticalCount: number
+  staleCount: number
+  expiringSoonCount: number
+  dueSoonCount: number
+  snoozedCount: number
+  actionRequiredCount: number
+  policy: import('./systemSettings').ReportFreshnessPolicy
+  alerts: AdminReportFreshnessAlertItem[]
+}
+
+export interface MarkReportRefreshedRequest {
+  refreshIntervalDays?: number | null
+  clearRefreshInterval?: boolean
+  extendValidityDays?: number | null
+}
+
+export interface UpdateReportFreshnessSettingsRequest {
+  refreshIntervalDays?: number | null
+  clearRefreshInterval?: boolean
+  snoozeDays?: number | null
+  clearSnooze?: boolean
 }

@@ -25,7 +25,10 @@ import {
   Code2,
 } from 'lucide-react'
 import { customDatasetApi } from '@/lib/api/customDataset'
+import { reportingApi } from '@/lib/api/reporting'
 import { sqlServerReportApi } from '@/lib/api/sqlServerReport'
+import { ExcelDatasetUpdateModal } from '@/components/reporting/ExcelDatasetUpdateModal'
+import { useReportAlerts } from '@/contexts/ReportAlertsContext'
 import { reportCategoriesApi, ReportCategoryItem } from '@/lib/api/reportCategories'
 import { toggleRoleSelection } from '@/lib/constants/menuRoles'
 import { useOrganizationalRoles } from '@/hooks/useOrganizationalRoles'
@@ -81,6 +84,10 @@ export function ReportTweakDrawer({
   const [defaultSortField, setDefaultSortField] = useState<string>('')
   const [defaultSortDescending, setDefaultSortDescending] = useState(true)
   const [validityExtensionDays, setValidityExtensionDays] = useState<number | null | 'remove'>(null)
+  const [freshnessIntervalDraft, setFreshnessIntervalDraft] = useState<string>('')
+  const [isUpdatingFreshness, setIsUpdatingFreshness] = useState(false)
+  const [isExcelUpdateOpen, setIsExcelUpdateOpen] = useState(false)
+  const { refreshAlerts } = useReportAlerts()
   const [categories, setCategories] = useState<ReportCategoryItem[]>([])
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null)
 
@@ -110,10 +117,17 @@ export function ReportTweakDrawer({
     setErrorMessage(null)
     setSuccessMessage(null)
     try {
-      const [data, cats] = await Promise.all([
+      const [data, cats, catalogList] = await Promise.all([
         customDatasetApi.getConfig(code),
         reportCategoriesApi.getActive().catch(() => [] as ReportCategoryItem[]),
+        reportingApi.getCatalog(undefined, true).catch(() => []),
       ])
+      const matchedCatalog = catalogList.find((r) => r.code.toUpperCase() === code.toUpperCase())
+      if (matchedCatalog?.freshness?.refreshIntervalDays != null) {
+        setFreshnessIntervalDraft(String(matchedCatalog.freshness.refreshIntervalDays))
+      } else {
+        setFreshnessIntervalDraft('')
+      }
       setConfig(data)
       setReportTitle(data.title || '')
       setReportDescription(data.description || '')
@@ -257,6 +271,14 @@ export function ReportTweakDrawer({
 
     try {
       await customDatasetApi.tweakReport(reportCode, payload)
+      if (isAdmin) {
+        const nextInterval = freshnessIntervalDraft === '' ? null : Number(freshnessIntervalDraft)
+        await reportingApi.updateReportFreshnessSettings(reportCode, {
+          refreshIntervalDays: nextInterval,
+          clearRefreshInterval: freshnessIntervalDraft === '',
+        })
+        await refreshAlerts(true)
+      }
       setSuccessMessage('تنظیمات گزارش با موفقیت ذخیره و اعمال شد.')
       if (onSaved) onSaved()
       setTimeout(() => {
@@ -277,6 +299,7 @@ export function ReportTweakDrawer({
     try {
       const res = await sqlServerReportApi.syncSchema(reportCode)
       setColumns(res.columns)
+      await refreshAlerts(true)
       if (onSaved) onSaved()
       setSuccessMessage(
         `همگام‌سازی ستون‌ها انجام شد (${toPersianDigits(res.addedCount)} ستون جدید افزوده و ${toPersianDigits(res.removedCount)} ستون حذف‌شده پاک گردید).`
@@ -795,28 +818,136 @@ export function ReportTweakDrawer({
                     )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-4 text-xs sm:grid-cols-3">
-                    <div className="rounded-lg bg-slate-50 p-3">
-                      <span className="text-slate-400 block mb-1">نام جدول در SQLite:</span>
-                      <span className="font-mono font-bold text-slate-800" dir="ltr">
-                        {config?.datasetTableName}
-                      </span>
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-4 text-xs sm:grid-cols-3">
+                      <div className="rounded-lg bg-slate-50 p-3">
+                        <span className="text-slate-400 block mb-1">نام جدول در SQLite:</span>
+                        <span className="font-mono font-bold text-slate-800" dir="ltr">
+                          {config?.datasetTableName}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 p-3">
+                        <span className="text-slate-400 block mb-1">تعداد کل رکوردها:</span>
+                        <span className="font-bold text-emerald-700 text-sm">
+                          {toPersianDigits(config?.totalRowCount || 0)} رکورد
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 p-3">
+                        <span className="text-slate-400 block mb-1">فایل اولیه بارگذاری:</span>
+                        <span className="font-bold text-slate-700 truncate block">
+                          {config?.originalFileName || '-'}
+                        </span>
+                      </div>
                     </div>
-                    <div className="rounded-lg bg-slate-50 p-3">
-                      <span className="text-slate-400 block mb-1">تعداد کل رکوردها:</span>
-                      <span className="font-bold text-emerald-700 text-sm">
-                        {toPersianDigits(config?.totalRowCount || 0)} رکورد
-                      </span>
-                    </div>
-                    <div className="rounded-lg bg-slate-50 p-3">
-                      <span className="text-slate-400 block mb-1">فایل اولیه بارگذاری:</span>
-                      <span className="font-bold text-slate-700 truncate block">
-                        {config?.originalFileName || '-'}
-                      </span>
-                    </div>
+
+                    {isAdmin && (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                        <div className="text-xs">
+                          <span className="font-bold text-emerald-900 block">
+                            بروزرسانی داده‌ها با فایل اکسل جدید
+                          </span>
+                          <span className="text-[11px] text-emerald-700">
+                            امکان جایگزینی کامل جدول یا افزودن ردیف‌های جدید از اکسل
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setIsExcelUpdateOpen(true)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition-colors cursor-pointer shadow-xs"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          <span>جایگزینی / افزودن اکسل</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
+
+              {/* Freshness Cadence & Admin Quick Refresh */}
+              {isAdmin && (
+                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-800">
+                      چرخه بروزرسانی و پایش تازگی گزارش
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      تعیین دوره مجاز برای دریافت هشدار قدیمی‌شدن، یا ثبت تایید دستی بروزرسانی گزارش
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs items-end">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        دوره مورد انتظار بروزرسانی:
+                      </label>
+                      <select
+                        value={freshnessIntervalDraft}
+                        onChange={(e) => setFreshnessIntervalDraft(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 focus:border-purple-500 focus:outline-hidden"
+                      >
+                        <option value="">پیش‌فرض سراسری سامانه</option>
+                        <option value="7">هر ۷ روز (هفتگی)</option>
+                        <option value="14">هر ۱۴ روز (دو هفته‌ای)</option>
+                        <option value="30">هر ۳۰ روز (ماهانه)</option>
+                        <option value="90">هر ۹۰ روز (فصلی)</option>
+                        <option value="180">هر ۱۸۰ روز (شش‌ماهه)</option>
+                        <option value="0">معاف از هشدار قدیمی‌شدن (گزارش تاریخی)</option>
+                      </select>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isUpdatingFreshness}
+                        onClick={async () => {
+                          if (!reportCode) return
+                          try {
+                            setIsUpdatingFreshness(true)
+                            setErrorMessage(null)
+                            await reportingApi.markReportRefreshed(reportCode)
+                            await refreshAlerts(true)
+                            if (onSaved) onSaved()
+                            setSuccessMessage('گزارش به عنوان بروزرسانی‌شده تایید و شمارنده بازنشانی شد.')
+                          } catch (err: any) {
+                            setErrorMessage(err?.response?.data?.error || 'خطا در تایید بروزرسانی گزارش')
+                          } finally {
+                            setIsUpdatingFreshness(false)
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 px-3 py-2 text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>تایید بروزرسانی اکنون</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isUpdatingFreshness}
+                        onClick={async () => {
+                          if (!reportCode) return
+                          try {
+                            setIsUpdatingFreshness(true)
+                            setErrorMessage(null)
+                            await reportingApi.updateReportFreshnessSettings(reportCode, { snoozeDays: 7 })
+                            await refreshAlerts(true)
+                            if (onSaved) onSaved()
+                            setSuccessMessage('هشدار این گزارش به ۷ روز آینده موکول شد.')
+                          } catch (err: any) {
+                            setErrorMessage(err?.response?.data?.error || 'خطا در تعویق هشدار گزارش')
+                          } finally {
+                            setIsUpdatingFreshness(false)
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 px-3 py-2 text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>تعویق ۷ روزه</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* TTL and Expiration Lifecycle */}
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -1009,6 +1140,18 @@ export function ReportTweakDrawer({
           </button>
         </div>
       </div>
+
+      <ExcelDatasetUpdateModal
+        isOpen={isExcelUpdateOpen}
+        reportCode={reportCode}
+        reportTitle={reportTitle}
+        onClose={() => setIsExcelUpdateOpen(false)}
+        onUpdated={() => {
+          if (reportCode) loadConfig(reportCode)
+          refreshAlerts(true)
+          if (onSaved) onSaved()
+        }}
+      />
     </div>
   )
 }

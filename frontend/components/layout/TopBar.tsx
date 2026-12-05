@@ -17,6 +17,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext'
 import { useBranding } from '@/contexts/BrandingContext'
 import { useMenuSettings } from '@/contexts/MenuSettingsContext'
+import { AdminReportAlertsBell } from '@/components/reporting/AdminReportAlertsBell'
 import {
   getRolePersianName,
   getUserDisplayName,
@@ -148,8 +149,9 @@ export default function TopBar({
           )}
         </div>
 
-        {/* Left side (RTL End): User Profile / Login Button */}
+        {/* Left side (RTL End): Admin Alerts Bell + User Profile / Login Button */}
         <div className="flex items-center gap-2 flex-shrink-0">
+          {isAuthenticated && <AdminReportAlertsBell />}
           {isAuthenticated ? (
             <div className="relative" ref={userMenuRef}>
               <button

@@ -6,9 +6,10 @@ import { useRouter } from 'next/navigation';
 import * as authApi from '@/lib/api/auth';
 import { tokenManager } from '@/lib/api/tokenManager';
 import { getApiUrl } from '@/lib/api/config';
-import { AuthContextType, User, LoginRequest } from '@/types/auth';
+import { AuthContextType, User, LoginRequest, LoginResponse } from '@/types/auth';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+let initRefreshInFlight: Promise<LoginResponse> | null = null;
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
@@ -25,9 +26,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     localStorage.removeItem('accessToken');
                 }
 
-                // Attempt silent refresh via HttpOnly cookie
+                // Only attempt silent refresh when a client session hint exists
+                const hasSessionHint =
+                    typeof window !== 'undefined' &&
+                    Boolean(Cookies.get('accessToken') || localStorage.getItem('user'));
+
+                if (!hasSessionHint) {
+                    tokenManager.clearAccessToken();
+                    setAccessToken(null);
+                    setUser(null);
+                    return;
+                }
+
+                // Attempt silent refresh via HttpOnly cookie (deduplicated across StrictMode double-mounts)
                 try {
-                    const response = await authApi.refreshToken();
+                    if (!initRefreshInFlight) {
+                        initRefreshInFlight = authApi.refreshToken().finally(() => {
+                            initRefreshInFlight = null;
+                        });
+                    }
+                    const response = await initRefreshInFlight;
                     tokenManager.setAccessToken(response.accessToken);
                     setAccessToken(response.accessToken);
                     setUser(response.user);

@@ -40,6 +40,10 @@ import {
   Combine,
   ShieldCheck,
   Code2,
+  BellRing,
+  RefreshCw,
+  Settings,
+  EyeOff,
 } from 'lucide-react'
 import { reportCategoriesApi, ReportCategoryItem } from '@/lib/api/reportCategories'
 import { IconTooltipAction, FloatingTooltipBadge } from '@/components/reporting/IconTooltipAction'
@@ -49,10 +53,13 @@ import { SqlServerReportModal } from '@/components/reporting/SqlServerReportModa
 import { ReportTweakDrawer } from '@/components/reporting/ReportTweakDrawer'
 import { ReportViewSettingsModal } from '@/components/reporting/ReportViewSettingsModal'
 import { DeleteReportModal } from '@/components/reporting/DeleteReportModal'
+import { ExcelDatasetUpdateModal } from '@/components/reporting/ExcelDatasetUpdateModal'
+import { ReportFreshnessPolicyModal } from '@/components/reporting/ReportFreshnessPolicyModal'
 import { toPersianDigits, formatIsoToJalali } from '@/lib/jalali'
 import { useAuth } from '@/contexts/AuthContext'
 import { useBranding } from '@/contexts/BrandingContext'
 import { useMenuSettings } from '@/contexts/MenuSettingsContext'
+import { useReportAlerts } from '@/contexts/ReportAlertsContext'
 import { menuSettingsApi } from '@/lib/api/menuSettings'
 import { resolveEffectiveReportVisuals } from '@/lib/constants/reportVisuals'
 import { resolveMenuIcon } from '@/lib/icons/menuIcons'
@@ -88,9 +95,10 @@ const DOMAIN_FALLBACK_ICONS: Record<number, React.ComponentType<{ className?: st
 }
 
 export default function StandardReportsCatalogPage() {
-  const { user } = useAuth()
+  const { user, isAuthenticated, isLoading: authLoading } = useAuth()
   const isAdmin = user?.role === 'Admin'
   const { branding, updateReportingCatalogHeader, reportVisualPolicy, prefersReducedMotion } = useBranding()
+  const { refreshAlerts } = useReportAlerts()
 
   const catalogTitle = branding.reportingCatalogTitle?.trim() || DEFAULT_CATALOG_TITLE
   const catalogSubtitle = branding.reportingCatalogSubtitle ?? DEFAULT_CATALOG_SUBTITLE
@@ -143,9 +151,13 @@ export default function StandardReportsCatalogPage() {
   const [categories, setCategories] = useState<ReportCategoryItem[]>([])
   const [selectedSource, setSelectedSource] = useState<number | undefined>(undefined)
   const [searchTerm, setSearchTerm] = useState<string>('')
-  const [sortBy, setSortBy] = useState<'default' | 'newest' | 'oldest' | 'title'>('default')
+  const [sortBy, setSortBy] = useState<'default' | 'newest' | 'oldest' | 'oldest_refresh' | 'title'>('default')
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [isHeaderExpanded, setIsHeaderExpanded] = useState<boolean>(true)
+  const [isAlertBannerDismissed, setIsAlertBannerDismissed] = useState<boolean>(false)
+  const [isPolicyModalOpen, setIsPolicyModalOpen] = useState<boolean>(false)
+  const [excelUpdateReport, setExcelUpdateReport] = useState<ReportDefinition | null>(null)
+  const [freshnessBusyCode, setFreshnessBusyCode] = useState<string | null>(null)
 
   useEffect(() => {
     try {
@@ -449,8 +461,9 @@ export default function StandardReportsCatalogPage() {
   }
 
   useEffect(() => {
+    if (authLoading || !isAuthenticated) return
     loadCatalog()
-  }, [selectedSource, isAdmin])
+  }, [selectedSource, isAdmin, isAuthenticated, authLoading])
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -460,16 +473,59 @@ export default function StandardReportsCatalogPage() {
       } else if (params.get('modal') === 'sql-server' && canCreateSqlReport) {
         setIsSqlModalOpen(true)
       }
+      if (params.get('filter') === 'needs-update' && isAdmin) {
+        setSelectedSource(-2)
+        setSortBy('oldest_refresh')
+      }
+      const highlightParam = params.get('highlight')
+      if (highlightParam) {
+        setSearchTerm(highlightParam)
+      }
     }
-  }, [canCreateReport, canCreateSqlReport])
+  }, [canCreateReport, canCreateSqlReport, isAdmin])
 
   const activeCount = reports.filter((r) => r.isActive).length
   const inactiveCount = reports.filter((r) => !r.isActive).length
+  const needsUpdateCount = reports.filter((r) => r.isActive && r.freshness?.needsAttention).length
+
+  const handleQuickMarkRefreshed = async (report: ReportDefinition) => {
+    try {
+      setFreshnessBusyCode(report.code)
+      const updated = await reportingApi.markReportRefreshed(report.code)
+      setReports((prev) => prev.map((r) => (r.code === updated.code ? updated : r)))
+      await refreshAlerts(true)
+      setCategoryMoveToast(`گزارش «${report.title}» به عنوان بروزرسانی‌شده تایید شد.`)
+      setTimeout(() => setCategoryMoveToast(null), 3000)
+    } catch (err: any) {
+      setPinErrorMessage(err?.response?.data?.error || 'خطا در تایید بروزرسانی گزارش')
+    } finally {
+      setFreshnessBusyCode(null)
+    }
+  }
+
+  const handleQuickExemptReport = async (report: ReportDefinition) => {
+    try {
+      setFreshnessBusyCode(report.code)
+      const updated = await reportingApi.updateReportFreshnessSettings(report.code, {
+        refreshIntervalDays: 0,
+      })
+      setReports((prev) => prev.map((r) => (r.code === updated.code ? updated : r)))
+      await refreshAlerts(true)
+      setCategoryMoveToast(`گزارش «${report.title}» از هشدار قدیمی‌شدن معاف شد.`)
+      setTimeout(() => setCategoryMoveToast(null), 3000)
+    } catch (err: any) {
+      setPinErrorMessage(err?.response?.data?.error || 'خطا در معاف‌سازی گزارش')
+    } finally {
+      setFreshnessBusyCode(null)
+    }
+  }
 
   const filteredReports = reports.filter((r) => {
     // Tab filter
     if (selectedSource === -1) {
       if (r.isActive) return false
+    } else if (selectedSource === -2) {
+      if (!r.isActive || !r.freshness?.needsAttention) return false
     } else {
       if (!r.isActive) return false
       if (selectedSource !== undefined && r.domainSource !== selectedSource) return false
@@ -487,6 +543,13 @@ export default function StandardReportsCatalogPage() {
 
   const getEffectiveTimestamp = (r: ReportDefinition) => {
     const iso = r.updatedAt || r.createdAt
+    if (!iso) return 0
+    const ms = new Date(iso).getTime()
+    return Number.isNaN(ms) ? 0 : ms
+  }
+
+  const getFreshnessReferenceTimestamp = (r: ReportDefinition) => {
+    const iso = r.freshness?.effectiveReferenceDate || r.updatedAt || r.createdAt
     if (!iso) return 0
     const ms = new Date(iso).getTime()
     return Number.isNaN(ms) ? 0 : ms
@@ -518,6 +581,14 @@ export default function StandardReportsCatalogPage() {
     }
     if (sortBy === 'oldest') {
       const diff = getEffectiveTimestamp(a) - getEffectiveTimestamp(b)
+      if (diff !== 0) return diff
+      return a.title.localeCompare(b.title, 'fa')
+    }
+    if (sortBy === 'oldest_refresh') {
+      const attentionDiff =
+        Number(Boolean(b.freshness?.needsAttention)) - Number(Boolean(a.freshness?.needsAttention))
+      if (attentionDiff !== 0) return attentionDiff
+      const diff = getFreshnessReferenceTimestamp(a) - getFreshnessReferenceTimestamp(b)
       if (diff !== 0) return diff
       return a.title.localeCompare(b.title, 'fa')
     }
@@ -687,7 +758,7 @@ export default function StandardReportsCatalogPage() {
               <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <select
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as 'default' | 'newest' | 'oldest' | 'title')}
+                onChange={(e) => setSortBy(e.target.value as 'default' | 'newest' | 'oldest' | 'oldest_refresh' | 'title')}
                 aria-label="مرتب‌سازی گزارش‌ها"
                 className="bg-transparent font-bold text-slate-700 text-xs focus:outline-none cursor-pointer"
               >
@@ -696,6 +767,7 @@ export default function StandardReportsCatalogPage() {
                 </option>
                 <option value="newest">جدیدترین (آخرین بروزرسانی)</option>
                 <option value="oldest">قدیمی‌ترین</option>
+                <option value="oldest_refresh">نیازمند بروزرسانی (قدیمی‌ترین داده)</option>
                 <option value="title">عنوان (الفبا)</option>
               </select>
               <FloatingTooltipBadge label="مرتب‌سازی" showOnFocusWithin />
@@ -789,10 +861,61 @@ export default function StandardReportsCatalogPage() {
         isAdmin={isAdmin}
         totalActiveCount={activeCount}
         inactiveCount={inactiveCount}
+        needsUpdateCount={needsUpdateCount}
         draggingReportCode={draggingCode}
         onDropReportToCategory={handleDropReportToCategory}
         onCategoriesChanged={handleCategoriesChanged}
       />
+
+      {/* Admin Freshness & Expiration Alert Summary Banner */}
+      {isAdmin && needsUpdateCount > 0 && !isAlertBannerDismissed && (
+        <div className="bg-gradient-to-l from-amber-50 via-rose-50/60 to-white border border-amber-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-amber-100 text-amber-700 border border-amber-200 shrink-0">
+              <BellRing className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-black text-slate-800">
+                پایش سلامت کاتالوگ: {toPersianDigits(needsUpdateCount)} گزارش فعال در آستانه قدیمی‌شدن یا انقضای اعتبار هستند
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                می‌توانید داده‌های اکسل را جایگزین کنید، ستون‌های SQL Server را همگام‌سازی نمایید، یا گزارش‌های تاریخی را معاف کنید.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {selectedSource !== -2 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSource(-2)
+                  setSortBy('oldest_refresh')
+                }}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-600 text-white hover:bg-amber-700 transition-colors shadow-2xs cursor-pointer"
+              >
+                نمایش گزارش‌های نیازمند بروزرسانی
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsPolicyModalOpen(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              <Settings className="w-3.5 h-3.5 text-amber-600" />
+              <span>تنظیمات آستانه</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsAlertBannerDismissed(true)}
+              aria-label="بستن اعلان"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Category Move Toast */}
       {categoryMoveToast && (
@@ -1037,19 +1160,77 @@ export default function StandardReportsCatalogPage() {
 
                 {/* Footer details & Actions */}
                 <div className="pt-3 border-t border-slate-100 flex flex-col gap-3 mt-auto">
+                  {isAdmin && report.freshness && !isInactive && report.freshness.needsAttention && (
+                    <div
+                      className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-2 ${
+                        report.freshness.level === 'critical'
+                          ? 'bg-rose-50 border-rose-200 text-rose-800'
+                          : 'bg-amber-50 border-amber-200 text-amber-800'
+                      }`}
+                    >
+                      <span className="truncate">
+                        {toPersianDigits(report.freshness.reasons[0] || 'نیازمند بروزرسانی')}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {isExcel && (
+                          <button
+                            type="button"
+                            onClick={() => setExcelUpdateReport(report)}
+                            title="بارگذاری فایل اکسل جدید"
+                            className="p-1 rounded-lg bg-white/80 hover:bg-emerald-600 hover:text-white text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
+                          >
+                            <UploadCloud className="w-3 h-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={freshnessBusyCode === report.code}
+                          onClick={() => handleQuickMarkRefreshed(report)}
+                          title="تایید بروزرسانی و بازنشانی شمارنده"
+                          className="p-1 rounded-lg bg-white/80 hover:bg-emerald-600 hover:text-white text-emerald-700 border border-emerald-200 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Check className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={freshnessBusyCode === report.code}
+                          onClick={() => handleQuickExemptReport(report)}
+                          title="معاف‌سازی از هشدار قدیمی‌شدن (گزارش تاریخی)"
+                          className="p-1 rounded-lg bg-white/80 hover:bg-slate-700 hover:text-white text-slate-600 border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <EyeOff className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {isAdmin && report.freshness?.level === 'exempt' && !isInactive && (
+                    <div className="text-[10px] font-semibold text-slate-400 flex items-center gap-1">
+                      <EyeOff className="w-3 h-3" />
+                      <span>معاف از هشدار قدیمی‌شدن</span>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                    {(report.updatedAt || report.createdAt) ? (
+                    {(report.freshness?.effectiveReferenceDate || report.updatedAt || report.createdAt) ? (
                       <span
                         tabIndex={0}
                         className="group/action relative flex items-center gap-1 text-slate-600 font-medium whitespace-nowrap rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40"
                       >
                         <Calendar className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <span>{formatIsoToJalali(report.updatedAt || report.createdAt, true)}</span>
+                        <span>
+                          {formatIsoToJalali(
+                            report.freshness?.effectiveReferenceDate || report.updatedAt || report.createdAt,
+                            true
+                          )}
+                        </span>
                         <FloatingTooltipBadge
                           label={
-                            report.updatedAt
-                              ? `آخرین بروزرسانی: ${formatIsoToJalali(report.updatedAt, true)} | تاریخ ایجاد: ${formatIsoToJalali(report.createdAt, true)}`
-                              : `تاریخ ایجاد گزارش: ${formatIsoToJalali(report.createdAt, true)}`
+                            report.freshness?.lastDataRefreshedAt
+                              ? `آخرین بروزرسانی داده: ${formatIsoToJalali(report.freshness.lastDataRefreshedAt, true)} | ایجاد: ${formatIsoToJalali(report.createdAt, true)}`
+                              : report.updatedAt
+                                ? `آخرین بروزرسانی: ${formatIsoToJalali(report.updatedAt, true)} | تاریخ ایجاد: ${formatIsoToJalali(report.createdAt, true)}`
+                                : `تاریخ ایجاد گزارش: ${formatIsoToJalali(report.createdAt, true)}`
                           }
                         />
                       </span>
@@ -1202,6 +1383,7 @@ export default function StandardReportsCatalogPage() {
         onClose={() => setIsUploadModalOpen(false)}
         onReportCreated={() => {
           loadCatalog()
+          refreshAlerts(true)
         }}
         onOpenTweakStudio={(code) => {
           setTweakReportCode(code)
@@ -1214,6 +1396,7 @@ export default function StandardReportsCatalogPage() {
         onClose={() => setIsSqlModalOpen(false)}
         onReportCreated={() => {
           loadCatalog()
+          refreshAlerts(true)
         }}
         onOpenTweakStudio={(code) => {
           setTweakReportCode(code)
@@ -1227,6 +1410,7 @@ export default function StandardReportsCatalogPage() {
         onClose={() => setTweakReportCode(null)}
         onSaved={() => {
           loadCatalog()
+          refreshAlerts(true)
         }}
       />
 
@@ -1237,6 +1421,7 @@ export default function StandardReportsCatalogPage() {
         onClose={() => setViewSettingsReport(null)}
         onSaved={(updated) => {
           setReports((prev) => prev.map((r) => (r.code === updated.code ? updated : r)))
+          refreshAlerts(true)
         }}
       />
 
@@ -1248,11 +1433,34 @@ export default function StandardReportsCatalogPage() {
         onDeleted={(code) => {
           setReports((prev) => prev.filter((r) => r.code !== code))
           loadCatalog()
+          refreshAlerts(true)
         }}
         onStatusChanged={(code, newStatus) => {
           setReports((prev) =>
             prev.map((r) => (r.code === code ? { ...r, isActive: newStatus } : r))
           )
+          loadCatalog()
+          refreshAlerts(true)
+        }}
+      />
+
+      {/* Excel Replace/Append Data Update Modal */}
+      <ExcelDatasetUpdateModal
+        isOpen={!!excelUpdateReport}
+        reportCode={excelUpdateReport?.code || null}
+        reportTitle={excelUpdateReport?.title}
+        onClose={() => setExcelUpdateReport(null)}
+        onUpdated={() => {
+          loadCatalog()
+          refreshAlerts(true)
+        }}
+      />
+
+      {/* Global Freshness Policy Settings Modal */}
+      <ReportFreshnessPolicyModal
+        isOpen={isPolicyModalOpen}
+        onClose={() => setIsPolicyModalOpen(false)}
+        onSaved={() => {
           loadCatalog()
         }}
       />

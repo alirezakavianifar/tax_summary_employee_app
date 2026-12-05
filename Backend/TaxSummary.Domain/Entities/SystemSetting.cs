@@ -20,6 +20,7 @@ public class SystemSetting
     public const string DefaultCollapsedMenuExpandMode = "click";
     public const bool DefaultShowReportingSubNav = true;
     public const string DefaultReportVisualPolicyJson = "{\"motionMode\":\"full\",\"respectReducedMotion\":true,\"allowCreatorCustomization\":false,\"allowPresetCustomization\":false,\"allowedThemes\":[\"blue\",\"emerald\",\"purple\",\"amber\",\"rose\",\"cyan\",\"indigo\",\"slate\"],\"allowedEffects\":[\"none\",\"subtle-lift\",\"shimmer\",\"glow\",\"pulse-ring\"],\"enableTableDataBars\":true,\"enableSemanticBadges\":true,\"enableSkeletonLoading\":true,\"enableLiveBeacons\":true,\"enableEntranceAnimation\":true,\"systemDefault\":{\"colorTheme\":\"amber\",\"cardStyle\":\"classic\",\"hoverEffect\":\"subtle-lift\",\"tableDensity\":\"normal\",\"showDataBars\":true,\"semanticBadges\":true,\"rowHighlightMode\":\"zebra\"},\"excelDefault\":{\"colorTheme\":\"emerald\",\"cardStyle\":\"classic\",\"hoverEffect\":\"subtle-lift\",\"tableDensity\":\"normal\",\"showDataBars\":true,\"semanticBadges\":true,\"rowHighlightMode\":\"zebra\"},\"sqlServerDefault\":{\"colorTheme\":\"blue\",\"cardStyle\":\"classic\",\"hoverEffect\":\"subtle-lift\",\"showLiveBeacon\":true,\"tableDensity\":\"normal\",\"showDataBars\":true,\"semanticBadges\":true,\"rowHighlightMode\":\"zebra\"},\"presetDefault\":{\"colorTheme\":\"amber\",\"cardStyle\":\"classic\",\"hoverEffect\":\"subtle-lift\",\"tableDensity\":\"normal\",\"showDataBars\":true,\"semanticBadges\":true,\"rowHighlightMode\":\"zebra\"}}";
+    public const string DefaultReportFreshnessPolicyJson = "{\"enabled\":true,\"excelDefaultIntervalDays\":14,\"sqlServerDefaultIntervalDays\":30,\"systemDefaultIntervalDays\":30,\"warningLeadDays\":3,\"ttlWarningLeadDays\":5}";
 
     public Guid Id { get; private set; }
     public string SettingKey { get; private set; } = DefaultSettingKey;
@@ -37,6 +38,7 @@ public class SystemSetting
     public string CollapsedMenuExpandMode { get; private set; } = DefaultCollapsedMenuExpandMode;
     public bool ShowReportingSubNav { get; private set; } = DefaultShowReportingSubNav;
     public string ReportVisualPolicyJson { get; private set; } = DefaultReportVisualPolicyJson;
+    public string ReportFreshnessPolicyJson { get; private set; } = DefaultReportFreshnessPolicyJson;
     public DateTime UpdatedAt { get; private set; } = DateTime.UtcNow;
     public string? UpdatedBy { get; private set; }
 
@@ -62,6 +64,7 @@ public class SystemSetting
             CollapsedMenuExpandMode = DefaultCollapsedMenuExpandMode,
             ShowReportingSubNav = DefaultShowReportingSubNav,
             ReportVisualPolicyJson = DefaultReportVisualPolicyJson,
+            ReportFreshnessPolicyJson = DefaultReportFreshnessPolicyJson,
             UpdatedAt = DateTime.UtcNow
         };
     }
@@ -153,6 +156,15 @@ public class SystemSetting
         UpdatedBy = updatedBy;
     }
 
+    public void UpdateReportFreshnessPolicy(string? policyJson, string? updatedBy)
+    {
+        ReportFreshnessPolicyJson = string.IsNullOrWhiteSpace(policyJson)
+            ? DefaultReportFreshnessPolicyJson
+            : policyJson.Trim();
+        UpdatedAt = DateTime.UtcNow;
+        UpdatedBy = updatedBy;
+    }
+
     public void UpdateLogo(string logoPath, string? updatedBy)
     {
         if (!string.IsNullOrWhiteSpace(logoPath))
@@ -179,6 +191,7 @@ public class SystemSetting
         CollapsedMenuExpandMode = DefaultCollapsedMenuExpandMode;
         ShowReportingSubNav = DefaultShowReportingSubNav;
         ReportVisualPolicyJson = DefaultReportVisualPolicyJson;
+        ReportFreshnessPolicyJson = DefaultReportFreshnessPolicyJson;
         UpdatedAt = DateTime.UtcNow;
         UpdatedBy = updatedBy;
     }

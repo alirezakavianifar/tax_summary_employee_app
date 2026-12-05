@@ -78,6 +78,11 @@ public class SystemSettingConfiguration : IEntityTypeConfiguration<SystemSetting
             .HasMaxLength(8000)
             .HasDefaultValue(SystemSetting.DefaultReportVisualPolicyJson);
 
+        builder.Property(x => x.ReportFreshnessPolicyJson)
+            .IsRequired()
+            .HasMaxLength(2000)
+            .HasDefaultValue(SystemSetting.DefaultReportFreshnessPolicyJson);
+
         builder.Property(x => x.UpdatedBy)
             .HasMaxLength(150);
     }

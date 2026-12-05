@@ -50,6 +50,15 @@ export interface ReportVisualPolicy {
   categoryBar?: ReportCategoryBarConfig
 }
 
+export interface ReportFreshnessPolicy {
+  enabled: boolean
+  excelDefaultIntervalDays: number
+  sqlServerDefaultIntervalDays: number
+  systemDefaultIntervalDays: number
+  warningLeadDays: number
+  ttlWarningLeadDays: number
+}
+
 export interface SystemSettingsDto {
   id: string
   settingKey: string
@@ -69,6 +78,8 @@ export interface SystemSettingsDto {
   showReportingSubNav?: boolean
   reportVisualPolicyJson?: string
   reportVisualPolicy?: ReportVisualPolicy
+  reportFreshnessPolicyJson?: string
+  reportFreshnessPolicy?: ReportFreshnessPolicy
   updatedAt: string
   updatedBy: string | null
 }

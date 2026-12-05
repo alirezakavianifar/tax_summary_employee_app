@@ -244,5 +244,37 @@ public class SystemSettingsServiceTests
         result.Value.ReportVisualPolicy.SystemDefault.TableDensity.Should().Be("compact");
         _mockRepo.Verify(r => r.UpdateAsync(It.IsAny<SystemSetting>(), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task UpdateReportFreshnessPolicyAsync_ShouldSanitizeAndPersistPolicy()
+    {
+        // Arrange
+        var setting = SystemSetting.CreateDefault();
+        _mockRepo.Setup(r => r.GetOrCreateDefaultAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(setting);
+
+        var policy = new ReportFreshnessPolicyDto
+        {
+            Enabled = true,
+            ExcelDefaultIntervalDays = -5,
+            SqlServerDefaultIntervalDays = 9999,
+            SystemDefaultIntervalDays = 45,
+            WarningLeadDays = 5,
+            TtlWarningLeadDays = 120
+        };
+
+        // Act
+        var result = await _service.UpdateReportFreshnessPolicyAsync(policy, "admin");
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.ReportFreshnessPolicy.Enabled.Should().BeTrue();
+        result.Value.ReportFreshnessPolicy.ExcelDefaultIntervalDays.Should().Be(0);
+        result.Value.ReportFreshnessPolicy.SqlServerDefaultIntervalDays.Should().Be(3650);
+        result.Value.ReportFreshnessPolicy.SystemDefaultIntervalDays.Should().Be(45);
+        result.Value.ReportFreshnessPolicy.WarningLeadDays.Should().Be(5);
+        result.Value.ReportFreshnessPolicy.TtlWarningLeadDays.Should().Be(90);
+        _mockRepo.Verify(r => r.UpdateAsync(It.IsAny<SystemSetting>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
 }
 

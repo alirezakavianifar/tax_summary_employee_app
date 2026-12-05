@@ -168,6 +168,31 @@ public class SystemSettingsController : ControllerBase
     }
 
     /// <summary>
+    /// Updates global report freshness &amp; staleness notification policy defaults.
+    /// Restricted to administrators.
+    /// </summary>
+    [HttpPut("report-freshness-policy")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(SystemSettingsDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<SystemSettingsDto>> UpdateReportFreshnessPolicy(
+        [FromBody] ReportFreshnessPolicyDto request,
+        CancellationToken ct = default)
+    {
+        if (request == null)
+        {
+            return BadRequest(new { error = "درخواست نامعتبر است" });
+        }
+
+        var updatedBy = User.FindFirst(ClaimTypes.Name)?.Value ?? User.FindFirst("username")?.Value;
+        var result = await _systemSettingsService.UpdateReportFreshnessPolicyAsync(request, updatedBy, ct);
+        if (result.IsFailure)
+        {
+            return BadRequest(new { error = result.Error });
+        }
+        return Ok(result.Value);
+    }
+
+    /// <summary>
     /// Uploads a new organization logo image and updates system branding.
     /// Restricted to administrators.
     /// </summary>

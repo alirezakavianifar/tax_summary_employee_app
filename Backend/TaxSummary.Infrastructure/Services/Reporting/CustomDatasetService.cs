@@ -411,6 +411,12 @@ public class CustomDatasetService : ICustomDatasetService
                 roleToSet,
                 newExpiresAt);
 
+            if (!string.IsNullOrWhiteSpace(request.CustomSqlQuery) ||
+                (request.ValidityDays.HasValue && request.ValidityDays.Value > 0))
+            {
+                report.MarkDataRefreshed();
+            }
+
             if (request.DomainSource.HasValue && request.DomainSource.Value > 0)
             {
                 var isValidCategory = await _db.ReportCategories.AnyAsync(c => c.Id == request.DomainSource.Value && c.IsActive, ct);
@@ -502,7 +508,8 @@ public class CustomDatasetService : ICustomDatasetService
             // Update row count in configuration
             config.TotalRowCount += appendedCount;
             var updatedJson = JsonSerializer.Serialize(config, JsonOptions);
-            report.Update(report.Title, report.Description, updatedJson, report.RequiredRole);
+            report.Update(report.Title, report.Description, updatedJson, report.RequiredRole, report.ExpiresAt);
+            report.MarkDataRefreshed();
             await _reportingRepository.UpdateReportDefinitionAsync(report, ct);
 
             ms?.Dispose();
@@ -571,7 +578,8 @@ public class CustomDatasetService : ICustomDatasetService
 
             config.TotalRowCount = newCount;
             var updatedJson = JsonSerializer.Serialize(config, JsonOptions);
-            report.Update(report.Title, report.Description, updatedJson, report.RequiredRole);
+            report.Update(report.Title, report.Description, updatedJson, report.RequiredRole, report.ExpiresAt);
+            report.MarkDataRefreshed();
             await _reportingRepository.UpdateReportDefinitionAsync(report, ct);
 
             ms?.Dispose();

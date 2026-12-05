@@ -8,7 +8,9 @@ using AutoMapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using TaxSummary.Application.DTOs.Branding;
 using TaxSummary.Application.DTOs.Reporting;
+using TaxSummary.Application.Services;
 using TaxSummary.Application.Services.Reporting;
 using TaxSummary.Domain.Common;
 using TaxSummary.Domain.Entities;
@@ -381,6 +383,7 @@ public class ExecutiveReportingService : IExecutiveReportingService
         {
             await _reportingRepository.ArchiveExpiredReportsAsync(ct);
             var reports = await _reportingRepository.GetAvailableReportsAsync(userRole, source, includeInactive, ct);
+            var freshnessPolicy = await GetReportFreshnessPolicyAsync(ct);
             var dtos = _mapper.Map<List<ReportDefinitionDto>>(reports);
 
             foreach (var dto in dtos)
@@ -388,7 +391,7 @@ public class ExecutiveReportingService : IExecutiveReportingService
                 var report = reports.FirstOrDefault(r => r.Id == dto.Id);
                 if (report != null)
                 {
-                    PopulateDtoMetadata(report, dto);
+                    PopulateDtoMetadata(report, dto, freshnessPolicy);
                 }
             }
 
@@ -398,6 +401,203 @@ public class ExecutiveReportingService : IExecutiveReportingService
         {
             return Result.Failure<List<ReportDefinitionDto>>($"خطا در دریافت فهرست گزارش‌ها: {ex.Message}");
         }
+    }
+
+    public async Task<Result<AdminReportFreshnessSummaryDto>> GetAdminFreshnessAlertsAsync(
+        string? userRole,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (!string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase))
+                return Result.Failure<AdminReportFreshnessSummaryDto>("دسترسی به پایش سلامت گزارش‌ها فقط برای مدیر سامانه مجاز است.");
+
+            await _reportingRepository.ArchiveExpiredReportsAsync(ct);
+            var activeReports = await _reportingRepository.GetAvailableReportsAsync("Admin", null, includeInactive: false, ct);
+            var policy = await GetReportFreshnessPolicyAsync(ct);
+            var now = DateTime.UtcNow;
+
+            var alerts = new List<AdminReportFreshnessAlertItemDto>();
+            int criticalCount = 0;
+            int staleCount = 0;
+            int expiringSoonCount = 0;
+            int dueSoonCount = 0;
+            int snoozedCount = 0;
+
+            foreach (var report in activeReports)
+            {
+                var sourceKind = DetermineSourceKind(report);
+                var status = ReportFreshnessEvaluator.Evaluate(report, sourceKind, policy, now);
+
+                switch (status.Level)
+                {
+                    case "critical": criticalCount++; break;
+                    case "stale": staleCount++; break;
+                    case "expiring_soon": expiringSoonCount++; break;
+                    case "due_soon": dueSoonCount++; break;
+                    case "snoozed": snoozedCount++; break;
+                }
+
+                if (status.NeedsAttention)
+                {
+                    alerts.Add(new AdminReportFreshnessAlertItemDto
+                    {
+                        Code = report.Code,
+                        Title = report.Title,
+                        DomainSource = report.DomainSource,
+                        SourceKind = sourceKind,
+                        CreatedAt = DateTime.SpecifyKind(report.CreatedAt, DateTimeKind.Utc),
+                        UpdatedAt = report.UpdatedAt.HasValue ? DateTime.SpecifyKind(report.UpdatedAt.Value, DateTimeKind.Utc) : null,
+                        ExpiresAt = report.ExpiresAt.HasValue ? DateTime.SpecifyKind(report.ExpiresAt.Value, DateTimeKind.Utc) : null,
+                        Freshness = status
+                    });
+                }
+            }
+
+            alerts = alerts
+                .OrderBy(a => ReportFreshnessEvaluator.GetSeverityRank(a.Freshness.Level))
+                .ThenByDescending(a => a.Freshness.AgeDays)
+                .ThenBy(a => a.Freshness.DaysUntilExpiry ?? int.MaxValue)
+                .ThenBy(a => a.Title)
+                .ToList();
+
+            return Result.Success(new AdminReportFreshnessSummaryDto
+            {
+                TotalActiveReports = activeReports.Count,
+                CriticalCount = criticalCount,
+                StaleCount = staleCount,
+                ExpiringSoonCount = expiringSoonCount,
+                DueSoonCount = dueSoonCount,
+                SnoozedCount = snoozedCount,
+                ActionRequiredCount = alerts.Count,
+                Policy = policy,
+                Alerts = alerts
+            });
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure<AdminReportFreshnessSummaryDto>($"خطا در دریافت هشدارهای تازگی گزارش‌ها: {ex.Message}");
+        }
+    }
+
+    public async Task<Result<ReportDefinitionDto>> MarkReportRefreshedAsync(
+        string reportCode,
+        MarkReportRefreshedRequestDto? request,
+        string? userRole,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (!string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase))
+                return Result.Failure<ReportDefinitionDto>("تنها مدیر ارشد سامانه مجاز به تایید بروزرسانی گزارش است.");
+
+            if (string.IsNullOrWhiteSpace(reportCode))
+                return Result.Failure<ReportDefinitionDto>("کد گزارش مشخص نشده است.");
+
+            var report = await _reportingRepository.GetReportDefinitionByCodeAsync(reportCode.Trim().ToUpperInvariant(), ct);
+            if (report == null)
+                return Result.Failure<ReportDefinitionDto>($"گزارش با کد '{reportCode}' یافت نشد.");
+
+            var now = DateTime.UtcNow;
+            report.MarkDataRefreshed(now);
+
+            if (request != null)
+            {
+                if (request.ClearRefreshInterval)
+                {
+                    report.UpdateFreshnessSettings(null, null);
+                }
+                else if (request.RefreshIntervalDays.HasValue)
+                {
+                    report.UpdateFreshnessSettings(request.RefreshIntervalDays.Value, null);
+                }
+
+                if (request.ExtendValidityDays.HasValue)
+                {
+                    if (request.ExtendValidityDays.Value < 0)
+                    {
+                        report.SetExpiration(null);
+                    }
+                    else if (request.ExtendValidityDays.Value > 0)
+                    {
+                        report.SetExpiration(now.AddDays(request.ExtendValidityDays.Value));
+                        if (!report.IsActive)
+                        {
+                            report.SetActive(true, byAdmin: true);
+                        }
+                    }
+                }
+            }
+
+            await _reportingRepository.UpdateReportDefinitionAsync(report, ct);
+
+            var policy = await GetReportFreshnessPolicyAsync(ct);
+            var dto = _mapper.Map<ReportDefinitionDto>(report);
+            PopulateDtoMetadata(report, dto, policy);
+            return Result.Success(dto);
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure<ReportDefinitionDto>($"خطا در ثبت تایید بروزرسانی گزارش: {ex.Message}");
+        }
+    }
+
+    public async Task<Result<ReportDefinitionDto>> UpdateReportFreshnessSettingsAsync(
+        string reportCode,
+        UpdateReportFreshnessSettingsRequestDto request,
+        string? userRole,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (!string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase))
+                return Result.Failure<ReportDefinitionDto>("تنها مدیر ارشد سامانه مجاز به تغییر تنظیمات پایش تازگی گزارش است.");
+
+            if (string.IsNullOrWhiteSpace(reportCode))
+                return Result.Failure<ReportDefinitionDto>("کد گزارش مشخص نشده است.");
+
+            var report = await _reportingRepository.GetReportDefinitionByCodeAsync(reportCode.Trim().ToUpperInvariant(), ct);
+            if (report == null)
+                return Result.Failure<ReportDefinitionDto>($"گزارش با کد '{reportCode}' یافت نشد.");
+
+            var nextInterval = request.ClearRefreshInterval
+                ? null
+                : (request.RefreshIntervalDays.HasValue ? request.RefreshIntervalDays.Value : report.RefreshIntervalDays);
+
+            DateTime? nextSnooze = report.FreshnessSnoozedUntil;
+            if (request.ClearSnooze)
+            {
+                nextSnooze = null;
+            }
+            else if (request.SnoozeDays.HasValue)
+            {
+                nextSnooze = request.SnoozeDays.Value > 0
+                    ? DateTime.UtcNow.AddDays(request.SnoozeDays.Value)
+                    : null;
+            }
+
+            report.UpdateFreshnessSettings(nextInterval, nextSnooze);
+            await _reportingRepository.UpdateReportDefinitionAsync(report, ct);
+
+            var policy = await GetReportFreshnessPolicyAsync(ct);
+            var dto = _mapper.Map<ReportDefinitionDto>(report);
+            PopulateDtoMetadata(report, dto, policy);
+            return Result.Success(dto);
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure<ReportDefinitionDto>($"خطا در ذخیره تنظیمات پایش تازگی گزارش: {ex.Message}");
+        }
+    }
+
+    private async Task<ReportFreshnessPolicyDto> GetReportFreshnessPolicyAsync(CancellationToken ct)
+    {
+        var policyJson = await _db.SystemSettings
+            .AsNoTracking()
+            .Select(s => s.ReportFreshnessPolicyJson)
+            .FirstOrDefaultAsync(ct);
+
+        return SystemSettingsService.ParseReportFreshnessPolicy(policyJson);
     }
 
     public async Task<Result<bool>> ToggleReportStatusAsync(
@@ -1954,7 +2154,10 @@ public class ExecutiveReportingService : IExecutiveReportingService
         };
     }
 
-    internal static void PopulateDtoMetadata(ReportDefinition report, ReportDefinitionDto dto)
+    internal static void PopulateDtoMetadata(
+        ReportDefinition report,
+        ReportDefinitionDto dto,
+        ReportFreshnessPolicyDto? freshnessPolicy = null)
     {
         dto.CreatedAt = DateTime.SpecifyKind(report.CreatedAt, DateTimeKind.Utc);
         if (report.UpdatedAt.HasValue)
@@ -1975,6 +2178,10 @@ public class ExecutiveReportingService : IExecutiveReportingService
         }
 
         dto.ResolvedCapabilities = ResolveCapabilities(report, sourceKind, report.ConfigurationJson, dto.ViewSettings);
+        dto.Freshness = ReportFreshnessEvaluator.Evaluate(
+            report,
+            sourceKind,
+            freshnessPolicy ?? new ReportFreshnessPolicyDto());
     }
 
     internal static string BuildFilterSummary(

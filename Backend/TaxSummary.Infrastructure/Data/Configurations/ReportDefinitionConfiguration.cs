@@ -56,6 +56,15 @@ public class ReportDefinitionConfiguration : IEntityTypeConfiguration<ReportDefi
         builder.Property(r => r.ExpiresAt)
             .IsRequired(false);
 
+        builder.Property(r => r.LastDataRefreshedAt)
+            .IsRequired(false);
+
+        builder.Property(r => r.RefreshIntervalDays)
+            .IsRequired(false);
+
+        builder.Property(r => r.FreshnessSnoozedUntil)
+            .IsRequired(false);
+
         builder.Property(r => r.IsPinned)
             .IsRequired()
             .HasDefaultValue(false);

@@ -687,4 +687,144 @@ public class ExecutiveReportingServiceTests
         Assert.Equal("SqlServer", catalog.Value!.First(r => r.Code == "REP_SQL_IN_6").SourceKind);
         Assert.Equal("Excel", catalog.Value!.First(r => r.Code == "REP_CUSTOM_EXCEL_1").SourceKind);
     }
+
+    [Fact]
+    public void ReportFreshnessEvaluator_ClassifiesStaleDueSoonExpiringSnoozedAndExemptCorrectly()
+    {
+        var now = new DateTime(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc);
+        var policy = new TaxSummary.Application.DTOs.Branding.ReportFreshnessPolicyDto
+        {
+            Enabled = true,
+            ExcelDefaultIntervalDays = 14,
+            SqlServerDefaultIntervalDays = 30,
+            SystemDefaultIntervalDays = 30,
+            WarningLeadDays = 3,
+            TtlWarningLeadDays = 5
+        };
+
+        // 1. Healthy fresh report
+        var fresh = ReportDefinition.Create("REP_FRESH", "گزارش تازه", "توضیح", ReportDomainSource.CustomUploadedDataset, ReportCategory.Operational, ReportType.Tabular, "{}", isSystemReport: false);
+        fresh.MarkDataRefreshed(now.AddDays(-2));
+        var freshStatus = TaxSummary.Application.Services.Reporting.ReportFreshnessEvaluator.Evaluate(fresh, "Excel", policy, now);
+        Assert.Equal("healthy", freshStatus.Level);
+        Assert.False(freshStatus.NeedsAttention);
+
+        // 2. Due soon (12 days old vs 14 day Excel default, lead 3 days)
+        var dueSoon = ReportDefinition.Create("REP_DUE", "گزارش نزدیک موعد", "توضیح", ReportDomainSource.CustomUploadedDataset, ReportCategory.Operational, ReportType.Tabular, "{}", isSystemReport: false);
+        dueSoon.MarkDataRefreshed(now.AddDays(-12));
+        var dueStatus = TaxSummary.Application.Services.Reporting.ReportFreshnessEvaluator.Evaluate(dueSoon, "Excel", policy, now);
+        Assert.Equal("due_soon", dueStatus.Level);
+        Assert.True(dueStatus.NeedsAttention);
+
+        // 3. Stale (20 days old vs 14 day Excel default)
+        var stale = ReportDefinition.Create("REP_STALE", "گزارش قدیمی", "توضیح", ReportDomainSource.CustomUploadedDataset, ReportCategory.Operational, ReportType.Tabular, "{}", isSystemReport: false);
+        stale.MarkDataRefreshed(now.AddDays(-20));
+        var staleStatus = TaxSummary.Application.Services.Reporting.ReportFreshnessEvaluator.Evaluate(stale, "Excel", policy, now);
+        Assert.Equal("stale", staleStatus.Level);
+        Assert.True(staleStatus.NeedsAttention);
+        Assert.Contains("replace_excel", staleStatus.RecommendedActions);
+
+        // 4. Critical (2x overdue)
+        var critical = ReportDefinition.Create("REP_CRIT", "گزارش بحرانی", "توضیح", ReportDomainSource.CustomUploadedDataset, ReportCategory.Operational, ReportType.Tabular, "{}", isSystemReport: false);
+        critical.MarkDataRefreshed(now.AddDays(-35));
+        var critStatus = TaxSummary.Application.Services.Reporting.ReportFreshnessEvaluator.Evaluate(critical, "Excel", policy, now);
+        Assert.Equal("critical", critStatus.Level);
+        Assert.True(critStatus.NeedsAttention);
+
+        // 5. Expiring soon (fresh data, TTL in 3 days)
+        var expiring = ReportDefinition.Create("REP_EXP", "گزارش در آستانه انقضا", "توضیح", ReportDomainSource.CustomUploadedDataset, ReportCategory.Operational, ReportType.Tabular, "{}", isSystemReport: false, expiresAt: now.AddDays(3));
+        expiring.MarkDataRefreshed(now);
+        var expStatus = TaxSummary.Application.Services.Reporting.ReportFreshnessEvaluator.Evaluate(expiring, "SqlServer", policy, now);
+        Assert.Equal("expiring_soon", expStatus.Level);
+        Assert.True(expStatus.NeedsAttention);
+        Assert.Contains("extend_ttl", expStatus.RecommendedActions);
+
+        // 6. Snoozed
+        var snoozed = ReportDefinition.Create("REP_SNOOZE", "گزارش در تعویق", "توضیح", ReportDomainSource.CustomUploadedDataset, ReportCategory.Operational, ReportType.Tabular, "{}", isSystemReport: false);
+        snoozed.MarkDataRefreshed(now.AddDays(-40));
+        snoozed.UpdateFreshnessSettings(null, now.AddDays(5));
+        var snoozeStatus = TaxSummary.Application.Services.Reporting.ReportFreshnessEvaluator.Evaluate(snoozed, "Excel", policy, now);
+        Assert.Equal("snoozed", snoozeStatus.Level);
+        Assert.True(snoozeStatus.IsSnoozed);
+        Assert.False(snoozeStatus.NeedsAttention);
+
+        // 7. Exempt historical report
+        var exempt = ReportDefinition.Create("REP_HIST", "گزارش تاریخی ۱۴۰۳", "توضیح", ReportDomainSource.CustomUploadedDataset, ReportCategory.Operational, ReportType.Tabular, "{}", isSystemReport: false);
+        exempt.MarkDataRefreshed(now.AddDays(-200));
+        exempt.UpdateFreshnessSettings(0, null);
+        var exemptStatus = TaxSummary.Application.Services.Reporting.ReportFreshnessEvaluator.Evaluate(exempt, "SqlServer", policy, now);
+        Assert.Equal("exempt", exemptStatus.Level);
+        Assert.False(exemptStatus.NeedsAttention);
+    }
+
+    [Fact]
+    public async Task AdminFreshnessEndpoints_EnforceAdminRole_AndSupportAlertsMarkRefreshedAndExempt()
+    {
+        var now = DateTime.UtcNow;
+        var staleReport = ReportDefinition.Create(
+            "REP_OLD_ALERT",
+            "گزارش قدیمی تست",
+            "توضیح",
+            ReportDomainSource.CustomUploadedDataset,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            "{\"sourceType\":\"Excel\",\"columns\":[]}",
+            isSystemReport: false);
+        staleReport.MarkDataRefreshed(now.AddDays(-25));
+
+        var freshReport = ReportDefinition.Create(
+            "REP_FRESH_OK",
+            "گزارش بروز تست",
+            "توضیح",
+            ReportDomainSource.CustomUploadedDataset,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            "{\"sourceType\":\"Excel\",\"columns\":[]}",
+            isSystemReport: false);
+        freshReport.MarkDataRefreshed(now.AddDays(-1));
+
+        _reportingRepoMock
+            .Setup(r => r.GetAvailableReportsAsync("Admin", null, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ReportDefinition> { staleReport, freshReport });
+
+        _reportingRepoMock
+            .Setup(r => r.GetReportDefinitionByCodeAsync("REP_OLD_ALERT", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(staleReport);
+
+        var service = new ExecutiveReportingService(
+            _dbContext,
+            _analyticsRepoMock.Object,
+            _reportingRepoMock.Object,
+            _exportServiceMock.Object,
+            _cache,
+            _mapper,
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
+
+        // Non-admin rejected
+        var denied = await service.GetAdminFreshnessAlertsAsync("Expert");
+        Assert.True(denied.IsFailure);
+
+        // Admin receives stale alert
+        var alerts = await service.GetAdminFreshnessAlertsAsync("Admin");
+        Assert.True(alerts.IsSuccess);
+        Assert.Equal(2, alerts.Value!.TotalActiveReports);
+        Assert.Equal(1, alerts.Value.ActionRequiredCount);
+        Assert.Single(alerts.Value.Alerts);
+        Assert.Equal("REP_OLD_ALERT", alerts.Value.Alerts[0].Code);
+
+        // Admin marks refreshed
+        var refreshed = await service.MarkReportRefreshedAsync("REP_OLD_ALERT", null, "Admin");
+        Assert.True(refreshed.IsSuccess);
+        Assert.Equal("healthy", refreshed.Value!.Freshness!.Level);
+        Assert.False(refreshed.Value.Freshness.NeedsAttention);
+
+        // Admin exempts report
+        var exempted = await service.UpdateReportFreshnessSettingsAsync(
+            "REP_OLD_ALERT",
+            new UpdateReportFreshnessSettingsRequestDto { RefreshIntervalDays = 0 },
+            "Admin");
+        Assert.True(exempted.IsSuccess);
+        Assert.Equal("exempt", exempted.Value!.Freshness!.Level);
+    }
 }

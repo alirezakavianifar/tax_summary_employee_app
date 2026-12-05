@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { systemSettingsApi } from '@/lib/api/systemSettings'
 import { getApiUrl } from '@/lib/api/config'
 import type {
+  ReportFreshnessPolicy,
   ReportVisualPolicy,
   SystemSettingsDto,
   UpdateSystemSettingsPayload,
@@ -18,6 +19,7 @@ interface BrandingContextType {
   collapsedMenuExpandMode: 'click' | 'hover'
   showReportingSubNav: boolean
   reportVisualPolicy: ReportVisualPolicy
+  reportFreshnessPolicy: ReportFreshnessPolicy
   prefersReducedMotion: boolean
   loading: boolean
   error: string | null
@@ -28,8 +30,18 @@ interface BrandingContextType {
   setShowReportingSubNav: (visible: boolean) => Promise<void>
   updateReportingCatalogHeader: (title: string, subtitle: string) => Promise<void>
   updateReportVisualPolicy: (policy: ReportVisualPolicy) => Promise<void>
+  updateReportFreshnessPolicy: (policy: ReportFreshnessPolicy) => Promise<void>
   uploadLogo: (file: File) => Promise<void>
   resetBranding: () => Promise<void>
+}
+
+const DEFAULT_REPORT_FRESHNESS_POLICY: ReportFreshnessPolicy = {
+  enabled: true,
+  excelDefaultIntervalDays: 14,
+  sqlServerDefaultIntervalDays: 30,
+  systemDefaultIntervalDays: 30,
+  warningLeadDays: 3,
+  ttlWarningLeadDays: 5,
 }
 
 const DEFAULT_BRANDING: SystemSettingsDto = {
@@ -54,6 +66,7 @@ const DEFAULT_BRANDING: SystemSettingsDto = {
   collapsedMenuExpandMode: 'click',
   showReportingSubNav: true,
   reportVisualPolicy: DEFAULT_REPORT_VISUAL_POLICY,
+  reportFreshnessPolicy: DEFAULT_REPORT_FRESHNESS_POLICY,
   updatedAt: new Date().toISOString(),
   updatedBy: null,
 }
@@ -103,6 +116,14 @@ function normalizeBranding(data: SystemSettingsDto): SystemSettingsDto {
       policy = DEFAULT_REPORT_VISUAL_POLICY
     }
   }
+  let freshnessPolicy = data.reportFreshnessPolicy
+  if (!freshnessPolicy && data.reportFreshnessPolicyJson) {
+    try {
+      freshnessPolicy = JSON.parse(data.reportFreshnessPolicyJson)
+    } catch {
+      freshnessPolicy = DEFAULT_REPORT_FRESHNESS_POLICY
+    }
+  }
   return {
     ...data,
     reportingCatalogTitle: data.reportingCatalogTitle || DEFAULT_BRANDING.reportingCatalogTitle,
@@ -114,6 +135,7 @@ function normalizeBranding(data: SystemSettingsDto): SystemSettingsDto {
     collapsedMenuExpandMode: data.collapsedMenuExpandMode === 'hover' ? 'hover' : 'click',
     showReportingSubNav: data.showReportingSubNav !== false,
     reportVisualPolicy: normalizePolicy(policy),
+    reportFreshnessPolicy: { ...DEFAULT_REPORT_FRESHNESS_POLICY, ...(freshnessPolicy || {}) },
   }
 }
 
@@ -227,6 +249,21 @@ export function BrandingProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
+  const updateReportFreshnessPolicy = useCallback(async (policy: ReportFreshnessPolicy) => {
+    try {
+      setLoading(true)
+      setError(null)
+      const updated = await systemSettingsApi.updateReportFreshnessPolicy(policy)
+      setBranding(normalizeBranding(updated))
+    } catch (err: any) {
+      const msg = err?.response?.data?.error || err?.message || 'خطا در ذخیره تنظیمات پایش تازگی گزارش‌ها'
+      setError(msg)
+      throw new Error(msg)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
   const uploadLogo = useCallback(async (file: File) => {
     try {
       setLoading(true)
@@ -266,6 +303,10 @@ export function BrandingProvider({ children }: { children: React.ReactNode }) {
         collapsedMenuExpandMode: branding.collapsedMenuExpandMode ?? 'click',
         showReportingSubNav: branding.showReportingSubNav !== false,
         reportVisualPolicy: normalizePolicy(branding.reportVisualPolicy),
+        reportFreshnessPolicy: {
+          ...DEFAULT_REPORT_FRESHNESS_POLICY,
+          ...(branding.reportFreshnessPolicy || {}),
+        },
         prefersReducedMotion,
         loading,
         error,
@@ -276,6 +317,7 @@ export function BrandingProvider({ children }: { children: React.ReactNode }) {
         setShowReportingSubNav,
         updateReportingCatalogHeader,
         updateReportVisualPolicy,
+        updateReportFreshnessPolicy,
         uploadLogo,
         resetBranding,
       }}
@@ -293,6 +335,7 @@ export function useBranding(): BrandingContextType {
       collapsedMenuExpandMode: 'click',
       showReportingSubNav: true,
       reportVisualPolicy: DEFAULT_REPORT_VISUAL_POLICY,
+      reportFreshnessPolicy: DEFAULT_REPORT_FRESHNESS_POLICY,
       prefersReducedMotion: false,
       loading: false,
       error: null,
@@ -303,6 +346,7 @@ export function useBranding(): BrandingContextType {
       setShowReportingSubNav: async () => {},
       updateReportingCatalogHeader: async () => {},
       updateReportVisualPolicy: async () => {},
+      updateReportFreshnessPolicy: async () => {},
       uploadLogo: async () => {},
       resetBranding: async () => {},
     }

@@ -56,6 +56,16 @@ public class ReportVisualPolicyDto
     public ReportCategoryBarConfigDto CategoryBar { get; set; } = new();
 }
 
+public class ReportFreshnessPolicyDto
+{
+    public bool Enabled { get; set; } = true;
+    public int ExcelDefaultIntervalDays { get; set; } = 14;
+    public int SqlServerDefaultIntervalDays { get; set; } = 30;
+    public int SystemDefaultIntervalDays { get; set; } = 30;
+    public int WarningLeadDays { get; set; } = 3;
+    public int TtlWarningLeadDays { get; set; } = 5;
+}
+
 public class SystemSettingsDto
 {
     public Guid Id { get; set; }
@@ -76,6 +86,8 @@ public class SystemSettingsDto
     public bool ShowReportingSubNav { get; set; } = true;
     public string ReportVisualPolicyJson { get; set; } = string.Empty;
     public ReportVisualPolicyDto ReportVisualPolicy { get; set; } = new();
+    public string ReportFreshnessPolicyJson { get; set; } = string.Empty;
+    public ReportFreshnessPolicyDto ReportFreshnessPolicy { get; set; } = new();
     public DateTime UpdatedAt { get; set; }
     public string? UpdatedBy { get; set; }
 }

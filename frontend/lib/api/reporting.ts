@@ -17,6 +17,9 @@ import {
   PivotFieldValuesRequest,
   ReportViewSettings,
   ReportOrderItem,
+  AdminReportFreshnessSummary,
+  MarkReportRefreshedRequest,
+  UpdateReportFreshnessSettingsRequest,
 } from '@/types/reporting'
 
 const BASE_URL = '/reporting'
@@ -97,6 +100,24 @@ export const reportingApi = {
     const res = await apiClient.patch<ReportDefinition>(`${BASE_URL}/standard/${code}/category`, {
       categoryId,
     })
+    return res.data
+  },
+
+  async getAdminFreshnessAlerts(): Promise<AdminReportFreshnessSummary> {
+    const res = await apiClient.get<AdminReportFreshnessSummary>(`${BASE_URL}/standard/admin-freshness-alerts`)
+    return res.data
+  },
+
+  async markReportRefreshed(code: string, payload?: MarkReportRefreshedRequest): Promise<ReportDefinition> {
+    const res = await apiClient.post<ReportDefinition>(`${BASE_URL}/standard/${code}/mark-refreshed`, payload || {})
+    return res.data
+  },
+
+  async updateReportFreshnessSettings(
+    code: string,
+    payload: UpdateReportFreshnessSettingsRequest
+  ): Promise<ReportDefinition> {
+    const res = await apiClient.patch<ReportDefinition>(`${BASE_URL}/standard/${code}/freshness-settings`, payload)
     return res.data
   },
 

@@ -1028,6 +1028,7 @@ public class SqlServerReportService : ISqlServerReportService
 
             var updatedJson = JsonSerializer.Serialize(config, JsonOptions);
             report.Update(report.Title, report.Description, updatedJson, report.RequiredRole, report.ExpiresAt);
+            report.MarkDataRefreshed();
             await _reportingRepository.UpdateReportDefinitionAsync(report, ct);
 
             return Result.Success(new SqlSchemaSyncResultDto

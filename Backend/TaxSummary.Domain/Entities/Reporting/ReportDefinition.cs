@@ -67,6 +67,9 @@ public class ReportDefinition
 
     public DateTime CreatedAt { get; private set; }
     public DateTime? UpdatedAt { get; private set; }
+    public DateTime? LastDataRefreshedAt { get; private set; }
+    public int? RefreshIntervalDays { get; private set; }
+    public DateTime? FreshnessSnoozedUntil { get; private set; }
     public bool IsPinned { get; private set; }
     public DateTime? PinnedAt { get; private set; }
     public int? DisplayOrder { get; private set; }
@@ -115,6 +118,7 @@ public class ReportDefinition
             IsActive = true,
             RequiredRole = string.IsNullOrWhiteSpace(requiredRole) ? null : requiredRole.Trim(),
             CreatedAt = DateTime.UtcNow,
+            LastDataRefreshedAt = DateTime.UtcNow,
             CreatedByUserId = createdByUserId,
             ExpiresAt = expiresAt
         };
@@ -224,6 +228,24 @@ public class ReportDefinition
     public void UpdateRequiredRole(string? requiredRole)
     {
         RequiredRole = string.IsNullOrWhiteSpace(requiredRole) ? null : requiredRole.Trim();
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    public void MarkDataRefreshed(DateTime? utcNow = null)
+    {
+        var stamp = utcNow ?? DateTime.UtcNow;
+        LastDataRefreshedAt = stamp;
+        FreshnessSnoozedUntil = null;
+        UpdatedAt = stamp;
+    }
+
+    public void UpdateFreshnessSettings(int? refreshIntervalDays, DateTime? snoozedUntil)
+    {
+        if (refreshIntervalDays.HasValue && refreshIntervalDays.Value < 0)
+            throw new ArgumentOutOfRangeException(nameof(refreshIntervalDays), "دوره بروزرسانی نمی‌تواند منفی باشد.");
+
+        RefreshIntervalDays = refreshIntervalDays;
+        FreshnessSnoozedUntil = snoozedUntil;
         UpdatedAt = DateTime.UtcNow;
     }
 }

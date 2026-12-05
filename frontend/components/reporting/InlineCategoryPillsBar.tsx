@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   Archive,
+  BellRing,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -36,6 +37,7 @@ interface InlineCategoryPillsBarProps {
   isAdmin: boolean
   totalActiveCount: number
   inactiveCount: number
+  needsUpdateCount?: number
   draggingReportCode: string | null
   onDropReportToCategory: (reportCode: string, targetCategoryId: number) => Promise<void>
   onCategoriesChanged: () => Promise<void>
@@ -77,6 +79,7 @@ export function InlineCategoryPillsBar({
   isAdmin,
   totalActiveCount,
   inactiveCount,
+  needsUpdateCount = 0,
   draggingReportCode,
   onDropReportToCategory,
   onCategoriesChanged,
@@ -574,7 +577,27 @@ export function InlineCategoryPillsBar({
           )
         })}
 
-        {/* 3. Admin-only Archived/Inactive Pill */}
+        {/* 3. Admin-only Needs Update & Archived/Inactive Pills */}
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => onSelectSource(-2)}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${resolveCategoryPillClasses(
+              {
+                themeKey: needsUpdateCount > 0 ? 'rose' : 'amber',
+                shape: barConfig.shape,
+                fillStyle: barConfig.fillStyle,
+                isSelected: selectedSource === -2,
+              }
+            )}`}
+          >
+            <BellRing className={`w-3.5 h-3.5 shrink-0 ${needsUpdateCount > 0 ? 'animate-pulse' : ''}`} />
+            <span>
+              نیازمند بروزرسانی ({toPersianDigits(needsUpdateCount)})
+            </span>
+          </button>
+        )}
+
         {isAdmin && (
           <div className="inline-flex items-center gap-1 shrink-0">
             <button

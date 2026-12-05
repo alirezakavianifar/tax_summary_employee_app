@@ -86,6 +86,7 @@ public class MappingProfile : Profile
             .ForMember(dest => dest.RefreshTokens, opt => opt.Ignore());
 
         // System Settings & Branding mappings
-        CreateMap<SystemSetting, SystemSettingsDto>();
+        CreateMap<SystemSetting, SystemSettingsDto>()
+            .ForMember(dest => dest.ReportFreshnessPolicy, opt => opt.Ignore());
     }
 }

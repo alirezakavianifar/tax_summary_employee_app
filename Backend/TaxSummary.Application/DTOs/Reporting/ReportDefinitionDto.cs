@@ -1,3 +1,4 @@
+using TaxSummary.Application.DTOs.Branding;
 using TaxSummary.Domain.Enums;
 
 namespace TaxSummary.Application.DTOs.Reporting;
@@ -26,6 +27,64 @@ public class ReportDefinitionDto
     public PivotQueryRequestDto? DefaultPivotConfig { get; set; }
     public ReportViewSettingsDto? ViewSettings { get; set; }
     public ResolvedReportCapabilitiesDto ResolvedCapabilities { get; set; } = new();
+    public ReportFreshnessStatusDto? Freshness { get; set; }
+}
+
+public class ReportFreshnessStatusDto
+{
+    public string Level { get; set; } = "healthy"; // "healthy" | "due_soon" | "stale" | "expiring_soon" | "critical" | "snoozed" | "exempt"
+    public DateTime EffectiveReferenceDate { get; set; }
+    public DateTime? LastDataRefreshedAt { get; set; }
+    public int? RefreshIntervalDays { get; set; }
+    public int EffectiveIntervalDays { get; set; }
+    public int AgeDays { get; set; }
+    public int? DaysUntilStale { get; set; }
+    public int? DaysUntilExpiry { get; set; }
+    public DateTime? FreshnessSnoozedUntil { get; set; }
+    public bool IsSnoozed { get; set; }
+    public bool NeedsAttention { get; set; }
+    public List<string> Reasons { get; set; } = new();
+    public List<string> RecommendedActions { get; set; } = new();
+}
+
+public class AdminReportFreshnessAlertItemDto
+{
+    public string Code { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public ReportDomainSource DomainSource { get; set; }
+    public string SourceKind { get; set; } = "System";
+    public DateTime CreatedAt { get; set; }
+    public DateTime? UpdatedAt { get; set; }
+    public DateTime? ExpiresAt { get; set; }
+    public ReportFreshnessStatusDto Freshness { get; set; } = new();
+}
+
+public class AdminReportFreshnessSummaryDto
+{
+    public int TotalActiveReports { get; set; }
+    public int CriticalCount { get; set; }
+    public int StaleCount { get; set; }
+    public int ExpiringSoonCount { get; set; }
+    public int DueSoonCount { get; set; }
+    public int SnoozedCount { get; set; }
+    public int ActionRequiredCount { get; set; }
+    public ReportFreshnessPolicyDto Policy { get; set; } = new();
+    public List<AdminReportFreshnessAlertItemDto> Alerts { get; set; } = new();
+}
+
+public class MarkReportRefreshedRequestDto
+{
+    public int? RefreshIntervalDays { get; set; }
+    public bool ClearRefreshInterval { get; set; }
+    public int? ExtendValidityDays { get; set; }
+}
+
+public class UpdateReportFreshnessSettingsRequestDto
+{
+    public int? RefreshIntervalDays { get; set; }
+    public bool ClearRefreshInterval { get; set; }
+    public int? SnoozeDays { get; set; }
+    public bool ClearSnooze { get; set; }
 }
 
 public class ResolvedReportCapabilitiesDto

@@ -1054,6 +1054,9 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("ExpiresAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("FreshnessSnoozedUntil")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -1069,8 +1072,14 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(false);
 
+                    b.Property<DateTime?>("LastDataRefreshedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("PinnedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("RefreshIntervalDays")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("RequiredRole")
                         .HasMaxLength(64)
@@ -1798,6 +1807,13 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(250)
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("ReportFreshnessPolicyJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("{\"enabled\":true,\"excelDefaultIntervalDays\":14,\"sqlServerDefaultIntervalDays\":30,\"systemDefaultIntervalDays\":30,\"warningLeadDays\":3,\"ttlWarningLeadDays\":5}");
 
                     b.Property<string>("ReportVisualPolicyJson")
                         .IsRequired()
