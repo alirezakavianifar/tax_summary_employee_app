@@ -37,6 +37,7 @@ import {
 } from 'lucide-react'
 import { reportCategoriesApi, ReportCategoryItem } from '@/lib/api/reportCategories'
 import { IconTooltipAction, FloatingTooltipBadge } from '@/components/reporting/IconTooltipAction'
+import { InlineCategoryPillsBar } from '@/components/reporting/InlineCategoryPillsBar'
 import { ExcelReportUploadModal } from '@/components/reporting/ExcelReportUploadModal'
 import { SqlServerReportModal } from '@/components/reporting/SqlServerReportModal'
 import { ReportTweakDrawer } from '@/components/reporting/ReportTweakDrawer'
@@ -47,6 +48,8 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useBranding } from '@/contexts/BrandingContext'
 import { useMenuSettings } from '@/contexts/MenuSettingsContext'
 import { menuSettingsApi } from '@/lib/api/menuSettings'
+import { resolveEffectiveReportVisuals } from '@/lib/constants/reportVisuals'
+import { resolveMenuIcon } from '@/lib/icons/menuIcons'
 
 function isExpiringSoon(expiresAt?: string | null): boolean {
   if (!expiresAt) return false
@@ -72,7 +75,7 @@ const DEFAULT_CATALOG_SUBTITLE =
 export default function StandardReportsCatalogPage() {
   const { user } = useAuth()
   const isAdmin = user?.role === 'Admin'
-  const { branding, updateReportingCatalogHeader } = useBranding()
+  const { branding, updateReportingCatalogHeader, reportVisualPolicy, prefersReducedMotion } = useBranding()
 
   const catalogTitle = branding.reportingCatalogTitle?.trim() || DEFAULT_CATALOG_TITLE
   const catalogSubtitle = branding.reportingCatalogSubtitle ?? DEFAULT_CATALOG_SUBTITLE
@@ -171,6 +174,7 @@ export default function StandardReportsCatalogPage() {
   const [pinFeedback, setPinFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
   const [togglingPinCode, setTogglingPinCode] = useState<string | null>(null)
   const [pinErrorMessage, setPinErrorMessage] = useState<string | null>(null)
+  const [categoryMoveToast, setCategoryMoveToast] = useState<string | null>(null)
   const [draggingCode, setDraggingCode] = useState<string | null>(null)
   const [dragOverCode, setDragOverCode] = useState<string | null>(null)
   const [savingOrder, setSavingOrder] = useState<boolean>(false)
@@ -275,9 +279,17 @@ export default function StandardReportsCatalogPage() {
   }
 
   const handleCardDragStart = (e: React.DragEvent<HTMLDivElement>, report: ReportDefinition) => {
-    if (!isAdmin || !report.isActive || searchTerm.trim()) {
+    if (!isAdmin || !report.isActive) {
       e.preventDefault()
       return
+    }
+    const cardEl = e.currentTarget.closest('[data-report-card]') as HTMLElement | null
+    if (cardEl && e.dataTransfer.setDragImage) {
+      try {
+        e.dataTransfer.setDragImage(cardEl, 36, 24)
+      } catch {
+        // Ignore browsers that restrict custom drag image
+      }
     }
     setDraggingCode(report.code)
     e.dataTransfer.effectAllowed = 'move'
@@ -285,7 +297,7 @@ export default function StandardReportsCatalogPage() {
   }
 
   const handleCardDragOver = (e: React.DragEvent<HTMLDivElement>, targetReport: ReportDefinition) => {
-    if (!draggingCode || draggingCode === targetReport.code) return
+    if (!draggingCode || draggingCode === targetReport.code || searchTerm.trim()) return
     const draggedReport = reports.find((r) => r.code === draggingCode)
     if (!draggedReport || Boolean(draggedReport.isPinned) !== Boolean(targetReport.isPinned)) {
       e.dataTransfer.dropEffect = 'none'
@@ -305,7 +317,7 @@ export default function StandardReportsCatalogPage() {
     setDraggingCode(null)
     setDragOverCode(null)
 
-    if (!isAdmin || !sourceCode || sourceCode === targetReport.code) return
+    if (!isAdmin || !sourceCode || sourceCode === targetReport.code || searchTerm.trim()) return
 
     const activePool = [...reports]
       .filter((r) => r.isActive)
@@ -353,8 +365,7 @@ export default function StandardReportsCatalogPage() {
     }
   }
 
-  const handleCardDragEnd = (e: React.DragEvent<HTMLDivElement>) => {
-    e.currentTarget.setAttribute('draggable', 'false')
+  const handleCardDragEnd = () => {
     setDraggingCode(null)
     setDragOverCode(null)
   }
@@ -372,6 +383,35 @@ export default function StandardReportsCatalogPage() {
     } finally {
       setResettingOrder(false)
     }
+  }
+
+  const handleDropReportToCategory = async (reportCode: string, targetCategoryId: number) => {
+    setDraggingCode(null)
+    setDragOverCode(null)
+    const report = reports.find((r) => r.code === reportCode)
+    if (!report || report.domainSource === targetCategoryId) return
+
+    const previousReports = reports
+    const targetTitle = categoriesMap[targetCategoryId]?.title || 'دسته‌بندی مقصد'
+    setPinErrorMessage(null)
+    setReports((prev) =>
+      prev.map((r) => (r.code === reportCode ? { ...r, domainSource: targetCategoryId as any } : r))
+    )
+
+    try {
+      await reportingApi.updateReportCategory(reportCode, targetCategoryId)
+      const freshCats = await reportCategoriesApi.getActive().catch(() => categories)
+      setCategories(freshCats || [])
+      setCategoryMoveToast(`گزارش «${report.title}» با موفقیت به حوزه «${targetTitle}» منتقل شد.`)
+      setTimeout(() => setCategoryMoveToast(null), 3500)
+    } catch (err: any) {
+      setReports(previousReports)
+      setPinErrorMessage(err?.response?.data?.error || 'خطا در انتقال گزارش به دسته‌بندی جدید')
+    }
+  }
+
+  const handleCategoriesChanged = async () => {
+    await loadCatalog()
   }
 
   const loadCatalog = async () => {
@@ -408,6 +448,7 @@ export default function StandardReportsCatalogPage() {
     }
   }, [canCreateReport, canCreateSqlReport])
 
+  const activeCount = reports.filter((r) => r.isActive).length
   const inactiveCount = reports.filter((r) => !r.isActive).length
 
   const filteredReports = reports.filter((r) => {
@@ -725,31 +766,35 @@ export default function StandardReportsCatalogPage() {
         </div>
       )}
 
-      {/* Category Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
-        {sourceTabs.map((tab, idx) => {
-          const isSelected = selectedSource === tab.source
-          const isArchivedPill = tab.source === -1
-          return (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => setSelectedSource(tab.source)}
-              className={`px-4 py-2 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer ${
-                isSelected
-                  ? isArchivedPill
-                    ? 'bg-slate-800 text-white shadow-xs'
-                    : 'bg-amber-600 text-white shadow-xs shadow-amber-600/30'
-                  : isArchivedPill
-                  ? 'bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-200'
-                  : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50'
-              }`}
-            >
-              {tab.label}
-            </button>
-          )
-        })}
-      </div>
+      {/* Category Pills (with In-Place Admin Edit, Style, Add, Delete & Drag-to-Move) */}
+      <InlineCategoryPillsBar
+        categories={categories}
+        selectedSource={selectedSource}
+        onSelectSource={setSelectedSource}
+        isAdmin={isAdmin}
+        totalActiveCount={activeCount}
+        inactiveCount={inactiveCount}
+        draggingReportCode={draggingCode}
+        onDropReportToCategory={handleDropReportToCategory}
+        onCategoriesChanged={handleCategoriesChanged}
+      />
+
+      {/* Category Move Toast */}
+      {categoryMoveToast && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 animate-in fade-in duration-150">
+          <div className="flex items-center gap-2">
+            <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{categoryMoveToast}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCategoryMoveToast(null)}
+            className="p-1 rounded-lg hover:bg-emerald-100 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Pin Error Alert */}
       {pinErrorMessage && (
@@ -780,7 +825,7 @@ export default function StandardReportsCatalogPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {sortedReports.map((report) => {
+          {sortedReports.map((report, cardIndex) => {
             const domainName = categoriesMap[report.domainSource]?.title || DOMAIN_SOURCE_NAMES_FA[report.domainSource] || 'سازمانی'
             const categoryName = CATEGORY_NAMES_FA[report.category] || 'تحلیلی'
             const isSqlServer = report.sourceKind === 'SqlServer'
@@ -790,7 +835,16 @@ export default function StandardReportsCatalogPage() {
               report.domainSource === 6 ||
               report.code.startsWith('REP_CUSTOM_')
             const isInactive = !report.isActive
-            const canDragCard = isAdmin && !isInactive && !searchTerm.trim() && !savingOrder
+            const origin = isSqlServer ? 'SqlServer' : isCustom ? 'Excel' : 'System'
+            const visuals = resolveEffectiveReportVisuals({
+              origin,
+              visualSettings: report.viewSettings?.visualSettings,
+              policy: reportVisualPolicy,
+              prefersReducedMotion,
+              isInactive,
+            })
+            const CardCustomIcon = visuals.iconName ? resolveMenuIcon(visuals.iconName, FileSpreadsheet) : null
+            const canDragCard = isAdmin && !isInactive && !savingOrder
             const isDragging = draggingCode === report.code
             const isDragOver = dragOverCode === report.code
 
@@ -798,64 +852,52 @@ export default function StandardReportsCatalogPage() {
               <div
                 key={report.code}
                 data-report-card={report.code}
-                onDragStart={(e) => handleCardDragStart(e, report)}
                 onDragOver={(e) => handleCardDragOver(e, report)}
                 onDrop={(e) => handleCardDrop(e, report)}
                 onDragEnd={handleCardDragEnd}
-                className={`min-w-0 group relative rounded-2xl p-5 border shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between ${
-                  isInactive
-                    ? 'border-slate-300 bg-slate-50/70 opacity-80'
-                    : isSqlServer
-                    ? 'border-blue-200 bg-gradient-to-b from-white to-blue-50/25 hover:border-blue-400'
-                    : isCustom
-                    ? 'border-emerald-200 bg-gradient-to-b from-white to-emerald-50/20 hover:border-emerald-400'
-                    : 'border-slate-200/90 bg-white hover:border-amber-300'
-                } ${report.isPinned && !isInactive ? 'ring-2 ring-amber-400/60 border-amber-300' : ''} ${
+                style={
+                  visuals.entranceAnimation
+                    ? { animationDelay: `${Math.min(cardIndex, 8) * 35}ms` }
+                    : undefined
+                }
+                className={`min-w-0 group relative rounded-2xl p-5 border shadow-xs transition-all duration-200 flex flex-col justify-between ${
+                  visuals.cardContainerClass
+                } ${visuals.entranceAnimation ? 'animate-report-fade-up' : ''} ${
+                  report.isPinned && !isInactive ? 'ring-2 ring-amber-400/60 border-amber-300' : ''
+                } ${
                   isDragging ? 'opacity-50 scale-[0.98]' : ''
                 } ${isDragOver ? 'ring-2 ring-indigo-500 border-indigo-400 bg-indigo-50/30' : ''}`}
               >
+                {visuals.showTopBanner && (
+                  <div className={`h-1.5 -mx-5 -mt-5 mb-4 ${visuals.palette.topBannerGradient}`} />
+                )}
                 <div>
                   {/* Badges */}
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <div className="flex items-center gap-1.5 min-w-0">
                       {isAdmin && !isInactive && (
-                        <button
-                          type="button"
-                          disabled={!canDragCard}
-                          onMouseEnter={(e) => {
-                            if (canDragCard) {
-                              e.currentTarget.closest('[data-report-card]')?.setAttribute('draggable', 'true')
-                            }
-                          }}
-                          onMouseDown={(e) => {
-                            if (canDragCard) {
-                              e.currentTarget.closest('[data-report-card]')?.setAttribute('draggable', 'true')
-                            }
-                          }}
-                          onMouseLeave={(e) => {
-                            if (!draggingCode) {
-                              e.currentTarget.closest('[data-report-card]')?.setAttribute('draggable', 'false')
-                            }
-                          }}
-                          onMouseUp={(e) => {
-                            if (!draggingCode) {
-                              e.currentTarget.closest('[data-report-card]')?.setAttribute('draggable', 'false')
-                            }
-                          }}
-                          title={
-                            searchTerm.trim()
-                              ? 'برای جابجایی کارت‌ها ابتدا عبارت جستجو را پاک کنید'
-                              : 'برای تغییر ترتیب نمایش، این دستگیره را بکشید و روی کارت دیگر رها کنید'
-                          }
+                        <div
+                          role="button"
+                          tabIndex={canDragCard ? 0 : -1}
+                          aria-disabled={!canDragCard}
+                          draggable={canDragCard}
+                          onDragStart={(e) => handleCardDragStart(e, report)}
+                          onDragEnd={handleCardDragEnd}
+                          title="برای تغییر ترتیب یا انتقال به دسته‌بندی دیگر، این دستگیره را بکشید و رها کنید"
                           aria-label="جابجایی ترتیب نمایش گزارش با کشیدن و رها کردن"
-                          className={`p-1 rounded-lg border transition-colors shrink-0 ${
+                          className={`p-1 rounded-lg border transition-colors shrink-0 select-none ${
                             canDragCard
                               ? 'border-slate-200 bg-slate-50 text-slate-400 hover:text-amber-700 hover:bg-amber-50 hover:border-amber-300 cursor-grab active:cursor-grabbing'
                               : 'border-slate-100 bg-slate-50/50 text-slate-300 cursor-not-allowed'
                           }`}
                         >
                           <GripVertical className="w-3.5 h-3.5" />
-                        </button>
+                        </div>
+                      )}
+                      {CardCustomIcon && (
+                        <span className={`p-1 rounded-lg border shrink-0 ${visuals.palette.iconBg}`}>
+                          <CardCustomIcon className="w-3.5 h-3.5" />
+                        </span>
                       )}
                       <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 truncate" dir="ltr">
                         {report.code}
@@ -903,20 +945,25 @@ export default function StandardReportsCatalogPage() {
                       )}
 
                       {isSqlServer && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border bg-blue-50 text-blue-700 border-blue-200">
-                          <Database className="w-2.5 h-2.5 shrink-0" />
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full border bg-blue-50 text-blue-700 border-blue-200">
+                          {visuals.showLiveBeacon ? (
+                            <span className="relative flex h-2 w-2 shrink-0">
+                              <span
+                                className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${visuals.palette.liveDotPing}`}
+                              />
+                              <span
+                                className={`relative inline-flex rounded-full h-2 w-2 ${visuals.palette.liveDotBg}`}
+                              />
+                            </span>
+                          ) : (
+                            <Database className="w-2.5 h-2.5 shrink-0" />
+                          )}
                           <span>SQL Server زنده</span>
                         </span>
                       )}
 
                       <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                          isSqlServer
-                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                            : isCustom
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-amber-50 text-amber-700 border-amber-200'
-                        }`}
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${visuals.palette.badgeTint}`}
                       >
                         {domainName}
                       </span>
@@ -924,7 +971,7 @@ export default function StandardReportsCatalogPage() {
                   </div>
 
                   {/* Title & Description */}
-                  <h3 className="font-extrabold text-sm text-slate-800 mb-2 leading-snug group-hover:text-amber-700 transition-colors">
+                  <h3 className={`font-extrabold text-sm text-slate-800 mb-2 leading-snug ${visuals.palette.titleHover} transition-colors`}>
                     {report.title}
                   </h3>
 
@@ -1066,10 +1113,10 @@ export default function StandardReportsCatalogPage() {
 
                     <Link
                       href={`/reporting/standard/${report.code}`}
-                      className="ms-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-amber-700 bg-amber-50 group-hover:bg-amber-600 group-hover:text-white transition-all shadow-xs whitespace-nowrap shrink-0"
+                      className={`ms-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-xs whitespace-nowrap shrink-0 ${visuals.palette.runButton}`}
                     >
                       <span>اجرا</span>
-                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <ArrowLeft className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform" />
                     </Link>
                   </div>
                 </div>

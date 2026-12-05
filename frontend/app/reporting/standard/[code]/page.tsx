@@ -53,8 +53,10 @@ import { sqlServerReportApi } from '@/lib/api/sqlServerReport'
 import type { QuickFilterOption } from '@/types/sqlServerReport'
 import { toPersianDigits, formatIsoToJalali } from '@/lib/jalali'
 import { useAuth } from '@/contexts/AuthContext'
+import { useBranding } from '@/contexts/BrandingContext'
 import { useMenuSettings } from '@/contexts/MenuSettingsContext'
 import { menuSettingsApi } from '@/lib/api/menuSettings'
+import { resolveEffectiveReportVisuals } from '@/lib/constants/reportVisuals'
 
 function StandardReportDetailContent() {
   const router = useRouter()
@@ -89,6 +91,7 @@ function StandardReportDetailContent() {
   // Menu Settings Integration for Report Assignment
   const { user } = useAuth()
   const isAdmin = user?.role === 'Admin'
+  const { reportVisualPolicy, prefersReducedMotion } = useBranding()
   const { settings, refreshSettings, isActionVisible } = useMenuSettings()
   const canEditReport = isAdmin || isActionVisible('action_reporting_edit_custom_dataset', 'module_reporting')
   const [pinSubmitting, setPinSubmitting] = useState(false)
@@ -362,6 +365,9 @@ function StandardReportDetailContent() {
         reportDefinitionId: reportDef.id,
         presetName: name.trim(),
         filterCriteriaJson: JSON.stringify(filters),
+        visibleColumnsJson: reportDef.viewSettings?.visualSettings
+          ? JSON.stringify({ viewMode: 'table', visualSettings: reportDef.viewSettings.visualSettings })
+          : undefined,
         isSharedWithOffice: false,
       })
       setSaveSuccess(`الگوی «${name.trim()}» با موفقیت ذخیره شد.`)
@@ -376,6 +382,18 @@ function StandardReportDetailContent() {
     reportDef?.sourceKind === 'Excel' ||
     reportDef?.domainSource === 6 ||
     code.toUpperCase().startsWith('REP_CUSTOM_')
+
+  const effectiveVisuals = React.useMemo(
+    () =>
+      resolveEffectiveReportVisuals({
+        origin: isSqlServer ? 'SqlServer' : isCustom ? 'Excel' : 'System',
+        visualSettings: reportDef?.viewSettings?.visualSettings,
+        policy: reportVisualPolicy,
+        prefersReducedMotion,
+        isInactive: reportDef ? !reportDef.isActive : false,
+      }),
+    [isSqlServer, isCustom, reportDef, reportVisualPolicy, prefersReducedMotion]
+  )
 
   const hasActiveFilters = Boolean(
     filters.searchTerm ||
@@ -480,7 +498,7 @@ function StandardReportDetailContent() {
       </div>
 
       {/* Unified Command Header Card */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 no-print">
+      <div className={`bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 ${effectiveVisuals.palette.headerTopBorder} shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 no-print`}>
         <div className="min-w-0">
           {/* Breadcrumb + Code Badge + Type Label */}
           <div className="flex items-center gap-2 mb-1 flex-wrap">
@@ -497,8 +515,19 @@ function StandardReportDetailContent() {
             </span>
             {isSqlServer ? (
               <>
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
-                  <Database className="w-3 h-3 shrink-0" />
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                  {effectiveVisuals.showLiveBeacon ? (
+                    <span className="relative flex h-2 w-2 shrink-0">
+                      <span
+                        className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${effectiveVisuals.palette.liveDotPing}`}
+                      />
+                      <span
+                        className={`relative inline-flex rounded-full h-2 w-2 ${effectiveVisuals.palette.liveDotBg}`}
+                      />
+                    </span>
+                  ) : (
+                    <Database className="w-3 h-3 shrink-0" />
+                  )}
                   <span>اتصال زنده SQL Server</span>
                 </span>
                 {lastRefreshedAt && (
@@ -975,6 +1004,12 @@ function StandardReportDetailContent() {
             fullscreenFilterPanel={filterBarElement}
             hasActiveFilters={hasActiveFilters}
             canExitOnEscape={!inspectedRow && !isTweakOpen && !isDeleteModalOpen}
+            density={effectiveVisuals.tableDensity}
+            showDataBars={effectiveVisuals.showDataBars}
+            semanticBadges={effectiveVisuals.semanticBadges}
+            skeletonLoading={effectiveVisuals.skeletonLoading}
+            rowHighlightMode={effectiveVisuals.rowHighlightMode}
+            accentDataBarClass={effectiveVisuals.palette.dataBarBg}
           />
 
           {/* Official Print Signatures Block (Print Only) */}

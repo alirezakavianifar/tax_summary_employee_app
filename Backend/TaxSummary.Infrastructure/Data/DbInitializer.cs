@@ -1377,6 +1377,12 @@ public static class DbInitializer
                     command.CommandText = $"ALTER TABLE SystemSettings ADD COLUMN ReportingCatalogSubtitle TEXT NOT NULL DEFAULT '{defaultCatalogSubtitle}';";
                     await command.ExecuteNonQueryAsync();
                 }
+                if (!systemSettingColumns.Contains("ReportVisualPolicyJson"))
+                {
+                    var defaultVisualPolicy = SystemSetting.DefaultReportVisualPolicyJson.Replace("'", "''");
+                    command.CommandText = $"ALTER TABLE SystemSettings ADD COLUMN ReportVisualPolicyJson TEXT NOT NULL DEFAULT '{defaultVisualPolicy}';";
+                    await command.ExecuteNonQueryAsync();
+                }
             }
 
             // 7. Ensure ReportDefinitions columns exist (ExpiresAt, IsPinned, PinnedAt)
@@ -1475,6 +1481,30 @@ public static class DbInitializer
             ";
             await command.ExecuteNonQueryAsync();
 
+            // Ensure ReportCategories ColorTheme and IconName columns exist
+            command.CommandText = "PRAGMA table_info(ReportCategories);";
+            var reportCatColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var reader = await command.ExecuteReaderAsync())
+            {
+                while (await reader.ReadAsync())
+                {
+                    reportCatColumns.Add(reader.GetString(1));
+                }
+            }
+            if (reportCatColumns.Count > 0)
+            {
+                if (!reportCatColumns.Contains("ColorTheme"))
+                {
+                    command.CommandText = "ALTER TABLE ReportCategories ADD COLUMN ColorTheme TEXT NULL;";
+                    await command.ExecuteNonQueryAsync();
+                }
+                if (!reportCatColumns.Contains("IconName"))
+                {
+                    command.CommandText = "ALTER TABLE ReportCategories ADD COLUMN IconName TEXT NULL;";
+                    await command.ExecuteNonQueryAsync();
+                }
+            }
+
             // Ensure ExternalSqlConnections table exists
             command.CommandText = @"
                 CREATE TABLE IF NOT EXISTS ""ExternalSqlConnections"" (
@@ -1511,6 +1541,38 @@ public static class DbInitializer
                 INSERT OR IGNORE INTO ""__EFMigrationsHistory"" (""MigrationId"", ""ProductVersion"")
                 VALUES ('20261129045146_AddExternalSqlConnections', '8.0.1');";
             await command.ExecuteNonQueryAsync();
+
+            if (reportDefColumns.Contains("IsPinned"))
+            {
+                command.CommandText = @"
+                    INSERT OR IGNORE INTO ""__EFMigrationsHistory"" (""MigrationId"", ""ProductVersion"")
+                    VALUES ('20261202082233_AddReportDefinitionPinning', '8.0.1');";
+                await command.ExecuteNonQueryAsync();
+            }
+
+            if (reportDefColumns.Contains("DisplayOrder"))
+            {
+                command.CommandText = @"
+                    INSERT OR IGNORE INTO ""__EFMigrationsHistory"" (""MigrationId"", ""ProductVersion"")
+                    VALUES ('20261202083818_AddReportDefinitionDisplayOrder', '8.0.1');";
+                await command.ExecuteNonQueryAsync();
+            }
+
+            if (systemSettingColumns.Contains("ReportVisualPolicyJson") || systemSettingColumns.Count > 0)
+            {
+                command.CommandText = @"
+                    INSERT OR IGNORE INTO ""__EFMigrationsHistory"" (""MigrationId"", ""ProductVersion"")
+                    VALUES ('20261205050641_AddReportVisualPolicyToSystemSettings', '8.0.1');";
+                await command.ExecuteNonQueryAsync();
+            }
+
+            if (reportCatColumns.Contains("ColorTheme") || reportCatColumns.Count > 0)
+            {
+                command.CommandText = @"
+                    INSERT OR IGNORE INTO ""__EFMigrationsHistory"" (""MigrationId"", ""ProductVersion"")
+                    VALUES ('20261205061519_AddCategoryPillStyling', '8.0.1');";
+                await command.ExecuteNonQueryAsync();
+            }
         }
         catch (Exception ex)
         {

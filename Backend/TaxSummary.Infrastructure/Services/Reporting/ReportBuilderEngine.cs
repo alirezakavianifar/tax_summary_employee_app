@@ -282,10 +282,10 @@ public class ReportBuilderEngine : IReportBuilderEngine
         }
         else
         {
-            globalAggregates["totalOvertimeHours"] = await projected.SumAsync(p => p.OvertimeHours, ct);
-            globalAggregates["totalOvertimeAmount"] = await projected.SumAsync(p => p.OvertimeAmount, ct);
-            globalAggregates["totalWelfareAmount"] = await projected.SumAsync(p => p.WelfareAmount, ct);
-            globalAggregates["totalPaymentAmount"] = await projected.SumAsync(p => p.TotalPaymentAmount, ct);
+            globalAggregates["totalOvertimeHours"] = (decimal)await projected.SumAsync(p => (double)p.OvertimeHours, ct);
+            globalAggregates["totalOvertimeAmount"] = (decimal)await projected.SumAsync(p => (double)p.OvertimeAmount, ct);
+            globalAggregates["totalWelfareAmount"] = (decimal)await projected.SumAsync(p => (double)p.WelfareAmount, ct);
+            globalAggregates["totalPaymentAmount"] = (decimal)await projected.SumAsync(p => (double)p.TotalPaymentAmount, ct);
         }
 
         int pageNumber = Math.Max(1, request.PageNumber);
@@ -394,9 +394,9 @@ public class ReportBuilderEngine : IReportBuilderEngine
 
         var globalAggregates = new Dictionary<string, object?>
         {
-            ["totalPrincipalTaxRefund"] = await projected.SumAsync(p => p.PrincipalTaxRefund, ct),
-            ["totalDelayDamages"] = await projected.SumAsync(p => p.DelayDamages, ct),
-            ["totalGrandRefundable"] = await projected.SumAsync(p => p.GrandTotalRefundable, ct)
+            ["totalPrincipalTaxRefund"] = (decimal)await projected.SumAsync(p => (double)p.PrincipalTaxRefund, ct),
+            ["totalDelayDamages"] = (decimal)await projected.SumAsync(p => (double)p.DelayDamages, ct),
+            ["totalGrandRefundable"] = (decimal)await projected.SumAsync(p => (double)p.GrandTotalRefundable, ct)
         };
 
         int pageNumber = Math.Max(1, request.PageNumber);
@@ -501,7 +501,7 @@ public class ReportBuilderEngine : IReportBuilderEngine
             ["totalMissionDays"] = await projected.SumAsync(p => p.MissionDays, ct),
             ["totalSickLeaveDays"] = await projected.SumAsync(p => p.SickLeaveDays, ct),
             ["totalAbsenceHours"] = await projected.SumAsync(p => p.AbsenceHours, ct),
-            ["totalTaxEvasionDetectionAmount"] = await projected.SumAsync(p => p.TaxEvasionDetectionAmount, ct)
+            ["totalTaxEvasionDetectionAmount"] = (decimal)await projected.SumAsync(p => (double)p.TaxEvasionDetectionAmount, ct)
         };
 
         int pageNumber = Math.Max(1, request.PageNumber);
@@ -719,14 +719,14 @@ public class ReportBuilderEngine : IReportBuilderEngine
         return agg.Function switch
         {
             AggregationType.Count => await query.CountAsync(ct),
-            AggregationType.Sum when agg.FieldName == "OvertimeHours" => await query.SumAsync(p => p.OvertimeHours, ct),
-            AggregationType.Sum when agg.FieldName == "OvertimeAmount" => await query.SumAsync(p => p.OvertimeAmount, ct),
-            AggregationType.Sum when agg.FieldName == "WelfareAmount" => await query.SumAsync(p => p.WelfareAmount, ct),
-            AggregationType.Sum => await query.SumAsync(p => p.TotalPaymentAmount, ct),
-            AggregationType.Average when agg.FieldName == "OvertimeHours" => await query.AverageAsync(p => p.OvertimeHours, ct),
-            AggregationType.Average => await query.AverageAsync(p => p.TotalPaymentAmount, ct),
-            AggregationType.Max => await query.MaxAsync(p => p.TotalPaymentAmount, ct),
-            AggregationType.Min => await query.MinAsync(p => p.TotalPaymentAmount, ct),
+            AggregationType.Sum when agg.FieldName == "OvertimeHours" => (decimal)await query.SumAsync(p => (double)p.OvertimeHours, ct),
+            AggregationType.Sum when agg.FieldName == "OvertimeAmount" => (decimal)await query.SumAsync(p => (double)p.OvertimeAmount, ct),
+            AggregationType.Sum when agg.FieldName == "WelfareAmount" => (decimal)await query.SumAsync(p => (double)p.WelfareAmount, ct),
+            AggregationType.Sum => (decimal)await query.SumAsync(p => (double)p.TotalPaymentAmount, ct),
+            AggregationType.Average when agg.FieldName == "OvertimeHours" => (decimal)(await query.AverageAsync(p => (double?)p.OvertimeHours, ct) ?? 0),
+            AggregationType.Average => (decimal)(await query.AverageAsync(p => (double?)p.TotalPaymentAmount, ct) ?? 0),
+            AggregationType.Max => (decimal)(await query.MaxAsync(p => (double?)p.TotalPaymentAmount, ct) ?? 0),
+            AggregationType.Min => (decimal)(await query.MinAsync(p => (double?)p.TotalPaymentAmount, ct) ?? 0),
             _ => null
         };
     }

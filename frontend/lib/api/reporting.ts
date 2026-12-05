@@ -93,6 +93,13 @@ export const reportingApi = {
     return res.data
   },
 
+  async updateReportCategory(code: string, categoryId: number): Promise<ReportDefinition> {
+    const res = await apiClient.patch<ReportDefinition>(`${BASE_URL}/standard/${code}/category`, {
+      categoryId,
+    })
+    return res.data
+  },
+
   async executeStandardReport(code: string, params: ReportFilterParameters): Promise<ReportExecutionResult> {
     const res = await apiClient.post<ReportExecutionResult>(`${BASE_URL}/standard/${code}/execute`, params)
     return res.data
@@ -134,8 +141,25 @@ export const reportingApi = {
 
   // 3. Dynamic Query Builder
   async getQueryMetadata(source: number): Promise<DynamicQueryMetadata> {
-    const res = await apiClient.get<DynamicQueryMetadata>(`${BASE_URL}/builder/metadata/${source}`)
-    return res.data
+    const res = await apiClient.get<any>(`${BASE_URL}/builder/metadata/${source}`)
+    const raw = res.data || {}
+    const availableFields = Array.isArray(raw.availableFields)
+      ? raw.availableFields.map((f: any) => ({
+          key: f.key || f.fieldName,
+          persianLabel: f.persianLabel || f.fieldName || f.key,
+          category: f.category || raw.domainSourceTitle || 'فیلدهای گزارش',
+          dataType: f.dataType || 'string',
+          canFilter: f.canFilter ?? true,
+          canGroup: f.canGroup ?? true,
+          canAggregate: f.canAggregate ?? Boolean(f.hasAggregateSum),
+        }))
+      : []
+
+    return {
+      source: raw.source ?? raw.domainSource ?? source,
+      sourcePersianName: raw.sourcePersianName ?? raw.domainSourceTitle ?? '',
+      availableFields,
+    }
   },
 
   async executeDynamicQuery(request: DynamicReportQueryRequest): Promise<DynamicReportResult> {

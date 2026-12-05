@@ -1447,6 +1447,10 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ColorTheme")
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -1458,6 +1462,10 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(0);
+
+                    b.Property<string>("IconName")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
 
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
@@ -1790,6 +1798,13 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(250)
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("ReportVisualPolicyJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8000)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("{\"motionMode\":\"full\",\"respectReducedMotion\":true,\"allowCreatorCustomization\":false,\"allowPresetCustomization\":false,\"allowedThemes\":[\"blue\",\"emerald\",\"purple\",\"amber\",\"rose\",\"cyan\",\"indigo\",\"slate\"],\"allowedEffects\":[\"none\",\"subtle-lift\",\"shimmer\",\"glow\",\"pulse-ring\"],\"enableTableDataBars\":true,\"enableSemanticBadges\":true,\"enableSkeletonLoading\":true,\"enableLiveBeacons\":true,\"enableEntranceAnimation\":true,\"systemDefault\":{\"colorTheme\":\"amber\",\"cardStyle\":\"classic\",\"hoverEffect\":\"subtle-lift\",\"tableDensity\":\"normal\",\"showDataBars\":true,\"semanticBadges\":true,\"rowHighlightMode\":\"zebra\"},\"excelDefault\":{\"colorTheme\":\"emerald\",\"cardStyle\":\"classic\",\"hoverEffect\":\"subtle-lift\",\"tableDensity\":\"normal\",\"showDataBars\":true,\"semanticBadges\":true,\"rowHighlightMode\":\"zebra\"},\"sqlServerDefault\":{\"colorTheme\":\"blue\",\"cardStyle\":\"classic\",\"hoverEffect\":\"subtle-lift\",\"showLiveBeacon\":true,\"tableDensity\":\"normal\",\"showDataBars\":true,\"semanticBadges\":true,\"rowHighlightMode\":\"zebra\"},\"presetDefault\":{\"colorTheme\":\"amber\",\"cardStyle\":\"classic\",\"hoverEffect\":\"subtle-lift\",\"tableDensity\":\"normal\",\"showDataBars\":true,\"semanticBadges\":true,\"rowHighlightMode\":\"zebra\"}}");
 
                     b.Property<string>("ReportingCatalogSubtitle")
                         .IsRequired()

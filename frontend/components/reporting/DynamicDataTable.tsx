@@ -1,7 +1,11 @@
 'use client'
 
-import React, { useState, useEffect, useCallback } from 'react'
-import { ReportColumnMetadata } from '@/types/reporting'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import {
+  ReportColumnMetadata,
+  ReportRowHighlightMode,
+  ReportTableDensity,
+} from '@/types/reporting'
 import {
   ArrowUpDown,
   ArrowUp,
@@ -15,8 +19,10 @@ import {
   Filter,
   Monitor,
   WrapText,
+  Rows3,
 } from 'lucide-react'
 import { toPersianDigits } from '@/lib/jalali'
+import { getSemanticBadgeClass } from '@/lib/constants/reportVisuals'
 import { AuditorScorecardDrawer } from './AuditorScorecardDrawer'
 
 interface DynamicDataTableProps {
@@ -44,6 +50,12 @@ interface DynamicDataTableProps {
   fullscreenFilterPanel?: React.ReactNode
   hasActiveFilters?: boolean
   canExitOnEscape?: boolean
+  density?: ReportTableDensity
+  showDataBars?: boolean
+  semanticBadges?: boolean
+  skeletonLoading?: boolean
+  rowHighlightMode?: ReportRowHighlightMode
+  accentDataBarClass?: string
 }
 
 export function DynamicDataTable({
@@ -71,6 +83,12 @@ export function DynamicDataTable({
   fullscreenFilterPanel,
   hasActiveFilters = false,
   canExitOnEscape = true,
+  density = 'normal',
+  showDataBars = false,
+  semanticBadges = true,
+  skeletonLoading = true,
+  rowHighlightMode = 'zebra',
+  accentDataBarClass = 'bg-amber-500/15',
 }: DynamicDataTableProps) {
   const [selectedAuditor, setSelectedAuditor] = useState<string | null>(null)
   const [internalFullscreen, setInternalFullscreen] = useState(false)
@@ -78,6 +96,11 @@ export function DynamicDataTable({
   const [canUseBrowserFullscreen, setCanUseBrowserFullscreen] = useState(false)
   const [showFullscreenFilters, setShowFullscreenFilters] = useState(false)
   const [singleLineCells, setSingleLineCells] = useState(false)
+  const [activeDensity, setActiveDensity] = useState<ReportTableDensity>(density)
+
+  useEffect(() => {
+    setActiveDensity(density)
+  }, [density])
 
   const isControlledFullscreen = isFullscreen !== undefined
   const effectiveFullscreen = allowFullscreen && (isControlledFullscreen ? isFullscreen : internalFullscreen)
@@ -236,12 +259,16 @@ export function DynamicDataTable({
         )
       }
 
-      case 'badge':
+      case 'badge': {
+        const badgeColors = semanticBadges
+          ? getSemanticBadgeClass(String(val))
+          : 'bg-amber-50 text-amber-800 border-amber-200'
         return (
-          <span className="inline-block px-2 py-0.5 text-[10px] font-bold rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+          <span className={`inline-block px-2 py-0.5 text-[10px] font-bold rounded-md border ${badgeColors}`}>
             {String(val)}
           </span>
         )
+      }
 
       case 'date':
         return <span className="font-mono text-slate-600 text-[11px]">{String(val)}</span>
@@ -283,6 +310,54 @@ export function DynamicDataTable({
   }
 
   const wrapClass = effectiveFullscreen && singleLineCells ? 'whitespace-nowrap' : ''
+
+  const columnMaxMap = useMemo(() => {
+    const map: Record<string, number> = {}
+    if (!showDataBars || rows.length === 0) return map
+    for (const col of visibleColumns) {
+      const dt = col.dataType?.toLowerCase()
+      if (dt !== 'currency' && dt !== 'number') continue
+      if (dt === 'number' && isNonGroupedDigitsField(col)) continue
+      let maxVal = 0
+      for (const row of rows) {
+        const raw = row[col.fieldName]
+        const num = typeof raw === 'number' ? raw : Number(raw)
+        if (Number.isFinite(num)) {
+          const abs = Math.abs(num)
+          if (abs > maxVal) maxVal = abs
+        }
+      }
+      if (maxVal > 0) map[col.fieldName] = maxVal
+    }
+    return map
+  }, [showDataBars, rows, visibleColumns])
+
+  const cellPadClass =
+    activeDensity === 'compact'
+      ? 'py-1.5 px-3 text-[11px]'
+      : activeDensity === 'comfortable'
+      ? 'py-3.5 px-4 text-xs'
+      : 'py-2.5 px-4 text-xs'
+
+  const rowClass = (() => {
+    switch (rowHighlightMode) {
+      case 'clean':
+        return 'bg-white hover:bg-amber-50/35'
+      case 'spotlight':
+        return 'odd:bg-white even:bg-slate-50/40 hover:bg-amber-50/60 hover:shadow-[inset_3px_0_0_0_#d97706]'
+      default:
+        return 'hover:bg-amber-50/40 odd:bg-white even:bg-slate-50/50'
+    }
+  })()
+
+  const cycleDensity = () => {
+    setActiveDensity((prev) =>
+      prev === 'compact' ? 'normal' : prev === 'normal' ? 'comfortable' : 'compact'
+    )
+  }
+
+  const densityLabel =
+    activeDensity === 'compact' ? 'فشرده' : activeDensity === 'comfortable' ? 'باز' : 'متعادل'
 
   return (
     <div
@@ -406,7 +481,7 @@ export function DynamicDataTable({
               : 'min-h-[300px]'
           }`}
         >
-          {isLoading && (
+          {isLoading && (rows.length > 0 || !skeletonLoading) && (
             <div className="absolute inset-0 bg-white/70 backdrop-blur-xs flex items-center justify-center z-20">
               <div className="flex items-center gap-2 text-xs font-bold text-amber-600 bg-white px-4 py-2 rounded-xl shadow-md border border-slate-100">
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping" />
@@ -458,7 +533,26 @@ export function DynamicDataTable({
             </thead>
 
             <tbody className="divide-y divide-slate-100">
-              {rows.length === 0 ? (
+              {isLoading && rows.length === 0 && skeletonLoading ? (
+                Array.from({ length: 6 }).map((_, sIdx) => (
+                  <tr key={`skel-${sIdx}`} className="bg-white">
+                    <td className={`${cellPadClass} text-center`}>
+                      <div className="h-3 w-5 mx-auto rounded bg-slate-200/80 animate-pulse" />
+                    </td>
+                    {visibleColumns.map((col, cIdx) => (
+                      <td key={`skel-${sIdx}-${col.fieldName}`} className={cellPadClass}>
+                        <div
+                          className="h-3 rounded bg-slate-200/75 animate-pulse"
+                          style={{
+                            width: `${55 + ((sIdx * 17 + cIdx * 23) % 35)}%`,
+                            animationDelay: `${sIdx * 60}ms`,
+                          }}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : rows.length === 0 ? (
                 <tr>
                   <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-400">
                     {emptyMessage}
@@ -476,11 +570,11 @@ export function DynamicDataTable({
                         if (target.closest('button, a, input, select')) return
                         onRowClick(row, rowNumber)
                       }}
-                      className={`hover:bg-amber-50/40 transition-colors odd:bg-white even:bg-slate-50/50 ${
+                      className={`transition-colors ${rowClass} ${
                         onRowClick ? 'cursor-pointer' : ''
                       }`}
                     >
-                      <td className="py-2.5 px-3.5 text-center font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                      <td className={`${cellPadClass} text-center font-mono text-[11px] text-slate-400 whitespace-nowrap`}>
                         <div className="inline-flex items-center justify-center gap-1">
                           <span>{rowNumber}</span>
                           {onRowClick && (
@@ -495,14 +589,32 @@ export function DynamicDataTable({
                           )}
                         </div>
                       </td>
-                      {visibleColumns.map((col) => (
-                        <td
-                          key={col.fieldName}
-                          className={`py-2.5 px-4 text-xs ${wrapClass} ${getAlignmentClass(col.alignment)}`}
-                        >
-                          {formatCellValue(row[col.fieldName], col)}
-                        </td>
-                      ))}
+                      {visibleColumns.map((col) => {
+                        const maxVal = columnMaxMap[col.fieldName]
+                        const rawVal = row[col.fieldName]
+                        const numVal = typeof rawVal === 'number' ? rawVal : Number(rawVal)
+                        const barWidthPct =
+                          maxVal && Number.isFinite(numVal)
+                            ? Math.min(100, Math.max(4, Math.round((Math.abs(numVal) / maxVal) * 100)))
+                            : 0
+                        return (
+                          <td
+                            key={col.fieldName}
+                            className={`relative ${cellPadClass} ${wrapClass} ${getAlignmentClass(col.alignment)}`}
+                          >
+                            {barWidthPct > 0 && (
+                              <span
+                                aria-hidden="true"
+                                className={`absolute inset-y-1 end-1 rounded-md pointer-events-none transition-all duration-300 no-print ${accentDataBarClass}`}
+                                style={{ width: `${barWidthPct * 0.85}%` }}
+                              />
+                            )}
+                            <span className="relative z-[1]">
+                              {formatCellValue(rawVal, col)}
+                            </span>
+                          </td>
+                        )
+                      })}
                     </tr>
                   )
                 })
@@ -597,6 +709,16 @@ export function DynamicDataTable({
                 </button>
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={cycleDensity}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 font-bold transition-colors cursor-pointer"
+              title="تغییر تراکم ردیف‌های جدول"
+            >
+              <Rows3 className="w-3.5 h-3.5" />
+              <span>تراکم: {densityLabel}</span>
+            </button>
 
             {allowFullscreen && !effectiveFullscreen && (
               <button

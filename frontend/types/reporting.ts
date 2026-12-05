@@ -93,6 +93,23 @@ export interface RecentAuditActivity {
 
 export type ReportActorMode = 'auto' | 'auditor' | 'decree' | 'office' | 'none'
 export type ReportActorType = 'auditor' | 'decree' | 'office'
+export type ReportVisualTheme = 'auto' | 'blue' | 'emerald' | 'purple' | 'amber' | 'rose' | 'cyan' | 'indigo' | 'slate'
+export type ReportCardStyle = 'classic' | 'top-banner' | 'glass' | 'elevated' | 'left-accent'
+export type ReportHoverEffect = 'none' | 'subtle-lift' | 'shimmer' | 'glow' | 'pulse-ring'
+export type ReportTableDensity = 'compact' | 'normal' | 'comfortable'
+export type ReportRowHighlightMode = 'zebra' | 'clean' | 'spotlight'
+
+export interface ReportVisualSettings {
+  colorTheme?: ReportVisualTheme | null
+  cardStyle?: ReportCardStyle | null
+  hoverEffect?: ReportHoverEffect | null
+  iconName?: string | null
+  showLiveBeacon?: boolean | null
+  tableDensity?: ReportTableDensity | null
+  showDataBars?: boolean | null
+  semanticBadges?: boolean | null
+  rowHighlightMode?: ReportRowHighlightMode | null
+}
 
 export interface ReportViewSettings {
   showPivotTab?: boolean | null
@@ -100,6 +117,7 @@ export interface ReportViewSettings {
   showExecutiveKpiTab?: boolean | null
   showSqlSummaryTab?: boolean | null
   actorMode: ReportActorMode
+  visualSettings?: ReportVisualSettings | null
 }
 
 export interface ResolvedReportCapabilities {
@@ -445,6 +463,12 @@ export interface SavedPivotPresetEnvelope {
   viewMode: 'pivot'
   pivotConfig: Omit<PivotQueryRequest, 'filterParameters' | 'includeRawDataSheetInExport'>
   showHeatmap?: boolean
+  visualSettings?: ReportVisualSettings | null
+}
+
+export interface SavedTablePresetEnvelope {
+  viewMode: 'table'
+  visualSettings?: ReportVisualSettings | null
 }
 
 export interface ReportOrderItem {

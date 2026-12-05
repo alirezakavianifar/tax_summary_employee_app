@@ -5,6 +5,7 @@ import Link from 'next/link'
 import ProtectedRoute from '@/components/ProtectedRoute'
 import { useBranding } from '@/contexts/BrandingContext'
 import Footer from '@/components/layout/Footer'
+import { ReportVisualPolicyPanel } from '@/components/admin/ReportVisualPolicyPanel'
 import type { FooterLinkDto } from '@/types/systemSettings'
 import {
   Palette,
@@ -40,6 +41,8 @@ export default function BrandingManagementPage() {
     resolvedLogoUrl,
     showReportingSubNav,
     setShowReportingSubNav,
+    reportVisualPolicy,
+    updateReportVisualPolicy,
     loading,
     updateBranding,
     uploadLogo,
@@ -820,6 +823,15 @@ export default function BrandingManagementPage() {
                 </p>
               </div>
             </div>
+          </div>
+
+          {/* Report Visual Effects Global Policy Panel */}
+          <div className="mt-6">
+            <ReportVisualPolicyPanel
+              policy={reportVisualPolicy}
+              onSave={updateReportVisualPolicy}
+              onNotify={setStatusMessage}
+            />
           </div>
         </div>
 

@@ -515,4 +515,121 @@ public class ExecutiveReportingServiceTests
         Assert.Equal("office", result.Value.ResolvedCapabilities.ActorType);
         _reportingRepoMock.Verify(r => r.UpdateReportDefinitionAsync(systemReport, It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task UpdateReportViewSettingsAsync_EnforcesCreatorVisualPolicy_ForNonAdmins()
+    {
+        // Arrange
+        var setting = TaxSummary.Domain.Entities.SystemSetting.CreateDefault();
+        // Default policy has AllowCreatorCustomization = false
+        _dbContext.SystemSettings.Add(setting);
+        await _dbContext.SaveChangesAsync();
+
+        var customReport = ReportDefinition.Create(
+            "REP_CUSTOM_TEST_VIS",
+            "گزارش سفارشی",
+            "توضیحات",
+            ReportDomainSource.CustomUploadedDataset,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            "{\"columns\":[{\"fieldName\":\"col1\",\"persianLabel\":\"ستون\",\"dataType\":\"string\"}]}",
+            isSystemReport: false);
+
+        _reportingRepoMock
+            .Setup(r => r.GetReportDefinitionByCodeAsync("REP_CUSTOM_TEST_VIS", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(customReport);
+
+        var service = new ExecutiveReportingService(
+            _dbContext,
+            _analyticsRepoMock.Object,
+            _reportingRepoMock.Object,
+            _exportServiceMock.Object,
+            _cache,
+            _mapper,
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
+
+        var requestedSettings = new ReportViewSettingsDto
+        {
+            ActorMode = "auto",
+            VisualSettings = new ReportVisualSettingsDto
+            {
+                ColorTheme = "rose",
+                CardStyle = "top-banner",
+                HoverEffect = "pulse-ring",
+                TableDensity = "compact",
+                ShowDataBars = true,
+                SemanticBadges = true
+            }
+        };
+
+        // Act 1: Non-admin blocked when AllowCreatorCustomization = false
+        var blockedResult = await service.UpdateReportViewSettingsAsync("REP_CUSTOM_TEST_VIS", requestedSettings, "Expert");
+        Assert.True(blockedResult.IsSuccess);
+        Assert.Null(blockedResult.Value.ViewSettings!.VisualSettings);
+
+        // Act 2: Admin grants permission with restricted theme/effect allowlist
+        setting.UpdateReportVisualPolicy(
+            "{\"motionMode\":\"full\",\"allowCreatorCustomization\":true,\"allowedThemes\":[\"blue\",\"emerald\"],\"allowedEffects\":[\"subtle-lift\"]}",
+            "admin");
+        await _dbContext.SaveChangesAsync();
+
+        var allowedResult = await service.UpdateReportViewSettingsAsync("REP_CUSTOM_TEST_VIS", requestedSettings, "Expert");
+        Assert.True(allowedResult.IsSuccess);
+        Assert.NotNull(allowedResult.Value.ViewSettings!.VisualSettings);
+        // Clamped to allowlist because "rose" and "pulse-ring" are not in allowedThemes/allowedEffects
+        Assert.Equal("blue", allowedResult.Value.ViewSettings!.VisualSettings!.ColorTheme);
+        Assert.Equal("subtle-lift", allowedResult.Value.ViewSettings!.VisualSettings!.HoverEffect);
+        Assert.Equal("top-banner", allowedResult.Value.ViewSettings!.VisualSettings!.CardStyle);
+    }
+
+    [Fact]
+    public async Task UpdateReportCategoryAsync_MovesReportToActiveCategory_AndRejectsInactiveTarget()
+    {
+        // Arrange
+        await TaxSummary.Infrastructure.Data.ReportingDataSeeder.SeedReportingAsync(_dbContext);
+        var inactiveCategory = TaxSummary.Domain.Entities.Reporting.ReportDomainCategory.Create(
+            20, "INACTIVE_CAT", "حوزه غیرفعال", isSystem: false, isActive: false);
+        _dbContext.ReportCategories.Add(inactiveCategory);
+        await _dbContext.SaveChangesAsync();
+
+        var report = ReportDefinition.Create(
+            "REP_CAT_MOVE_TEST",
+            "گزارش تست جابه‌جایی",
+            "توضیح",
+            ReportDomainSource.CustomUploadedDataset,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            "{\"domainSource\":6,\"columns\":[]}",
+            isSystemReport: false);
+
+        _reportingRepoMock
+            .Setup(r => r.GetReportDefinitionByCodeAsync("REP_CAT_MOVE_TEST", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(report);
+
+        var service = new ExecutiveReportingService(
+            _dbContext,
+            _analyticsRepoMock.Object,
+            _reportingRepoMock.Object,
+            _exportServiceMock.Object,
+            _cache,
+            _mapper,
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
+
+        // Act 1: Reject inactive target category
+        var inactiveResult = await service.UpdateReportCategoryAsync("REP_CAT_MOVE_TEST", 20);
+        Assert.True(inactiveResult.IsFailure);
+
+        // Act 2: Move to active category 1
+        var moveResult = await service.UpdateReportCategoryAsync("REP_CAT_MOVE_TEST", 1);
+
+        // Assert
+        Assert.True(moveResult.IsSuccess);
+        Assert.Equal((ReportDomainSource)1, report.DomainSource);
+        Assert.Contains("\"domainSource\":1", report.ConfigurationJson);
+        _reportingRepoMock.Verify(
+            r => r.UpdateReportDefinitionAsync(report, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
 }

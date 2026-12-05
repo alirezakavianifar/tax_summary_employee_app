@@ -121,4 +121,12 @@ public interface IExecutiveReportingService
         ReportViewSettingsDto viewSettings,
         string? userRole = null,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// انتقال گزارش به دسته‌بندی/حوزه موضوعی جدید (قابل استفاده برای تمامی گزارش‌های استاندارد، اکسل و SQL Server)
+    /// </summary>
+    Task<Result<ReportDefinitionDto>> UpdateReportCategoryAsync(
+        string reportCode,
+        int categoryId,
+        CancellationToken ct = default);
 }

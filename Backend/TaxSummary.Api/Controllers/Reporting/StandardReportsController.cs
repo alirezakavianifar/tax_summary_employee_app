@@ -252,6 +252,28 @@ public class StandardReportsController : ReportingControllerBase
         return Ok(result.Value);
     }
 
+    /// <summary>
+    /// تغییر دسته‌بندی و حوزه موضوعی گزارش (انتقال با کشیدن و رها کردن در کاتالوگ - مخصوص مدیر سیستم)
+    /// </summary>
+    [HttpPatch("{code}/category")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(ReportDefinitionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ReportDefinitionDto>> UpdateReportCategory(
+        [FromRoute] string code,
+        [FromBody] UpdateReportCategoryAssignmentDto request,
+        CancellationToken ct)
+    {
+        if (request == null || request.CategoryId <= 0)
+            return BadRequest(new { error = "شناسه دسته‌بندی مقصد نامعتبر است." });
+
+        var result = await _reportingService.UpdateReportCategoryAsync(code, request.CategoryId, ct);
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
     private async Task LogExecutionMetricAsync(
         string reportCode, 
         long durationMs, 

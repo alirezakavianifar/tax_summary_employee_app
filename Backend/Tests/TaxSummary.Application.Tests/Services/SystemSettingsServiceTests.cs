@@ -202,5 +202,47 @@ public class SystemSettingsServiceTests
         result.IsFailure.Should().BeTrue();
         result.Error.Should().Contain("عنوان کاتالوگ گزارش‌ها الزامی است");
     }
+
+    [Fact]
+    public async Task UpdateReportVisualPolicyAsync_ShouldSanitizeAndPersistPolicy()
+    {
+        // Arrange
+        var setting = SystemSetting.CreateDefault();
+        _mockRepo.Setup(r => r.GetOrCreateDefaultAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(setting);
+
+        var policy = new ReportVisualPolicyDto
+        {
+            MotionMode = "invalid_mode",
+            AllowCreatorCustomization = true,
+            AllowPresetCustomization = true,
+            AllowedThemes = new List<string> { "BLUE", "invalid_theme", "purple" },
+            AllowedEffects = new List<string> { "shimmer", "hacked_effect" },
+            EnableTableDataBars = false,
+            SystemDefault = new ReportVisualPresetDefaultsDto
+            {
+                ColorTheme = "purple",
+                CardStyle = "top-banner",
+                HoverEffect = "shimmer",
+                TableDensity = "compact",
+                RowHighlightMode = "spotlight"
+            }
+        };
+
+        // Act
+        var result = await _service.UpdateReportVisualPolicyAsync(policy, "admin");
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.ReportVisualPolicy.MotionMode.Should().Be("full");
+        result.Value.ReportVisualPolicy.AllowCreatorCustomization.Should().BeTrue();
+        result.Value.ReportVisualPolicy.AllowPresetCustomization.Should().BeTrue();
+        result.Value.ReportVisualPolicy.AllowedThemes.Should().BeEquivalentTo(new[] { "blue", "purple" });
+        result.Value.ReportVisualPolicy.AllowedEffects.Should().BeEquivalentTo(new[] { "shimmer" });
+        result.Value.ReportVisualPolicy.EnableTableDataBars.Should().BeFalse();
+        result.Value.ReportVisualPolicy.SystemDefault.CardStyle.Should().Be("top-banner");
+        result.Value.ReportVisualPolicy.SystemDefault.TableDensity.Should().Be("compact");
+        _mockRepo.Verify(r => r.UpdateAsync(It.IsAny<SystemSetting>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
 }
 

@@ -185,6 +185,7 @@ public class CustomDatasetService : ICustomDatasetService
         string fileName,
         CreateCustomDatasetRequestDto request,
         Guid? createdByUserId,
+        string? userRole = null,
         CancellationToken ct = default)
     {
         try
@@ -239,6 +240,10 @@ public class CustomDatasetService : ICustomDatasetService
             // 3. Create Indexes for Filter Fields
             await CreateIndexesAsync(tableName, request.QuickFilterColumns, request.Columns, ct);
 
+            var resolvedViewSettings = request.ViewSettings == null
+                ? null
+                : await ExecutiveReportingService.ResolveAuthorizedViewSettingsAsync(_db, request.ViewSettings, null, userRole, ct);
+
             // 4. Build Configuration JSON
             var configDto = new CustomDatasetConfigJsonDto
             {
@@ -251,7 +256,7 @@ public class CustomDatasetService : ICustomDatasetService
                 DefaultSortDescending = request.DefaultSortDescending,
                 QuickFilterColumns = request.QuickFilterColumns ?? new List<string>(),
                 Columns = request.Columns,
-                ViewSettings = request.ViewSettings == null ? null : ExecutiveReportingService.SanitizeViewSettings(request.ViewSettings)
+                ViewSettings = resolvedViewSettings
             };
 
             var configJson = JsonSerializer.Serialize(configDto, JsonOptions);
@@ -322,6 +327,7 @@ public class CustomDatasetService : ICustomDatasetService
     public async Task<Result<ReportDefinitionDto>> TweakCustomReportAsync(
         string reportCode,
         TweakCustomReportRequestDto request,
+        string? userRole = null,
         CancellationToken ct = default)
     {
         try
@@ -347,7 +353,12 @@ public class CustomDatasetService : ICustomDatasetService
             }
             if (request.ViewSettings != null)
             {
-                existingConfig.ViewSettings = ExecutiveReportingService.SanitizeViewSettings(request.ViewSettings);
+                existingConfig.ViewSettings = await ExecutiveReportingService.ResolveAuthorizedViewSettingsAsync(
+                    _db,
+                    request.ViewSettings,
+                    existingConfig.ViewSettings,
+                    userRole,
+                    ct);
             }
 
             if (existingConfig.SqlSource != null)

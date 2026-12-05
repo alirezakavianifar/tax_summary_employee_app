@@ -37,6 +37,12 @@ public class ReportDomainCategoryConfiguration : IEntityTypeConfiguration<Report
             .IsRequired()
             .HasDefaultValue(0);
 
+        builder.Property(c => c.ColorTheme)
+            .HasMaxLength(30);
+
+        builder.Property(c => c.IconName)
+            .HasMaxLength(40);
+
         builder.HasIndex(c => c.DisplayOrder);
         builder.HasIndex(c => c.IsActive);
     }

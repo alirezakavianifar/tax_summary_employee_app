@@ -19,6 +19,7 @@ public class SystemSetting
     public const string DefaultFooterLinksJson = "[{\"id\":\"link-about\",\"title\":\"راهنمای سامانه\",\"url\":\"/about\",\"isExternal\":false,\"isVisible\":true,\"order\":1},{\"id\":\"link-intamedia\",\"title\":\"پرتال سازمان امور مالیاتی\",\"url\":\"https://www.intamedia.ir\",\"isExternal\":true,\"isVisible\":true,\"order\":2},{\"id\":\"link-mytax\",\"title\":\"درگاه ملی خدمات مالیاتی\",\"url\":\"https://my.tax.gov.ir\",\"isExternal\":true,\"isVisible\":true,\"order\":3}]";
     public const string DefaultCollapsedMenuExpandMode = "click";
     public const bool DefaultShowReportingSubNav = true;
+    public const string DefaultReportVisualPolicyJson = "{\"motionMode\":\"full\",\"respectReducedMotion\":true,\"allowCreatorCustomization\":false,\"allowPresetCustomization\":false,\"allowedThemes\":[\"blue\",\"emerald\",\"purple\",\"amber\",\"rose\",\"cyan\",\"indigo\",\"slate\"],\"allowedEffects\":[\"none\",\"subtle-lift\",\"shimmer\",\"glow\",\"pulse-ring\"],\"enableTableDataBars\":true,\"enableSemanticBadges\":true,\"enableSkeletonLoading\":true,\"enableLiveBeacons\":true,\"enableEntranceAnimation\":true,\"systemDefault\":{\"colorTheme\":\"amber\",\"cardStyle\":\"classic\",\"hoverEffect\":\"subtle-lift\",\"tableDensity\":\"normal\",\"showDataBars\":true,\"semanticBadges\":true,\"rowHighlightMode\":\"zebra\"},\"excelDefault\":{\"colorTheme\":\"emerald\",\"cardStyle\":\"classic\",\"hoverEffect\":\"subtle-lift\",\"tableDensity\":\"normal\",\"showDataBars\":true,\"semanticBadges\":true,\"rowHighlightMode\":\"zebra\"},\"sqlServerDefault\":{\"colorTheme\":\"blue\",\"cardStyle\":\"classic\",\"hoverEffect\":\"subtle-lift\",\"showLiveBeacon\":true,\"tableDensity\":\"normal\",\"showDataBars\":true,\"semanticBadges\":true,\"rowHighlightMode\":\"zebra\"},\"presetDefault\":{\"colorTheme\":\"amber\",\"cardStyle\":\"classic\",\"hoverEffect\":\"subtle-lift\",\"tableDensity\":\"normal\",\"showDataBars\":true,\"semanticBadges\":true,\"rowHighlightMode\":\"zebra\"}}";
 
     public Guid Id { get; private set; }
     public string SettingKey { get; private set; } = DefaultSettingKey;
@@ -35,6 +36,7 @@ public class SystemSetting
     public string FooterLinksJson { get; private set; } = DefaultFooterLinksJson;
     public string CollapsedMenuExpandMode { get; private set; } = DefaultCollapsedMenuExpandMode;
     public bool ShowReportingSubNav { get; private set; } = DefaultShowReportingSubNav;
+    public string ReportVisualPolicyJson { get; private set; } = DefaultReportVisualPolicyJson;
     public DateTime UpdatedAt { get; private set; } = DateTime.UtcNow;
     public string? UpdatedBy { get; private set; }
 
@@ -59,6 +61,7 @@ public class SystemSetting
             FooterLinksJson = DefaultFooterLinksJson,
             CollapsedMenuExpandMode = DefaultCollapsedMenuExpandMode,
             ShowReportingSubNav = DefaultShowReportingSubNav,
+            ReportVisualPolicyJson = DefaultReportVisualPolicyJson,
             UpdatedAt = DateTime.UtcNow
         };
     }
@@ -77,7 +80,8 @@ public class SystemSetting
         string? collapsedMenuExpandMode = null,
         bool? showReportingSubNav = null,
         string? reportingCatalogTitle = null,
-        string? reportingCatalogSubtitle = null)
+        string? reportingCatalogSubtitle = null,
+        string? reportVisualPolicyJson = null)
     {
         OrganizationName = string.IsNullOrWhiteSpace(organizationName) ? DefaultOrganizationName : organizationName.Trim();
         SystemTitle = string.IsNullOrWhiteSpace(systemTitle) ? DefaultSystemTitle : systemTitle.Trim();
@@ -110,6 +114,10 @@ public class SystemSetting
         {
             ShowReportingSubNav = showReportingSubNav.Value;
         }
+        if (!string.IsNullOrWhiteSpace(reportVisualPolicyJson))
+        {
+            ReportVisualPolicyJson = reportVisualPolicyJson.Trim();
+        }
         UpdatedAt = DateTime.UtcNow;
         UpdatedBy = updatedBy;
     }
@@ -132,6 +140,15 @@ public class SystemSetting
     {
         ReportingCatalogTitle = string.IsNullOrWhiteSpace(title) ? DefaultReportingCatalogTitle : title.Trim();
         ReportingCatalogSubtitle = subtitle != null ? subtitle.Trim() : string.Empty;
+        UpdatedAt = DateTime.UtcNow;
+        UpdatedBy = updatedBy;
+    }
+
+    public void UpdateReportVisualPolicy(string? policyJson, string? updatedBy)
+    {
+        ReportVisualPolicyJson = string.IsNullOrWhiteSpace(policyJson)
+            ? DefaultReportVisualPolicyJson
+            : policyJson.Trim();
         UpdatedAt = DateTime.UtcNow;
         UpdatedBy = updatedBy;
     }
@@ -161,6 +178,7 @@ public class SystemSetting
         FooterLinksJson = DefaultFooterLinksJson;
         CollapsedMenuExpandMode = DefaultCollapsedMenuExpandMode;
         ShowReportingSubNav = DefaultShowReportingSubNav;
+        ReportVisualPolicyJson = DefaultReportVisualPolicyJson;
         UpdatedAt = DateTime.UtcNow;
         UpdatedBy = updatedBy;
     }

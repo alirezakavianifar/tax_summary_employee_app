@@ -541,6 +541,7 @@ public class SqlServerReportService : ISqlServerReportService
     public async Task<Result<ReportDefinitionDto>> CreateSqlServerReportAsync(
         CreateSqlServerReportRequestDto request,
         Guid? createdByUserId,
+        string? userRole = null,
         CancellationToken ct = default)
     {
         try
@@ -641,7 +642,9 @@ public class SqlServerReportService : ISqlServerReportService
                 DefaultSortDescending = request.DefaultSortDescending,
                 QuickFilterColumns = request.QuickFilterColumns ?? new List<string>(),
                 Columns = request.Columns,
-                ViewSettings = request.ViewSettings == null ? null : ExecutiveReportingService.SanitizeViewSettings(request.ViewSettings)
+                ViewSettings = request.ViewSettings == null
+                    ? null
+                    : await ExecutiveReportingService.ResolveAuthorizedViewSettingsAsync(_db, request.ViewSettings, null, userRole, ct)
             };
 
             var configJson = JsonSerializer.Serialize(configDto, JsonOptions);

@@ -143,6 +143,31 @@ public class SystemSettingsController : ControllerBase
     }
 
     /// <summary>
+    /// Updates global reporting visual effects policy and per-source defaults.
+    /// Restricted to administrators.
+    /// </summary>
+    [HttpPut("report-visual-policy")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(SystemSettingsDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<SystemSettingsDto>> UpdateReportVisualPolicy(
+        [FromBody] ReportVisualPolicyDto request,
+        CancellationToken ct = default)
+    {
+        if (request == null)
+        {
+            return BadRequest(new { error = "درخواست نامعتبر است" });
+        }
+
+        var updatedBy = User.FindFirst(ClaimTypes.Name)?.Value ?? User.FindFirst("username")?.Value;
+        var result = await _systemSettingsService.UpdateReportVisualPolicyAsync(request, updatedBy, ct);
+        if (result.IsFailure)
+        {
+            return BadRequest(new { error = result.Error });
+        }
+        return Ok(result.Value);
+    }
+
+    /// <summary>
     /// Uploads a new organization logo image and updates system branding.
     /// Restricted to administrators.
     /// </summary>

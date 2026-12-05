@@ -7,6 +7,49 @@ export interface FooterLinkDto {
   order: number
 }
 
+export interface ReportVisualPresetDefaults {
+  colorTheme: 'blue' | 'emerald' | 'purple' | 'amber' | 'rose' | 'cyan' | 'indigo' | 'slate'
+  cardStyle: 'classic' | 'top-banner' | 'glass' | 'elevated' | 'left-accent'
+  hoverEffect: 'none' | 'subtle-lift' | 'shimmer' | 'glow' | 'pulse-ring'
+  iconName?: string | null
+  showLiveBeacon?: boolean | null
+  tableDensity: 'compact' | 'normal' | 'comfortable'
+  showDataBars: boolean
+  semanticBadges: boolean
+  rowHighlightMode: 'zebra' | 'clean' | 'spotlight'
+}
+
+export interface ReportCategoryBarConfig {
+  shape: 'rounded' | 'pill' | 'underline' | 'segmented'
+  fillStyle: 'solid' | 'soft' | 'outline'
+  layout: 'wrap' | 'scroll'
+  showCounts: boolean
+  allTabLabel?: string | null
+  allTabTheme?: string | null
+  allTabIcon?: string | null
+  archivedTabLabel?: string | null
+  archivedTabTheme?: string | null
+}
+
+export interface ReportVisualPolicy {
+  motionMode: 'full' | 'subtle' | 'minimal'
+  respectReducedMotion: boolean
+  allowCreatorCustomization: boolean
+  allowPresetCustomization: boolean
+  allowedThemes: string[]
+  allowedEffects: string[]
+  enableTableDataBars: boolean
+  enableSemanticBadges: boolean
+  enableSkeletonLoading: boolean
+  enableLiveBeacons: boolean
+  enableEntranceAnimation: boolean
+  systemDefault: ReportVisualPresetDefaults
+  excelDefault: ReportVisualPresetDefaults
+  sqlServerDefault: ReportVisualPresetDefaults
+  presetDefault: ReportVisualPresetDefaults
+  categoryBar?: ReportCategoryBarConfig
+}
+
 export interface SystemSettingsDto {
   id: string
   settingKey: string
@@ -24,6 +67,8 @@ export interface SystemSettingsDto {
   footerLinks?: FooterLinkDto[]
   collapsedMenuExpandMode?: 'click' | 'hover'
   showReportingSubNav?: boolean
+  reportVisualPolicyJson?: string
+  reportVisualPolicy?: ReportVisualPolicy
   updatedAt: string
   updatedBy: string | null
 }
@@ -42,6 +87,7 @@ export interface UpdateSystemSettingsPayload {
   footerLinksJson?: string
   collapsedMenuExpandMode?: 'click' | 'hover'
   showReportingSubNav?: boolean
+  reportVisualPolicyJson?: string
 }
 
 export interface UpdateMenuExpandModePayload {

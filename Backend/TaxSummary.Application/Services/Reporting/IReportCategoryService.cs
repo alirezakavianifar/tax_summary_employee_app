@@ -17,7 +17,8 @@ public interface IReportCategoryService
     Task<Result<ReportCategoryDto>> GetByIdAsync(int id, CancellationToken ct = default);
     Task<Result<ReportCategoryDto>> CreateAsync(CreateReportCategoryDto dto, CancellationToken ct = default);
     Task<Result<ReportCategoryDto>> UpdateAsync(int id, UpdateReportCategoryDto dto, CancellationToken ct = default);
-    Task<Result> DeleteAsync(int id, CancellationToken ct = default);
+    Task<Result<IEnumerable<ReportCategoryDto>>> ReorderAsync(List<ReportCategoryOrderItemDto> items, CancellationToken ct = default);
+    Task<Result> DeleteAsync(int id, int? reassignToCategoryId = null, CancellationToken ct = default);
     Task<Result<ReportCategoryDto>> ToggleStatusAsync(int id, CancellationToken ct = default);
     Task<bool> IsActiveCategoryAsync(int id, CancellationToken ct = default);
 }

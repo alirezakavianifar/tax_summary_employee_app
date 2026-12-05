@@ -104,6 +104,24 @@ public class ReportCategoriesController : ReportingControllerBase
     }
 
     /// <summary>
+    /// Batch-updates display order of report categories (Admin only)
+    /// </summary>
+    [HttpPut("reorder")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(IEnumerable<ReportCategoryDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Reorder([FromBody] ReorderReportCategoriesDto request, CancellationToken ct = default)
+    {
+        if (request?.Items == null || request.Items.Count == 0)
+            return BadRequest(new { error = "فهرست ترتیب دسته‌بندی‌ها نامعتبر است." });
+
+        var result = await _categoryService.ReorderAsync(request.Items, ct);
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
     /// Toggles active/inactive status of a category (Admin only)
     /// </summary>
     [HttpPatch("{id:int}/toggle-status")]
@@ -124,9 +142,9 @@ public class ReportCategoriesController : ReportingControllerBase
     [HttpDelete("{id:int}")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public async Task<IActionResult> Delete(int id, CancellationToken ct = default)
+    public async Task<IActionResult> Delete(int id, [FromQuery] int? reassignToId = null, CancellationToken ct = default)
     {
-        var result = await _categoryService.DeleteAsync(id, ct);
+        var result = await _categoryService.DeleteAsync(id, reassignToId, ct);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 

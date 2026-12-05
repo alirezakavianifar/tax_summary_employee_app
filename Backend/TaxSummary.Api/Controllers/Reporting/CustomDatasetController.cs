@@ -105,7 +105,7 @@ public class CustomDatasetController : ReportingControllerBase
 
         var userId = GetCurrentUserId();
         using var stream = file.OpenReadStream();
-        var result = await _customDatasetService.CreateCustomDatasetAsync(stream, file.FileName, request, userId, ct);
+        var result = await _customDatasetService.CreateCustomDatasetAsync(stream, file.FileName, request, userId, GetCurrentUserRole(), ct);
 
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
@@ -147,7 +147,7 @@ public class CustomDatasetController : ReportingControllerBase
             return Forbid();
         }
 
-        var result = await _customDatasetService.TweakCustomReportAsync(reportCode, request, ct);
+        var result = await _customDatasetService.TweakCustomReportAsync(reportCode, request, GetCurrentUserRole(), ct);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 

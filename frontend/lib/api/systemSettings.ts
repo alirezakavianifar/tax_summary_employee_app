@@ -1,5 +1,9 @@
 import { apiClient } from './client'
-import type { SystemSettingsDto, UpdateSystemSettingsPayload } from '@/types/systemSettings'
+import type {
+  ReportVisualPolicy,
+  SystemSettingsDto,
+  UpdateSystemSettingsPayload,
+} from '@/types/systemSettings'
 
 export const systemSettingsApi = {
   /**
@@ -52,6 +56,15 @@ export const systemSettingsApi = {
       reportingCatalogTitle,
       reportingCatalogSubtitle,
     })
+    return response.data
+  },
+
+  /**
+   * Updates global reporting visual effects policy and per-source defaults.
+   * Requires Admin role.
+   */
+  async updateReportVisualPolicy(policy: ReportVisualPolicy): Promise<SystemSettingsDto> {
+    const response = await apiClient.put<SystemSettingsDto>('/system-settings/report-visual-policy', policy)
     return response.data
   },
 

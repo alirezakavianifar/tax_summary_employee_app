@@ -12,6 +12,8 @@ import {
 } from '@/types/reporting'
 import { DynamicDataTable } from '@/components/reporting/DynamicDataTable'
 import { ExportActionMenu } from '@/components/reporting/ExportActionMenu'
+import { useBranding } from '@/contexts/BrandingContext'
+import { resolveEffectiveReportVisuals } from '@/lib/constants/reportVisuals'
 import {
   Sliders,
   Play,
@@ -27,6 +29,15 @@ import {
 } from 'lucide-react'
 
 export default function ReportBuilderPage() {
+  const { reportVisualPolicy, prefersReducedMotion } = useBranding()
+  const builderVisuals = resolveEffectiveReportVisuals({
+    origin: 'System',
+    policy: reportVisualPolicy,
+    prefersReducedMotion,
+  })
+  const [showBuilderDataBars, setShowBuilderDataBars] = useState<boolean>(true)
+  const [showBuilderSemanticBadges, setShowBuilderSemanticBadges] = useState<boolean>(true)
+
   const [domainSource, setDomainSource] = useState<ReportDomainSource>(2) // default Payroll
   const [schemaMeta, setSchemaMeta] = useState<DynamicQueryMetadata | null>(null)
   const [selectedFields, setSelectedFields] = useState<string[]>([])
@@ -421,11 +432,42 @@ export default function ReportBuilderPage() {
       {/* Query Results */}
       {queryResult && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between flex-wrap gap-2">
             <h2 className="text-base font-extrabold text-slate-800 flex items-center gap-2">
               <FileSpreadsheet className="w-5 h-5 text-amber-600" />
               نتایج کوئری پویا ({queryResult.totalRows.toLocaleString('fa-IR')} رکورد)
             </h2>
+
+            {(reportVisualPolicy.enableTableDataBars || reportVisualPolicy.enableSemanticBadges) && (
+              <div className="flex items-center gap-2 text-[11px] font-bold">
+                {reportVisualPolicy.enableTableDataBars && (
+                  <button
+                    type="button"
+                    onClick={() => setShowBuilderDataBars((prev) => !prev)}
+                    className={`px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                      showBuilderDataBars
+                        ? 'bg-amber-50 text-amber-800 border-amber-300'
+                        : 'bg-white text-slate-500 border-slate-200'
+                    }`}
+                  >
+                    میله مقادیر عددی
+                  </button>
+                )}
+                {reportVisualPolicy.enableSemanticBadges && (
+                  <button
+                    type="button"
+                    onClick={() => setShowBuilderSemanticBadges((prev) => !prev)}
+                    className={`px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                      showBuilderSemanticBadges
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                        : 'bg-white text-slate-500 border-slate-200'
+                    }`}
+                  >
+                    رنگ‌بندی هوشمند وضعیت‌ها
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <DynamicDataTable
@@ -446,6 +488,12 @@ export default function ReportBuilderPage() {
               executeQuery()
             }}
             isLoading={isExecuting}
+            density={builderVisuals.tableDensity}
+            showDataBars={reportVisualPolicy.enableTableDataBars && showBuilderDataBars}
+            semanticBadges={reportVisualPolicy.enableSemanticBadges && showBuilderSemanticBadges}
+            skeletonLoading={builderVisuals.skeletonLoading}
+            rowHighlightMode={builderVisuals.rowHighlightMode}
+            accentDataBarClass={builderVisuals.palette.dataBarBg}
           />
         </div>
       )}

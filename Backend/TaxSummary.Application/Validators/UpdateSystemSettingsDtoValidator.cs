@@ -44,6 +44,9 @@ public class UpdateSystemSettingsDtoValidator : AbstractValidator<UpdateSystemSe
         RuleFor(x => x.CollapsedMenuExpandMode)
             .Must(x => string.IsNullOrEmpty(x) || x.ToLower() == "click" || x.ToLower() == "hover")
             .WithMessage("نحوه باز شدن منو در حالت جمع‌شده باید 'click' یا 'hover' باشد");
+
+        RuleFor(x => x.ReportVisualPolicyJson)
+            .MaximumLength(8000).WithMessage("داده‌های سیاست جلوه‌های بصری گزارش‌ها بیش از حد مجاز است");
     }
 }
 

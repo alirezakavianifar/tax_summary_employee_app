@@ -38,6 +38,7 @@ public interface ISqlServerReportService
     Task<Result<ReportDefinitionDto>> CreateSqlServerReportAsync(
         CreateSqlServerReportRequestDto request,
         Guid? createdByUserId,
+        string? userRole = null,
         CancellationToken ct = default);
 
     Task<Result<(List<Dictionary<string, object?>> Rows, Dictionary<string, object?> Summary, int TotalCount)>> QuerySqlServerReportAsync(

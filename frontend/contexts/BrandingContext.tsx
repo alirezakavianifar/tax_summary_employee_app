@@ -3,12 +3,22 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import { systemSettingsApi } from '@/lib/api/systemSettings'
 import { getApiUrl } from '@/lib/api/config'
-import type { SystemSettingsDto, UpdateSystemSettingsPayload } from '@/types/systemSettings'
+import type {
+  ReportVisualPolicy,
+  SystemSettingsDto,
+  UpdateSystemSettingsPayload,
+} from '@/types/systemSettings'
+import {
+  DEFAULT_CATEGORY_BAR_CONFIG,
+  DEFAULT_REPORT_VISUAL_POLICY,
+} from '@/lib/constants/reportVisuals'
 
 interface BrandingContextType {
   branding: SystemSettingsDto
   collapsedMenuExpandMode: 'click' | 'hover'
   showReportingSubNav: boolean
+  reportVisualPolicy: ReportVisualPolicy
+  prefersReducedMotion: boolean
   loading: boolean
   error: string | null
   resolvedLogoUrl: string
@@ -17,6 +27,7 @@ interface BrandingContextType {
   setCollapsedMenuExpandMode: (mode: 'click' | 'hover') => Promise<void>
   setShowReportingSubNav: (visible: boolean) => Promise<void>
   updateReportingCatalogHeader: (title: string, subtitle: string) => Promise<void>
+  updateReportVisualPolicy: (policy: ReportVisualPolicy) => Promise<void>
   uploadLogo: (file: File) => Promise<void>
   resetBranding: () => Promise<void>
 }
@@ -42,6 +53,7 @@ const DEFAULT_BRANDING: SystemSettingsDto = {
   ],
   collapsedMenuExpandMode: 'click',
   showReportingSubNav: true,
+  reportVisualPolicy: DEFAULT_REPORT_VISUAL_POLICY,
   updatedAt: new Date().toISOString(),
   updatedBy: null,
 }
@@ -58,6 +70,22 @@ export function resolveLogoUrl(logoPath?: string | null): string {
   return logoPath
 }
 
+function normalizePolicy(raw?: Partial<ReportVisualPolicy> | null): ReportVisualPolicy {
+  const base = DEFAULT_REPORT_VISUAL_POLICY
+  if (!raw) return base
+  return {
+    ...base,
+    ...raw,
+    allowedThemes: Array.isArray(raw.allowedThemes) && raw.allowedThemes.length > 0 ? raw.allowedThemes : base.allowedThemes,
+    allowedEffects: Array.isArray(raw.allowedEffects) && raw.allowedEffects.length > 0 ? raw.allowedEffects : base.allowedEffects,
+    systemDefault: { ...base.systemDefault, ...(raw.systemDefault || {}) },
+    excelDefault: { ...base.excelDefault, ...(raw.excelDefault || {}) },
+    sqlServerDefault: { ...base.sqlServerDefault, ...(raw.sqlServerDefault || {}) },
+    presetDefault: { ...base.presetDefault, ...(raw.presetDefault || {}) },
+    categoryBar: { ...DEFAULT_CATEGORY_BAR_CONFIG, ...(raw.categoryBar || {}) },
+  }
+}
+
 function normalizeBranding(data: SystemSettingsDto): SystemSettingsDto {
   let links = data.footerLinks
   if ((!links || links.length === 0) && data.footerLinksJson) {
@@ -65,6 +93,14 @@ function normalizeBranding(data: SystemSettingsDto): SystemSettingsDto {
       links = JSON.parse(data.footerLinksJson)
     } catch {
       links = DEFAULT_BRANDING.footerLinks
+    }
+  }
+  let policy = data.reportVisualPolicy
+  if (!policy && data.reportVisualPolicyJson) {
+    try {
+      policy = JSON.parse(data.reportVisualPolicyJson)
+    } catch {
+      policy = DEFAULT_REPORT_VISUAL_POLICY
     }
   }
   return {
@@ -77,13 +113,24 @@ function normalizeBranding(data: SystemSettingsDto): SystemSettingsDto {
     footerLinks: links ?? DEFAULT_BRANDING.footerLinks,
     collapsedMenuExpandMode: data.collapsedMenuExpandMode === 'hover' ? 'hover' : 'click',
     showReportingSubNav: data.showReportingSubNav !== false,
+    reportVisualPolicy: normalizePolicy(policy),
   }
 }
 
 export function BrandingProvider({ children }: { children: React.ReactNode }) {
   const [branding, setBranding] = useState<SystemSettingsDto>(DEFAULT_BRANDING)
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => setPrefersReducedMotion(mq.matches)
+    sync()
+    mq.addEventListener?.('change', sync)
+    return () => mq.removeEventListener?.('change', sync)
+  }, [])
 
   const refreshBranding = useCallback(async () => {
     try {
@@ -165,6 +212,21 @@ export function BrandingProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
+  const updateReportVisualPolicy = useCallback(async (policy: ReportVisualPolicy) => {
+    try {
+      setLoading(true)
+      setError(null)
+      const updated = await systemSettingsApi.updateReportVisualPolicy(policy)
+      setBranding(normalizeBranding(updated))
+    } catch (err: any) {
+      const msg = err?.response?.data?.error || err?.message || 'خطا در ذخیره تنظیمات جلوه‌های بصری گزارش‌ها'
+      setError(msg)
+      throw new Error(msg)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
   const uploadLogo = useCallback(async (file: File) => {
     try {
       setLoading(true)
@@ -203,6 +265,8 @@ export function BrandingProvider({ children }: { children: React.ReactNode }) {
         branding,
         collapsedMenuExpandMode: branding.collapsedMenuExpandMode ?? 'click',
         showReportingSubNav: branding.showReportingSubNav !== false,
+        reportVisualPolicy: normalizePolicy(branding.reportVisualPolicy),
+        prefersReducedMotion,
         loading,
         error,
         resolvedLogoUrl,
@@ -211,6 +275,7 @@ export function BrandingProvider({ children }: { children: React.ReactNode }) {
         setCollapsedMenuExpandMode,
         setShowReportingSubNav,
         updateReportingCatalogHeader,
+        updateReportVisualPolicy,
         uploadLogo,
         resetBranding,
       }}
@@ -227,6 +292,8 @@ export function useBranding(): BrandingContextType {
       branding: DEFAULT_BRANDING,
       collapsedMenuExpandMode: 'click',
       showReportingSubNav: true,
+      reportVisualPolicy: DEFAULT_REPORT_VISUAL_POLICY,
+      prefersReducedMotion: false,
       loading: false,
       error: null,
       resolvedLogoUrl: '/images/Intamedia_Logo.png',
@@ -235,6 +302,7 @@ export function useBranding(): BrandingContextType {
       setCollapsedMenuExpandMode: async () => {},
       setShowReportingSubNav: async () => {},
       updateReportingCatalogHeader: async () => {},
+      updateReportVisualPolicy: async () => {},
       uploadLogo: async () => {},
       resetBranding: async () => {},
     }

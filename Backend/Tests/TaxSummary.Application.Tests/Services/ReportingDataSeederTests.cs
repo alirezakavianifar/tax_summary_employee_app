@@ -160,7 +160,7 @@ public class ReportingDataSeederTests : IDisposable
         var report = await _context.ReportDefinitions.FirstAsync(r => r.Code == "REP_PAYROLL_BUDGET_UTIL");
         var updatedJson = System.Text.Json.Nodes.JsonNode.Parse(report.ConfigurationJson)!.AsObject();
         updatedJson["viewSettings"] = System.Text.Json.Nodes.JsonNode.Parse(
-            "{\"showPivotTab\":false,\"showPerformanceTab\":true,\"actorMode\":\"office\"}");
+            "{\"showPivotTab\":false,\"showPerformanceTab\":true,\"actorMode\":\"office\",\"visualSettings\":{\"colorTheme\":\"purple\",\"cardStyle\":\"top-banner\",\"hoverEffect\":\"shimmer\"}}");
         report.Update(report.Title, report.Description, updatedJson.ToJsonString(), report.RequiredRole);
         await _context.SaveChangesAsync();
 
@@ -174,6 +174,10 @@ public class ReportingDataSeederTests : IDisposable
         vs.GetProperty("showPivotTab").GetBoolean().Should().BeFalse();
         vs.GetProperty("showPerformanceTab").GetBoolean().Should().BeTrue();
         vs.GetProperty("actorMode").GetString().Should().Be("office");
+        vs.TryGetProperty("visualSettings", out var vis).Should().BeTrue();
+        vis.GetProperty("colorTheme").GetString().Should().Be("purple");
+        vis.GetProperty("cardStyle").GetString().Should().Be("top-banner");
+        vis.GetProperty("hoverEffect").GetString().Should().Be("shimmer");
     }
 
     [Fact]

@@ -25,31 +25,60 @@ public class ReportCategoryService : IReportCategoryService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
+    private static readonly HashSet<string> ValidColorThemes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "amber", "blue", "emerald", "purple", "rose", "cyan", "indigo", "slate"
+    };
+
+    private static string? SanitizeColorTheme(string? colorTheme)
+    {
+        if (string.IsNullOrWhiteSpace(colorTheme)) return null;
+        var clean = colorTheme.Trim().ToLowerInvariant();
+        return ValidColorThemes.Contains(clean) ? clean : null;
+    }
+
+    private static string? SanitizeIconName(string? iconName)
+    {
+        if (string.IsNullOrWhiteSpace(iconName)) return null;
+        var clean = iconName.Trim();
+        return Regex.IsMatch(clean, @"^[A-Za-z0-9_-]{1,40}$") ? clean : null;
+    }
+
     public async Task<Result<IEnumerable<ReportCategoryDto>>> GetActiveCategoriesAsync(CancellationToken ct = default)
     {
         try
         {
+            var activeCounts = await _context.ReportDefinitions
+                .AsNoTracking()
+                .Where(r => r.IsActive)
+                .GroupBy(r => (int)r.DomainSource)
+                .Select(g => new { DomainSource = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.DomainSource, x => x.Count, ct);
+
             var categories = await _context.ReportCategories
                 .AsNoTracking()
                 .Where(c => c.IsActive)
                 .OrderBy(c => c.DisplayOrder)
                 .ThenBy(c => c.Id)
-                .Select(c => new ReportCategoryDto
-                {
-                    Id = c.Id,
-                    Code = c.Code,
-                    Title = c.Title,
-                    Description = c.Description,
-                    IsActive = c.IsActive,
-                    DisplayOrder = c.DisplayOrder,
-                    IsSystem = c.IsSystem,
-                    ReportCount = 0,
-                    CreatedAt = c.CreatedAt,
-                    UpdatedAt = c.UpdatedAt
-                })
                 .ToListAsync(ct);
 
-            return Result.Success<IEnumerable<ReportCategoryDto>>(categories);
+            var dtos = categories.Select(c => new ReportCategoryDto
+            {
+                Id = c.Id,
+                Code = c.Code,
+                Title = c.Title,
+                Description = c.Description,
+                IsActive = c.IsActive,
+                DisplayOrder = c.DisplayOrder,
+                ColorTheme = c.ColorTheme,
+                IconName = c.IconName,
+                IsSystem = c.IsSystem,
+                ReportCount = activeCounts.TryGetValue(c.Id, out var count) ? count : 0,
+                CreatedAt = c.CreatedAt,
+                UpdatedAt = c.UpdatedAt
+            }).ToList();
+
+            return Result.Success<IEnumerable<ReportCategoryDto>>(dtos);
         }
         catch (Exception ex)
         {
@@ -82,6 +111,8 @@ public class ReportCategoryService : IReportCategoryService
                 Description = c.Description,
                 IsActive = c.IsActive,
                 DisplayOrder = c.DisplayOrder,
+                ColorTheme = c.ColorTheme,
+                IconName = c.IconName,
                 IsSystem = c.IsSystem,
                 ReportCount = reportCounts.TryGetValue(c.Id, out var count) ? count : 0,
                 CreatedAt = c.CreatedAt,
@@ -120,6 +151,8 @@ public class ReportCategoryService : IReportCategoryService
                 Description = c.Description,
                 IsActive = c.IsActive,
                 DisplayOrder = c.DisplayOrder,
+                ColorTheme = c.ColorTheme,
+                IconName = c.IconName,
                 IsSystem = c.IsSystem,
                 ReportCount = count,
                 CreatedAt = c.CreatedAt,
@@ -167,7 +200,9 @@ public class ReportCategoryService : IReportCategoryService
                 description: dto.Description,
                 isActive: true,
                 displayOrder: dto.DisplayOrder > 0 ? dto.DisplayOrder : (newId * 10),
-                isSystem: false);
+                isSystem: false,
+                colorTheme: SanitizeColorTheme(dto.ColorTheme),
+                iconName: SanitizeIconName(dto.IconName));
 
             await _context.ReportCategories.AddAsync(category, ct);
             await _context.SaveChangesAsync(ct);
@@ -182,6 +217,8 @@ public class ReportCategoryService : IReportCategoryService
                 Description = category.Description,
                 IsActive = category.IsActive,
                 DisplayOrder = category.DisplayOrder,
+                ColorTheme = category.ColorTheme,
+                IconName = category.IconName,
                 IsSystem = category.IsSystem,
                 ReportCount = 0,
                 CreatedAt = category.CreatedAt,
@@ -213,7 +250,13 @@ public class ReportCategoryService : IReportCategoryService
             if (duplicateTitle)
                 return Result.Failure<ReportCategoryDto>($"عنوان '{cleanTitle}' قبلاً برای دسته‌بندی دیگری استفاده شده است.");
 
-            category.UpdateDetails(cleanTitle, dto.Description, dto.DisplayOrder, dto.IsActive);
+            category.UpdateDetails(
+                cleanTitle,
+                dto.Description,
+                dto.DisplayOrder,
+                dto.IsActive,
+                SanitizeColorTheme(dto.ColorTheme),
+                SanitizeIconName(dto.IconName));
             await _context.SaveChangesAsync(ct);
 
             _logger.LogInformation("Updated report category {Id} ({Title})", id, cleanTitle);
@@ -230,6 +273,8 @@ public class ReportCategoryService : IReportCategoryService
                 Description = category.Description,
                 IsActive = category.IsActive,
                 DisplayOrder = category.DisplayOrder,
+                ColorTheme = category.ColorTheme,
+                IconName = category.IconName,
                 IsSystem = category.IsSystem,
                 ReportCount = count,
                 CreatedAt = category.CreatedAt,
@@ -243,7 +288,37 @@ public class ReportCategoryService : IReportCategoryService
         }
     }
 
-    public async Task<Result> DeleteAsync(int id, CancellationToken ct = default)
+    public async Task<Result<IEnumerable<ReportCategoryDto>>> ReorderAsync(
+        List<ReportCategoryOrderItemDto> items,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (items == null || items.Count == 0)
+                return Result.Failure<IEnumerable<ReportCategoryDto>>("فهرست ترتیب دسته‌بندی‌ها ارسال نشده است.");
+
+            var categories = await _context.ReportCategories.ToListAsync(ct);
+            var orderMap = items.ToDictionary(i => i.Id, i => i.DisplayOrder);
+
+            foreach (var cat in categories)
+            {
+                if (orderMap.TryGetValue(cat.Id, out var nextOrder))
+                {
+                    cat.UpdateDisplayOrder(nextOrder);
+                }
+            }
+
+            await _context.SaveChangesAsync(ct);
+            return await GetAllForManagementAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to reorder report categories");
+            return Result.Failure<IEnumerable<ReportCategoryDto>>("خطا در بروزرسانی ترتیب دسته‌بندی‌ها: " + ex.Message);
+        }
+    }
+
+    public async Task<Result> DeleteAsync(int id, int? reassignToCategoryId = null, CancellationToken ct = default)
     {
         try
         {
@@ -254,11 +329,29 @@ public class ReportCategoryService : IReportCategoryService
             if (category.IsSystem)
                 return Result.Failure("دسته‌بندی‌های پایه سیستمی غیرقابل حذف هستند.");
 
-            var reportCount = await _context.ReportDefinitions
-                .CountAsync(r => (int)r.DomainSource == id, ct);
+            var assignedReports = await _context.ReportDefinitions
+                .Where(r => (int)r.DomainSource == id)
+                .ToListAsync(ct);
 
-            if (reportCount > 0)
-                return Result.Failure($"امکان حذف این دسته‌بندی وجود ندارد زیرا {reportCount} گزارش به آن اختصاص دارند. هیچ گزارشی نباید بدون دسته‌بندی بماند. لطفاً ابتدا دسته‌بندی گزارش‌ها را تغییر دهید.");
+            if (assignedReports.Count > 0)
+            {
+                if (!reassignToCategoryId.HasValue || reassignToCategoryId.Value == id)
+                {
+                    return Result.Failure($"امکان حذف این دسته‌بندی وجود ندارد زیرا {assignedReports.Count} گزارش به آن اختصاص دارند. هیچ گزارشی نباید بدون دسته‌بندی بماند. لطفاً ابتدا دسته‌بندی گزارش‌ها را تغییر دهید یا از گزینه انتقال و حذف استفاده نمایید.");
+                }
+
+                var targetExists = await _context.ReportCategories
+                    .AnyAsync(c => c.Id == reassignToCategoryId.Value && c.IsActive, ct);
+                if (!targetExists)
+                {
+                    return Result.Failure("دسته‌بندی مقصد جهت انتقال گزارش‌ها معتبر یا فعال نیست.");
+                }
+
+                foreach (var rep in assignedReports)
+                {
+                    rep.UpdateDomainSource((TaxSummary.Domain.Enums.ReportDomainSource)reassignToCategoryId.Value);
+                }
+            }
 
             _context.ReportCategories.Remove(category);
             await _context.SaveChangesAsync(ct);
@@ -298,6 +391,8 @@ public class ReportCategoryService : IReportCategoryService
                 Description = category.Description,
                 IsActive = category.IsActive,
                 DisplayOrder = category.DisplayOrder,
+                ColorTheme = category.ColorTheme,
+                IconName = category.IconName,
                 IsSystem = category.IsSystem,
                 ReportCount = count,
                 CreatedAt = category.CreatedAt,

@@ -204,7 +204,7 @@ public class SqlServerReportsController : ReportingControllerBase
             return BadRequest(new { error = validation.Errors[0].ErrorMessage });
 
         var userId = GetCurrentUserId();
-        var result = await _sqlServerReportService.CreateSqlServerReportAsync(request, userId, ct);
+        var result = await _sqlServerReportService.CreateSqlServerReportAsync(request, userId, GetCurrentUserRole(), ct);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 

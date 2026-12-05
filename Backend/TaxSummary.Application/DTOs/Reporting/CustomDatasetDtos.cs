@@ -113,4 +113,22 @@ public class ReportViewSettingsDto
     /// نوع کارنامه ارزیابی عملکرد: "auto" | "auditor" | "decree" | "office" | "none"
     /// </summary>
     public string ActorMode { get; set; } = "auto";
+
+    /// <summary>
+    /// تنظیمات اختیاری ظاهر و جلوه‌های بصری کارت و جدول گزارش
+    /// </summary>
+    public ReportVisualSettingsDto? VisualSettings { get; set; }
+}
+
+public class ReportVisualSettingsDto
+{
+    public string? ColorTheme { get; set; } // "auto" | "blue" | "emerald" | "purple" | "amber" | "rose" | "cyan" | "indigo" | "slate"
+    public string? CardStyle { get; set; }  // "classic" | "top-banner" | "glass" | "elevated" | "left-accent"
+    public string? HoverEffect { get; set; } // "none" | "subtle-lift" | "shimmer" | "glow" | "pulse-ring"
+    public string? IconName { get; set; }
+    public bool? ShowLiveBeacon { get; set; }
+    public string? TableDensity { get; set; } // "compact" | "normal" | "comfortable"
+    public bool? ShowDataBars { get; set; }
+    public bool? SemanticBadges { get; set; }
+    public string? RowHighlightMode { get; set; } // "zebra" | "clean" | "spotlight"
 }

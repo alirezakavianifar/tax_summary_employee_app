@@ -20,12 +20,14 @@ public interface ICustomDatasetService
         Stream stream, 
         string fileName, 
         CreateCustomDatasetRequestDto request, 
-        Guid? createdByUserId, 
+        Guid? createdByUserId,
+        string? userRole = null,
         CancellationToken ct = default);
 
     Task<Result<ReportDefinitionDto>> TweakCustomReportAsync(
         string reportCode, 
-        TweakCustomReportRequestDto request, 
+        TweakCustomReportRequestDto request,
+        string? userRole = null,
         CancellationToken ct = default);
 
     Task<Result<int>> AppendDatasetRowsAsync(

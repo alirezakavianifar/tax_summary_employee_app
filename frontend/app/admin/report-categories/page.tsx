@@ -198,6 +198,8 @@ export default function ReportCategoriesManagementPage() {
         description: editDescription.trim() || undefined,
         displayOrder: Number(editDisplayOrder) || 0,
         isActive: editIsActive,
+        colorTheme: editingCategory.colorTheme,
+        iconName: editingCategory.iconName,
       })
 
       setCategories((prev) =>

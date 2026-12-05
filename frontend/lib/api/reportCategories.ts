@@ -7,6 +7,8 @@ export interface ReportCategoryItem {
   description?: string
   isActive: boolean
   displayOrder: number
+  colorTheme?: string | null
+  iconName?: string | null
   isSystem: boolean
   reportCount: number
   createdAt: string
@@ -18,6 +20,8 @@ export interface CreateReportCategoryDto {
   title: string
   description?: string
   displayOrder: number
+  colorTheme?: string | null
+  iconName?: string | null
 }
 
 export interface UpdateReportCategoryDto {
@@ -25,6 +29,13 @@ export interface UpdateReportCategoryDto {
   description?: string
   displayOrder: number
   isActive: boolean
+  colorTheme?: string | null
+  iconName?: string | null
+}
+
+export interface ReportCategoryOrderItem {
+  id: number
+  displayOrder: number
 }
 
 const BASE_URL = '/reporting/categories'
@@ -71,6 +82,14 @@ export const reportCategoriesApi = {
   },
 
   /**
+   * Batch-update display order of categories (Admin only)
+   */
+  async reorder(items: ReportCategoryOrderItem[]): Promise<ReportCategoryItem[]> {
+    const res = await apiClient.put<ReportCategoryItem[]>(`${BASE_URL}/reorder`, { items })
+    return res.data
+  },
+
+  /**
    * Toggle active/inactive status (Admin only)
    */
   async toggleStatus(id: number): Promise<ReportCategoryItem> {
@@ -79,10 +98,12 @@ export const reportCategoriesApi = {
   },
 
   /**
-   * Delete custom report category (Admin only; blocked if system or has reports)
+   * Delete custom report category (Admin only; optionally reassign reports first)
    */
-  async delete(id: number): Promise<{ message: string }> {
-    const res = await apiClient.delete<{ message: string }>(`${BASE_URL}/${id}`)
+  async delete(id: number, reassignToId?: number): Promise<{ message: string }> {
+    const res = await apiClient.delete<{ message: string }>(`${BASE_URL}/${id}`, {
+      params: reassignToId ? { reassignToId } : undefined,
+    })
     return res.data
   },
 }

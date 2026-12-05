@@ -237,4 +237,95 @@ public class ReportCategoryServiceTests : IDisposable
         var deleted = await _context.ReportCategories.FindAsync(8);
         deleted.Should().BeNull();
     }
+
+    [Fact]
+    public async Task CreateAndUpdateAsync_PersistColorThemeAndIconName()
+    {
+        // Arrange
+        await ReportingDataSeeder.SeedReportingAsync(_context);
+
+        var createDto = new CreateReportCategoryDto
+        {
+            Code = "STYLED_CAT",
+            Title = "حوزه رنگی",
+            DisplayOrder = 12,
+            ColorTheme = "emerald",
+            IconName = "Sparkles"
+        };
+
+        // Act 1: Create
+        var createResult = await _service.CreateAsync(createDto);
+
+        // Assert 1
+        createResult.IsSuccess.Should().BeTrue();
+        createResult.Value.ColorTheme.Should().Be("emerald");
+        createResult.Value.IconName.Should().Be("Sparkles");
+
+        // Act 2: Update with invalid theme/icon falls back to sanitized nulls
+        var updateDto = new UpdateReportCategoryDto
+        {
+            Title = "حوزه ویرایش شده",
+            DisplayOrder = 15,
+            IsActive = true,
+            ColorTheme = "invalid-theme",
+            IconName = "<script>"
+        };
+        var updateResult = await _service.UpdateAsync(createResult.Value.Id, updateDto);
+
+        // Assert 2
+        updateResult.IsSuccess.Should().BeTrue();
+        updateResult.Value.Title.Should().Be("حوزه ویرایش شده");
+        updateResult.Value.ColorTheme.Should().BeNull();
+        updateResult.Value.IconName.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReorderAsync_UpdatesDisplayOrderForProvidedCategories()
+    {
+        // Arrange
+        await ReportingDataSeeder.SeedReportingAsync(_context);
+        var items = new List<ReportCategoryOrderItemDto>
+        {
+            new() { Id = 1, DisplayOrder = 5 },
+            new() { Id = 6, DisplayOrder = 1 }
+        };
+
+        // Act
+        var result = await _service.ReorderAsync(items);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        (await _context.ReportCategories.FindAsync(1))!.DisplayOrder.Should().Be(5);
+        (await _context.ReportCategories.FindAsync(6))!.DisplayOrder.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithReassignToCategoryId_MovesReportsAndDeletesCustomCategory()
+    {
+        // Arrange
+        await ReportingDataSeeder.SeedReportingAsync(_context);
+        var customCat = ReportDomainCategory.Create(9, "TEMP_REASSIGN", "حوزه موقت", isSystem: false);
+        await _context.ReportCategories.AddAsync(customCat);
+
+        var report = ReportDefinition.Create(
+            "REP_TEMP_MOVE",
+            "گزارش قابل انتقال",
+            "توضیح",
+            (ReportDomainSource)9,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            "{\"domainSource\":9}");
+        await _context.ReportDefinitions.AddAsync(report);
+        await _context.SaveChangesAsync();
+
+        // Act: Delete custom category 9 while reassigning its report to system category 1
+        var result = await _service.DeleteAsync(9, reassignToCategoryId: 1);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        (await _context.ReportCategories.FindAsync(9)).Should().BeNull();
+
+        var movedReport = await _context.ReportDefinitions.FirstAsync(r => r.Code == "REP_TEMP_MOVE");
+        ((int)movedReport.DomainSource).Should().Be(1);
+    }
 }

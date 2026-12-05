@@ -563,7 +563,13 @@ public class ExecutiveReportingService : IExecutiveReportingService
             if (report == null)
                 return Result.Failure<ReportDefinitionDto>($"گزارش با کد '{reportCode}' یافت نشد.");
 
-            var sanitized = SanitizeViewSettings(viewSettings);
+            var existingViewSettings = ParseViewSettingsFromJson(report.ConfigurationJson);
+            var sanitized = await ResolveAuthorizedViewSettingsAsync(
+                _db,
+                viewSettings,
+                existingViewSettings,
+                userRole,
+                ct);
             var rootObj = string.IsNullOrWhiteSpace(report.ConfigurationJson)
                 ? new JsonObject()
                 : (JsonNode.Parse(report.ConfigurationJson)?.AsObject() ?? new JsonObject());
@@ -585,6 +591,58 @@ public class ExecutiveReportingService : IExecutiveReportingService
         catch (Exception ex)
         {
             return Result.Failure<ReportDefinitionDto>($"خطا در ذخیره تنظیمات نمایش گزارش: {ex.Message}");
+        }
+    }
+
+    public async Task<Result<ReportDefinitionDto>> UpdateReportCategoryAsync(
+        string reportCode,
+        int categoryId,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(reportCode))
+                return Result.Failure<ReportDefinitionDto>("کد گزارش مشخص نشده است.");
+
+            var report = await _reportingRepository.GetReportDefinitionByCodeAsync(reportCode.Trim().ToUpperInvariant(), ct);
+            if (report == null)
+                return Result.Failure<ReportDefinitionDto>($"گزارش با کد '{reportCode}' یافت نشد.");
+
+            var targetCategory = await _db.ReportCategories
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == categoryId && c.IsActive, ct);
+            if (targetCategory == null)
+                return Result.Failure<ReportDefinitionDto>("دسته‌بندی مقصد معتبر یا فعال نیست.");
+
+            report.UpdateDomainSource((ReportDomainSource)categoryId);
+
+            if (!string.IsNullOrWhiteSpace(report.ConfigurationJson))
+            {
+                try
+                {
+                    var rootObj = JsonNode.Parse(report.ConfigurationJson)?.AsObject();
+                    if (rootObj != null && (rootObj.ContainsKey("domainSource") || rootObj.ContainsKey("DomainSource")))
+                    {
+                        rootObj.Remove("DomainSource");
+                        rootObj["domainSource"] = categoryId;
+                        report.Update(report.Title, report.Description, rootObj.ToJsonString(), report.RequiredRole, report.ExpiresAt, (ReportDomainSource)categoryId);
+                    }
+                }
+                catch
+                {
+                    // Ignore non-object JSON
+                }
+            }
+
+            await _reportingRepository.UpdateReportDefinitionAsync(report, ct);
+
+            var dto = _mapper.Map<ReportDefinitionDto>(report);
+            PopulateDtoMetadata(report, dto);
+            return Result.Success(dto);
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure<ReportDefinitionDto>($"خطا در تغییر دسته‌بندی گزارش: {ex.Message}");
         }
     }
 
@@ -1626,8 +1684,131 @@ public class ExecutiveReportingService : IExecutiveReportingService
             ShowPerformanceTab = viewSettings?.ShowPerformanceTab,
             ShowExecutiveKpiTab = viewSettings?.ShowExecutiveKpiTab,
             ShowSqlSummaryTab = viewSettings?.ShowSqlSummaryTab,
-            ActorMode = actorMode
+            ActorMode = actorMode,
+            VisualSettings = SanitizeVisualSettings(viewSettings?.VisualSettings)
         };
+    }
+
+    internal static ReportVisualSettingsDto? SanitizeVisualSettings(ReportVisualSettingsDto? raw)
+    {
+        if (raw == null) return null;
+
+        var validThemes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "auto", "blue", "emerald", "purple", "amber", "rose", "cyan", "indigo", "slate" };
+        var validStyles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "classic", "top-banner", "glass", "elevated", "left-accent" };
+        var validEffects = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "none", "subtle-lift", "shimmer", "glow", "pulse-ring" };
+        var validDensities = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "compact", "normal", "comfortable" };
+        var validHighlights = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "zebra", "clean", "spotlight" };
+
+        var colorTheme = string.IsNullOrWhiteSpace(raw.ColorTheme) ? null : raw.ColorTheme.Trim().ToLowerInvariant();
+        if (colorTheme != null && !validThemes.Contains(colorTheme)) colorTheme = null;
+
+        var cardStyle = string.IsNullOrWhiteSpace(raw.CardStyle) ? null : raw.CardStyle.Trim().ToLowerInvariant();
+        if (cardStyle != null && !validStyles.Contains(cardStyle)) cardStyle = null;
+
+        var hoverEffect = string.IsNullOrWhiteSpace(raw.HoverEffect) ? null : raw.HoverEffect.Trim().ToLowerInvariant();
+        if (hoverEffect != null && !validEffects.Contains(hoverEffect)) hoverEffect = null;
+
+        var tableDensity = string.IsNullOrWhiteSpace(raw.TableDensity) ? null : raw.TableDensity.Trim().ToLowerInvariant();
+        if (tableDensity != null && !validDensities.Contains(tableDensity)) tableDensity = null;
+
+        var rowHighlight = string.IsNullOrWhiteSpace(raw.RowHighlightMode) ? null : raw.RowHighlightMode.Trim().ToLowerInvariant();
+        if (rowHighlight != null && !validHighlights.Contains(rowHighlight)) rowHighlight = null;
+
+        string? iconName = null;
+        if (!string.IsNullOrWhiteSpace(raw.IconName))
+        {
+            var candidate = raw.IconName.Trim();
+            if (System.Text.RegularExpressions.Regex.IsMatch(candidate, @"^[A-Za-z0-9_-]{1,40}$"))
+            {
+                iconName = candidate;
+            }
+        }
+
+        if (colorTheme == null &&
+            cardStyle == null &&
+            hoverEffect == null &&
+            iconName == null &&
+            raw.ShowLiveBeacon == null &&
+            tableDensity == null &&
+            raw.ShowDataBars == null &&
+            raw.SemanticBadges == null &&
+            rowHighlight == null)
+        {
+            return null;
+        }
+
+        return new ReportVisualSettingsDto
+        {
+            ColorTheme = colorTheme,
+            CardStyle = cardStyle,
+            HoverEffect = hoverEffect,
+            IconName = iconName,
+            ShowLiveBeacon = raw.ShowLiveBeacon,
+            TableDensity = tableDensity,
+            ShowDataBars = raw.ShowDataBars,
+            SemanticBadges = raw.SemanticBadges,
+            RowHighlightMode = rowHighlight
+        };
+    }
+
+    internal static async Task<ReportViewSettingsDto> ResolveAuthorizedViewSettingsAsync(
+        TaxSummaryDbContext db,
+        ReportViewSettingsDto? incoming,
+        ReportViewSettingsDto? existing,
+        string? userRole,
+        CancellationToken ct = default)
+    {
+        var sanitized = SanitizeViewSettings(incoming);
+        if (string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase))
+        {
+            return sanitized;
+        }
+
+        string? policyJson = null;
+        try
+        {
+            var setting = await db.SystemSettings
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.SettingKey == SystemSetting.DefaultSettingKey, ct);
+            policyJson = setting?.ReportVisualPolicyJson;
+        }
+        catch
+        {
+            // Fallback to default policy if SystemSettings table is unavailable in lightweight tests
+        }
+
+        var policy = TaxSummary.Application.Services.SystemSettingsService.ParseReportVisualPolicy(policyJson);
+        if (!policy.AllowCreatorCustomization)
+        {
+            sanitized.VisualSettings = existing?.VisualSettings != null
+                ? SanitizeVisualSettings(existing.VisualSettings)
+                : null;
+            return sanitized;
+        }
+
+        if (sanitized.VisualSettings != null)
+        {
+            var vs = sanitized.VisualSettings;
+            if (!string.IsNullOrWhiteSpace(vs.ColorTheme) &&
+                !string.Equals(vs.ColorTheme, "auto", StringComparison.OrdinalIgnoreCase) &&
+                !policy.AllowedThemes.Contains(vs.ColorTheme, StringComparer.OrdinalIgnoreCase))
+            {
+                vs.ColorTheme = policy.AllowedThemes.FirstOrDefault() ?? "auto";
+            }
+
+            if (!string.IsNullOrWhiteSpace(vs.HoverEffect) &&
+                !policy.AllowedEffects.Contains(vs.HoverEffect, StringComparer.OrdinalIgnoreCase))
+            {
+                vs.HoverEffect = policy.AllowedEffects.FirstOrDefault() ?? "none";
+            }
+        }
+
+        return sanitized;
     }
 
     internal static ReportViewSettingsDto? ParseViewSettingsFromJson(string? json)

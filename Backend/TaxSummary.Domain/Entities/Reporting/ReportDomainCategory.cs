@@ -39,6 +39,16 @@ public class ReportDomainCategory
     public int DisplayOrder { get; private set; }
 
     /// <summary>
+    /// Optional pill color theme key (amber, blue, emerald, purple, rose, cyan, indigo, slate)
+    /// </summary>
+    public string? ColorTheme { get; private set; }
+
+    /// <summary>
+    /// Optional Lucide icon name displayed on the category pill
+    /// </summary>
+    public string? IconName { get; private set; }
+
+    /// <summary>
     /// Indicates whether this is a built-in core category (cannot be deleted)
     /// مشخص‌کننده سیستمی بودن جهت ممانعت از حذف فیزیکی
     /// </summary>
@@ -56,7 +66,9 @@ public class ReportDomainCategory
         string? description = null,
         bool isActive = true,
         int displayOrder = 0,
-        bool isSystem = false)
+        bool isSystem = false,
+        string? colorTheme = null,
+        string? iconName = null)
     {
         if (string.IsNullOrWhiteSpace(code))
             throw new ArgumentException("کد دسته‌بندی گزارش نمی‌تواند خالی باشد.", nameof(code));
@@ -73,13 +85,21 @@ public class ReportDomainCategory
             Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
             IsActive = isActive,
             DisplayOrder = displayOrder,
+            ColorTheme = string.IsNullOrWhiteSpace(colorTheme) ? null : colorTheme.Trim().ToLowerInvariant(),
+            IconName = string.IsNullOrWhiteSpace(iconName) ? null : iconName.Trim(),
             IsSystem = isSystem,
             CreatedAt = now,
             UpdatedAt = null
         };
     }
 
-    public void UpdateDetails(string title, string? description, int displayOrder, bool isActive)
+    public void UpdateDetails(
+        string title,
+        string? description,
+        int displayOrder,
+        bool isActive,
+        string? colorTheme = null,
+        string? iconName = null)
     {
         if (string.IsNullOrWhiteSpace(title))
             throw new ArgumentException("عنوان دسته‌بندی گزارش نمی‌تواند خالی باشد.", nameof(title));
@@ -88,6 +108,14 @@ public class ReportDomainCategory
         Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         DisplayOrder = displayOrder;
         IsActive = isActive;
+        ColorTheme = string.IsNullOrWhiteSpace(colorTheme) ? null : colorTheme.Trim().ToLowerInvariant();
+        IconName = string.IsNullOrWhiteSpace(iconName) ? null : iconName.Trim();
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    public void UpdateDisplayOrder(int displayOrder)
+    {
+        DisplayOrder = displayOrder;
         UpdatedAt = DateTime.UtcNow;
     }
 

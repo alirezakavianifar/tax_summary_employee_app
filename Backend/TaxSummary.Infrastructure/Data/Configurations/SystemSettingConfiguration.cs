@@ -73,6 +73,11 @@ public class SystemSettingConfiguration : IEntityTypeConfiguration<SystemSetting
             .IsRequired()
             .HasDefaultValue(SystemSetting.DefaultShowReportingSubNav);
 
+        builder.Property(x => x.ReportVisualPolicyJson)
+            .IsRequired()
+            .HasMaxLength(8000)
+            .HasDefaultValue(SystemSetting.DefaultReportVisualPolicyJson);
+
         builder.Property(x => x.UpdatedBy)
             .HasMaxLength(150);
     }
