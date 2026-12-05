@@ -1413,6 +1413,12 @@ public class ExecutiveReportingService : IExecutiveReportingService
                     return "SqlServer";
                 }
 
+                if ((root.TryGetProperty("sourceType", out st) || root.TryGetProperty("SourceType", out st)) &&
+                    string.Equals(st.GetString(), "Excel", StringComparison.OrdinalIgnoreCase))
+                {
+                    return "Excel";
+                }
+
                 if ((root.TryGetProperty("datasetTableName", out var dtn) || root.TryGetProperty("DatasetTableName", out dtn)) &&
                     dtn.ValueKind == JsonValueKind.String &&
                     !string.IsNullOrWhiteSpace(dtn.GetString()))
@@ -1422,12 +1428,16 @@ public class ExecutiveReportingService : IExecutiveReportingService
             }
             catch
             {
-                // Ignore malformed JSON and fall back to enum/code convention
+                // Ignore malformed JSON and fall back to entity flags
             }
         }
 
-        if (report.DomainSource == ReportDomainSource.CustomUploadedDataset ||
-            report.Code.StartsWith("REP_CUSTOM_", StringComparison.OrdinalIgnoreCase))
+        if (report.IsSystemReport)
+        {
+            return "System";
+        }
+
+        if (report.Code.StartsWith("REP_CUSTOM_", StringComparison.OrdinalIgnoreCase))
         {
             return "Excel";
         }

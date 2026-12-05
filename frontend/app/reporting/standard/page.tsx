@@ -76,7 +76,7 @@ function formatRemainingTtl(expiresAt?: string | null): string {
 const CATALOG_HEADER_STORAGE_KEY = 'reporting_standard_catalog_header_expanded'
 const DEFAULT_CATALOG_TITLE = 'کاتالوگ گزارش‌های مصوب و پایگاه‌های داده'
 const DEFAULT_CATALOG_SUBTITLE =
-  'مجموعه گزارش‌های استاندارد سازمانی و مجموعه داده‌های بارگذاری شده از اکسل با امکان فیلتر، سفارشی‌سازی و مدیریت چرخه عمر'
+  'مجموعه گزارش‌های استاندارد سازمانی، داده‌های اکسل و گزارش‌های زنده SQL Server با امکان فیلتر، سفارشی‌سازی و مدیریت چرخه عمر'
 
 const DOMAIN_FALLBACK_ICONS: Record<number, React.ComponentType<{ className?: string }>> = {
   1: Users,
@@ -84,7 +84,7 @@ const DOMAIN_FALLBACK_ICONS: Record<number, React.ComponentType<{ className?: st
   3: Receipt,
   4: Combine,
   5: ShieldCheck,
-  6: FileSpreadsheet,
+  6: Layers,
 }
 
 export default function StandardReportsCatalogPage() {
@@ -844,13 +844,12 @@ export default function StandardReportsCatalogPage() {
             const domainName = categoriesMap[report.domainSource]?.title || DOMAIN_SOURCE_NAMES_FA[report.domainSource] || 'سازمانی'
             const categoryName = CATEGORY_NAMES_FA[report.category] || 'تحلیلی'
             const isSqlServer = report.sourceKind === 'SqlServer'
-            const isCustom =
-              isSqlServer ||
+            const isExcel =
               report.sourceKind === 'Excel' ||
-              report.domainSource === 6 ||
-              report.code.startsWith('REP_CUSTOM_')
+              (!isSqlServer && !report.isSystemReport && report.code.startsWith('REP_CUSTOM_'))
+            const isCustom = !report.isSystemReport && (isSqlServer || isExcel)
             const isInactive = !report.isActive
-            const origin = isSqlServer ? 'SqlServer' : isCustom ? 'Excel' : 'System'
+            const origin = isSqlServer ? 'SqlServer' : isExcel ? 'Excel' : 'System'
             const visuals = resolveEffectiveReportVisuals({
               origin,
               visualSettings: report.viewSettings?.visualSettings,
@@ -999,6 +998,18 @@ export default function StandardReportsCatalogPage() {
                           ) : (
                             <Database className="w-3.5 h-3.5" />
                           )}
+                        </IconTooltipAction>
+                      )}
+
+                      {isExcel && (
+                        <IconTooltipAction
+                          asStatus
+                          size="xs"
+                          tooltipPlacement="bottom"
+                          label="بارگذاری شده از اکسل"
+                          className="bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
                         </IconTooltipAction>
                       )}
 

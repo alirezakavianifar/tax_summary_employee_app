@@ -118,6 +118,7 @@ export interface AuditDataSource {
   hasAuditorData: boolean
   detectedAuditorColumn: string
   columnsCount: number
+  sourceKind?: string
   lastUpdatedDate?: string
 }
 

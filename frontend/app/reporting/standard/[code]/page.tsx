@@ -377,22 +377,21 @@ function StandardReportDetailContent() {
     }
   }
 
-  const isCustom =
-    isSqlServer ||
+  const isExcel =
     reportDef?.sourceKind === 'Excel' ||
-    reportDef?.domainSource === 6 ||
-    code.toUpperCase().startsWith('REP_CUSTOM_')
+    (!isSqlServer && !reportDef?.isSystemReport && code.toUpperCase().startsWith('REP_CUSTOM_'))
+  const isCustom = !reportDef?.isSystemReport && (isSqlServer || isExcel)
 
   const effectiveVisuals = React.useMemo(
     () =>
       resolveEffectiveReportVisuals({
-        origin: isSqlServer ? 'SqlServer' : isCustom ? 'Excel' : 'System',
+        origin: isSqlServer ? 'SqlServer' : isExcel ? 'Excel' : 'System',
         visualSettings: reportDef?.viewSettings?.visualSettings,
         policy: reportVisualPolicy,
         prefersReducedMotion,
         isInactive: reportDef ? !reportDef.isActive : false,
       }),
-    [isSqlServer, isCustom, reportDef, reportVisualPolicy, prefersReducedMotion]
+    [isSqlServer, isExcel, reportDef, reportVisualPolicy, prefersReducedMotion]
   )
 
   const hasActiveFilters = Boolean(
@@ -544,7 +543,7 @@ function StandardReportDetailContent() {
               </>
             ) : (
               <span className="text-[11px] text-slate-400">
-                {reportDef?.sourceKind === 'Excel' ? 'گزارش اکسل سفارشی' : 'گزارش استاندارد مصوب'}
+                {isExcel ? 'گزارش اکسل سفارشی' : 'گزارش استاندارد مصوب'}
               </span>
             )}
             {reportDef?.createdAt && (

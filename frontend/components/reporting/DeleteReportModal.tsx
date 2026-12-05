@@ -37,8 +37,8 @@ export function DeleteReportModal({
   const isSqlServerReport = report.sourceKind === 'SqlServer'
   const isCustomDataset =
     !isSqlServerReport &&
+    !report.isSystemReport &&
     (report.sourceKind === 'Excel' ||
-      report.domainSource === 6 ||
       report.code.toUpperCase().startsWith('REP_CUSTOM_'))
   const isDeletableCustom = isSqlServerReport || isCustomDataset
 

@@ -157,7 +157,7 @@ public class ReportBuilderEngine : IReportBuilderEngine
                 break;
 
             case ReportDomainSource.CustomUploadedDataset:
-                metadata.DomainSourceTitle = "مجموعه‌داده‌های بارگذاری شده از اکسل";
+                metadata.DomainSourceTitle = "گزارش‌های سفارشی و پویا";
                 metadata.AvailableFields = new List<ReportColumnMetadataDto>();
                 break;
 

@@ -1,4 +1,4 @@
-export type ReportDomainSource = 1 | 2 | 3 | 4 | 5 | 6 // 1: HR, 2: Payroll, 3: Refunds, 4: CrossSystem, 5: TaxAudit, 6: CustomExcel
+export type ReportDomainSource = 1 | 2 | 3 | 4 | 5 | 6 // 1: HR, 2: Payroll, 3: Refunds, 4: CrossSystem, 5: TaxAudit, 6: CustomDatasets
 export type ReportCategory = 1 | 2 | 3 | 4     // 1: KPI, 2: Operational, 3: Financial, 4: Audit
 export type ReportType = 1 | 2 | 3             // 1: Tabular, 2: Pivot, 3: SummaryKpi
 
@@ -7,8 +7,8 @@ export const DOMAIN_SOURCE_NAMES_FA: Record<number, string> = {
   2: 'حقوق، اضافه کار و رفاهی',
   3: 'استرداد مالیات مواد ۲۴۲ و ۲۴۳',
   4: 'تلفیقی و فرابخشی',
-  5: 'رسیدگی و حسابرسی مالیاتی سنیم',
-  6: 'داده‌های بارگذاری شده از اکسل',
+  5: 'رسیدگی سنیم',
+  6: 'گزارش‌های سفارشی و پویا',
 }
 
 export const CATEGORY_NAMES_FA: Record<number, string> = {

@@ -291,15 +291,15 @@ public static class ReportingDataSeeder
             ReportDomainCategory.Create(
                 id: 6,
                 code: "CUSTOM_DATASET",
-                title: "داده‌های بارگذاری شده از اکسل",
-                description: "مجموعه‌داده‌های بارگذاری شده از اکسل و گزارش‌های اختصاصی و پویا",
+                title: "گزارش‌های سفارشی و پویا",
+                description: "مجموعه‌داده‌های بارگذاری شده از اکسل، گزارش‌های زنده SQL Server و گزارش‌های اختصاصی و پویا",
                 isActive: true,
                 displayOrder: 1,
                 isSystem: true),
             ReportDomainCategory.Create(
                 id: 5,
                 code: "TAX_AUDIT",
-                title: "رسیدگی سنیم (اکسل)",
+                title: "رسیدگی سنیم",
                 description: "رسیدگی و حسابرسی مالیاتی سنیم (برگ تشخیص، قطعی، فواصل و شاخص‌ها)",
                 isActive: true,
                 displayOrder: 2,
@@ -344,6 +344,26 @@ public static class ReportingDataSeeder
             if (existing == null)
             {
                 await context.ReportCategories.AddAsync(category);
+            }
+            else if (existing.Id == 6 && string.Equals(existing.Title.Trim(), "داده‌های بارگذاری شده از اکسل", StringComparison.Ordinal))
+            {
+                existing.UpdateDetails(
+                    category.Title,
+                    category.Description,
+                    existing.DisplayOrder,
+                    existing.IsActive,
+                    existing.ColorTheme,
+                    existing.IconName);
+            }
+            else if (existing.Id == 5 && string.Equals(existing.Title.Trim(), "رسیدگی سنیم (اکسل)", StringComparison.Ordinal))
+            {
+                existing.UpdateDetails(
+                    category.Title,
+                    existing.Description,
+                    existing.DisplayOrder,
+                    existing.IsActive,
+                    existing.ColorTheme,
+                    existing.IconName);
             }
         }
         await context.SaveChangesAsync();

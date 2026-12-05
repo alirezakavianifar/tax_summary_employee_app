@@ -266,11 +266,11 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 ColumnsCount = 20
             });
 
-            // 2. Custom Uploaded Excel Reports
-            var reports = await _reportingRepository.GetAvailableReportsAsync(null, ReportDomainSource.CustomUploadedDataset, includeInactive: false, ct);
+            // 2. Non-system Custom Reports (Excel datasets & SQL Server live reports across all categories)
+            var reports = await _reportingRepository.GetAvailableReportsAsync(null, source: null, includeInactive: false, ct);
             var jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
 
-            foreach (var report in reports)
+            foreach (var report in reports.Where(r => !r.IsSystemReport))
             {
                 try
                 {
@@ -278,20 +278,25 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                     var config = JsonSerializer.Deserialize<CustomDatasetConfigJsonDto>(report.ConfigurationJson, jsonOptions);
                     if (config == null || config.Columns == null || !config.Columns.Any()) continue;
 
+                    var sourceKind = ExecutiveReportingService.DetermineSourceKind(report);
                     var mapper = SemanticAuditFieldMapper.FromColumns(config.Columns);
                     if (mapper.HasAuditorData)
                     {
                         var auditorCol = config.Columns.FirstOrDefault(c => c.FieldName.Equals(mapper.AuditorNameField, StringComparison.OrdinalIgnoreCase));
+                        var fallbackDescription = sourceKind == "SqlServer"
+                            ? $"گزارش زنده SQL Server ({config.OriginalFileName})"
+                            : $"گزارش بارگذاری‌شده از فایل اکسل ({config.OriginalFileName})";
                         sources.Add(new AuditDataSourceDto
                         {
                             SourceId = report.Code,
                             Title = report.Title,
-                            Description = string.IsNullOrWhiteSpace(report.Description) ? $"گزارش بارگذاری‌شده از فایل اکسل ({config.OriginalFileName})" : report.Description,
+                            Description = string.IsNullOrWhiteSpace(report.Description) ? fallbackDescription : report.Description,
                             TotalRecords = config.TotalRowCount,
                             IsSystemDefault = false,
                             HasAuditorData = true,
                             DetectedAuditorColumn = auditorCol?.OriginalHeader ?? auditorCol?.PersianLabel ?? "نام حسابرس",
                             ColumnsCount = config.Columns.Count,
+                            SourceKind = sourceKind,
                             LastUpdatedDate = report.CreatedAt.ToString("yyyy/MM/dd")
                         });
                     }

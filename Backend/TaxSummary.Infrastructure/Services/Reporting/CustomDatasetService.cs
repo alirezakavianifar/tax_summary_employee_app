@@ -363,6 +363,7 @@ public class CustomDatasetService : ICustomDatasetService
 
             if (existingConfig.SqlSource != null)
             {
+                existingConfig.SourceType = "SqlServer";
                 if (request.BaseFilters != null)
                     existingConfig.SqlSource.BaseFilters = request.BaseFilters;
 
@@ -772,6 +773,7 @@ public class CustomDatasetService : ICustomDatasetService
             config.Description = report.Description;
             config.DomainSource = (int)report.DomainSource;
             config.RequiredRole = report.RequiredRole;
+            config.SourceType = ExecutiveReportingService.DetermineSourceKind(report);
 
             return Result.Success(config);
         }

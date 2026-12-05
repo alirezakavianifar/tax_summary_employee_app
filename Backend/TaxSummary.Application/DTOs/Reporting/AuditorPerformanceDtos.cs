@@ -127,6 +127,7 @@ public class AuditDataSourceDto
     public bool HasAuditorData { get; set; }
     public string DetectedAuditorColumn { get; set; } = string.Empty;
     public int ColumnsCount { get; set; }
+    public string SourceKind { get; set; } = "System";
     public string? LastUpdatedDate { get; set; }
 }
 

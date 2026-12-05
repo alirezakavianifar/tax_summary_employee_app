@@ -223,7 +223,7 @@ export default function ReportBuilderPage() {
             },
             {
               id: 5,
-              title: 'رسیدگی و حسابرسی سنیم (اکسل)',
+              title: 'رسیدگی و حسابرسی سنیم',
               desc: '۱۶ هزار پرونده ارزش افزوده، ممیزان و مواعد تشخیص/قطعی',
             },
           ].map((src) => (

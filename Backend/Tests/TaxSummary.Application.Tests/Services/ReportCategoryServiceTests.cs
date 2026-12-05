@@ -142,7 +142,7 @@ public class ReportCategoryServiceTests : IDisposable
         var dtoDuplicateTitle = new CreateReportCategoryDto
         {
             Code = "NEW_CODE",
-            Title = "داده‌های بارگذاری شده از اکسل", // Already exists
+            Title = "گزارش‌های سفارشی و پویا", // Already exists
             DisplayOrder = 10
         };
 

@@ -294,6 +294,28 @@ public class ReportingDataSeederTests : IDisposable
         ordered.Select(r => r.Code).Should().ContainInOrder("REP_PINNED", "REP_BRAND_NEW", "REP_CUSTOM_1", "REP_CUSTOM_2");
     }
 
+    [Fact]
+    public async Task SeedReportingAsync_MigratesLegacyDefaultCategoryTitles_WhilePreservingAdminCustomizations()
+    {
+        // Arrange: Simulate an existing database with legacy untouched titles for Cat 6 and a custom title for Cat 5
+        var legacyCat6 = TaxSummary.Domain.Entities.Reporting.ReportDomainCategory.Create(
+            6, "CUSTOM_DATASET", "داده‌های بارگذاری شده از اکسل", "توضیح قدیمی", true, 1, true);
+        var customizedCat5 = TaxSummary.Domain.Entities.Reporting.ReportDomainCategory.Create(
+            5, "TAX_AUDIT", "عنوان سفارشی مدیر برای سنیم", "توضیح سفارشی", true, 2, true);
+
+        await _context.ReportCategories.AddRangeAsync(legacyCat6, customizedCat5);
+        await _context.SaveChangesAsync();
+
+        // Act
+        await ReportingDataSeeder.SeedReportingAsync(_context);
+
+        // Assert
+        var reloadedCat6 = await _context.ReportCategories.AsNoTracking().FirstAsync(c => c.Id == 6);
+        var reloadedCat5 = await _context.ReportCategories.AsNoTracking().FirstAsync(c => c.Id == 5);
+        reloadedCat6.Title.Should().Be("گزارش‌های سفارشی و پویا");
+        reloadedCat5.Title.Should().Be("عنوان سفارشی مدیر برای سنیم");
+    }
+
     public void Dispose()
     {
         _context.Dispose();

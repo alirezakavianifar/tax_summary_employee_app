@@ -632,4 +632,59 @@ public class ExecutiveReportingServiceTests
             r => r.UpdateReportDefinitionAsync(report, It.IsAny<CancellationToken>()),
             Times.Once);
     }
+
+    [Fact]
+    public async Task GetCatalogAsync_DoesNotMisclassifySystemOrSqlReportsPlacedInCategory6AsExcel()
+    {
+        var systemReportInCategory6 = ReportDefinition.Create(
+            "REP_SYS_IN_6",
+            "گزارش سیستمی در دسته ۶",
+            "توضیح",
+            ReportDomainSource.CustomUploadedDataset,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            "{\"columns\":[{\"fieldName\":\"a\",\"persianLabel\":\"الف\",\"dataType\":\"string\"}]}",
+            isSystemReport: true);
+
+        var sqlReportInCategory6 = ReportDefinition.Create(
+            "REP_SQL_IN_6",
+            "گزارش اس‌کیو‌ال در دسته ۶",
+            "توضیح",
+            ReportDomainSource.CustomUploadedDataset,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            "{\"sourceType\":\"SqlServer\",\"sqlSource\":{\"connectionId\":\"00000000-0000-0000-0000-000000000001\"},\"columns\":[]}",
+            isSystemReport: false);
+
+        var excelReportInCategory1 = ReportDefinition.Create(
+            "REP_CUSTOM_EXCEL_1",
+            "گزارش اکسل در دسته ۱",
+            "توضیح",
+            ReportDomainSource.HumanResources,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            "{\"sourceType\":\"Excel\",\"datasetTableName\":\"custom_dataset_rep_custom_excel_1\",\"columns\":[]}",
+            isSystemReport: false);
+
+        _reportingRepoMock
+            .Setup(r => r.GetAvailableReportsAsync("Admin", null, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ReportDefinition> { systemReportInCategory6, sqlReportInCategory6, excelReportInCategory1 });
+
+        var service = new ExecutiveReportingService(
+            _dbContext,
+            _analyticsRepoMock.Object,
+            _reportingRepoMock.Object,
+            _exportServiceMock.Object,
+            _cache,
+            _mapper,
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
+
+        var catalog = await service.GetCatalogAsync("Admin", null, true);
+
+        Assert.True(catalog.IsSuccess);
+        Assert.Equal("System", catalog.Value!.First(r => r.Code == "REP_SYS_IN_6").SourceKind);
+        Assert.Equal("SqlServer", catalog.Value!.First(r => r.Code == "REP_SQL_IN_6").SourceKind);
+        Assert.Equal("Excel", catalog.Value!.First(r => r.Code == "REP_CUSTOM_EXCEL_1").SourceKind);
+    }
 }

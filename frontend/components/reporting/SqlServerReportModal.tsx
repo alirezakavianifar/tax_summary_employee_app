@@ -157,7 +157,10 @@ export function SqlServerReportModal({
       .then((cats) => {
         setCategories(cats || [])
         if (cats && cats.length > 0) {
-          const def = cats.find((c) => c.id === 6) || cats[0]
+          const def =
+            cats.find((c) => c.code === 'SQL_SERVER_LIVE' || c.title.toLowerCase().includes('sql')) ||
+            cats.find((c) => c.id === 6) ||
+            cats[0]
           setSelectedCategory(def.id)
         }
       })

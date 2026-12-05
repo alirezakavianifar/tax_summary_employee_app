@@ -433,7 +433,7 @@ export function ReportTweakDrawer({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="جستجوی ستون بر اساس نام فارسی یا اکسل..."
+                    placeholder="جستجوی ستون بر اساس نام فارسی یا نام اصلی..."
                     className="w-full rounded-xl border border-slate-300 py-2 pr-9 pl-4 text-xs text-slate-700 placeholder-slate-400 focus:border-purple-500 focus:outline-hidden"
                   />
                 </div>
@@ -473,7 +473,9 @@ export function ReportTweakDrawer({
                       <th className="w-12 px-3 py-2.5 text-center">ترتیب</th>
                       <th className="w-14 px-3 py-2.5 text-center">نمایش</th>
                       <th className="px-3 py-2.5">عنوان ستون در گزارش</th>
-                      <th className="px-3 py-2.5">عنوان اصلی در اکسل</th>
+                      <th className="px-3 py-2.5">
+                        {config?.sourceType === 'SqlServer' ? 'نام ستون در SQL Server' : 'عنوان اصلی در اکسل'}
+                      </th>
                       <th className="w-36 px-3 py-2.5">نوع قالب‌بندی</th>
                       <th className="w-32 px-3 py-2.5">محاسبه تجمیع</th>
                       <th className="w-20 px-3 py-2.5 text-center">جابجایی</th>
