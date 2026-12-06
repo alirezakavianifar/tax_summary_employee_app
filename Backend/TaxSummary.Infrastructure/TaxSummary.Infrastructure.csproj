@@ -40,4 +40,8 @@
     <EmbeddedResource Include="Resources\PositionMappings.xlsx" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="TaxSummary.Application.Tests" />
+  </ItemGroup>
+
 </Project>

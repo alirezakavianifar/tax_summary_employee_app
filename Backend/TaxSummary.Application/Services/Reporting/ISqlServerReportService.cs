@@ -74,4 +74,43 @@ public interface ISqlServerReportService
         PivotFieldValuesRequestDto request,
         List<Guid>? userAssignedOfficeIds = null,
         CancellationToken ct = default);
+
+    Task<Result<SqlRowEditCapabilitiesDto>> GetRowEditCapabilitiesAsync(
+        string reportCode,
+        Guid userId,
+        string? userRole,
+        CancellationToken ct = default);
+
+    Task<Result<SqlRowMutationResultDto>> UpdateRowAsync(
+        string reportCode,
+        UpdateSqlRowRequestDto request,
+        Guid userId,
+        string username,
+        string? userRole,
+        List<Guid>? userAssignedOfficeIds = null,
+        string? ipAddress = null,
+        string? userAgent = null,
+        CancellationToken ct = default);
+
+    Task<Result<SqlRowMutationResultDto>> InsertRowAsync(
+        string reportCode,
+        InsertSqlRowRequestDto request,
+        Guid userId,
+        string username,
+        string? userRole,
+        List<Guid>? userAssignedOfficeIds = null,
+        string? ipAddress = null,
+        string? userAgent = null,
+        CancellationToken ct = default);
+
+    Task<Result<SqlRowMutationResultDto>> DeleteRowAsync(
+        string reportCode,
+        DeleteSqlRowRequestDto request,
+        Guid userId,
+        string username,
+        string? userRole,
+        List<Guid>? userAssignedOfficeIds = null,
+        string? ipAddress = null,
+        string? userAgent = null,
+        CancellationToken ct = default);
 }

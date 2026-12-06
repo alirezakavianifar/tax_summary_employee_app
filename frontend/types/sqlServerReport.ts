@@ -101,6 +101,8 @@ export interface SqlTableInspectionResult {
   totalEstimatedRows: number
   suggestedReportCode: string
   suggestedReportTitle: string
+  primaryKeyColumns?: string[]
+  canConfigureRowEditing?: boolean
   columns: CustomDatasetColumn[]
   sampleRows: Record<string, any>[]
 }
@@ -126,6 +128,47 @@ export interface CreateSqlServerReportRequest {
   validityDays?: number | null
   expiresAt?: string | null
   viewSettings?: ReportViewSettings | null
+  rowEditPolicy?: SqlRowEditPolicy | null
+}
+
+export interface SqlRowEditPolicy {
+  enabled: boolean
+  allowUpdate: boolean
+  allowInsert: boolean
+  allowDelete: boolean
+  primaryKeyColumns: string[]
+  allowedRoles: string[]
+  allowedUserIds: string[]
+}
+
+export interface SqlRowEditCapabilities {
+  isSupported: boolean
+  enabled: boolean
+  canUpdate: boolean
+  canInsert: boolean
+  canDelete: boolean
+  primaryKeyFields: string[]
+  disabledReason?: string | null
+}
+
+export interface UpdateSqlRowRequest {
+  keyValues: Record<string, any>
+  changes: Record<string, any>
+}
+
+export interface InsertSqlRowRequest {
+  values: Record<string, any>
+}
+
+export interface DeleteSqlRowRequest {
+  keyValues: Record<string, any>
+}
+
+export interface SqlRowMutationResult {
+  success: boolean
+  message: string
+  row?: Record<string, any> | null
+  affectedRows: number
 }
 
 export interface SqlServerReportSourceConfig {
@@ -139,6 +182,7 @@ export interface SqlServerReportSourceConfig {
   baseFilters?: BaseFilterCondition[]
   officeScopeColumnName?: string | null
   commandTimeoutSeconds: number
+  rowEditPolicy?: SqlRowEditPolicy | null
 }
 
 export interface QuickFilterOption {

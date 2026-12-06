@@ -15,6 +15,13 @@ public class CustomDatasetColumnDto
     public string Alignment { get; set; } = "right"; // "right", "center", "left"
     public int DisplayOrder { get; set; }
     public List<string> SampleValues { get; set; } = new();
+    public bool IsPrimaryKey { get; set; }
+    public bool IsIdentity { get; set; }
+    public bool IsComputed { get; set; }
+    public bool IsNullable { get; set; } = true;
+    public bool IsEditable { get; set; }
+    public string? SqlDataType { get; set; }
+    public int? MaxLength { get; set; }
 }
 
 public class ExcelInspectionResultDto
@@ -65,6 +72,7 @@ public class TweakCustomReportRequestDto
     public string? CustomSqlQuery { get; set; }
     public PivotQueryRequestDto? DefaultPivotConfig { get; set; }
     public ReportViewSettingsDto? ViewSettings { get; set; }
+    public SqlRowEditPolicyDto? RowEditPolicy { get; set; }
 }
 
 public class CustomDatasetConfigJsonDto
@@ -85,6 +93,7 @@ public class CustomDatasetConfigJsonDto
     public List<CustomDatasetColumnDto> Columns { get; set; } = new();
     public PivotQueryRequestDto? DefaultPivotConfig { get; set; }
     public ReportViewSettingsDto? ViewSettings { get; set; }
+    public SqlRowEditPolicyDto? RowEditPolicy { get; set; }
 }
 
 public class ReportViewSettingsDto

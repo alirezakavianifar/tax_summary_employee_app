@@ -1,4 +1,4 @@
-import type { BaseFilterCondition, SqlServerReportSourceConfig } from './sqlServerReport'
+import type { BaseFilterCondition, SqlRowEditPolicy, SqlServerReportSourceConfig } from './sqlServerReport'
 import type { ReportViewSettings } from './reporting'
 
 export type CustomDatasetDataType = 'string' | 'currency' | 'number' | 'id' | 'year' | 'badge' | 'date'
@@ -15,6 +15,13 @@ export interface CustomDatasetColumn {
   alignment: 'right' | 'center' | 'left'
   displayOrder: number
   sampleValues: string[]
+  isPrimaryKey?: boolean
+  isIdentity?: boolean
+  isComputed?: boolean
+  isNullable?: boolean
+  isEditable?: boolean
+  sqlDataType?: string | null
+  maxLength?: number | null
 }
 
 export interface ExcelInspectionResult {
@@ -61,6 +68,7 @@ export interface TweakCustomReportRequest {
   officeScopeColumnName?: string | null
   customSqlQuery?: string | null
   viewSettings?: ReportViewSettings | null
+  rowEditPolicy?: SqlRowEditPolicy | null
 }
 
 export interface CustomDatasetConfig {

@@ -147,6 +147,11 @@ public class CustomDatasetController : ReportingControllerBase
             return Forbid();
         }
 
+        if (request.RowEditPolicy != null && !User.IsInRole("Admin"))
+        {
+            return Forbid();
+        }
+
         var result = await _customDatasetService.TweakCustomReportAsync(reportCode, request, GetCurrentUserRole(), ct);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });

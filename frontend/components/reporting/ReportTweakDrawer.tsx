@@ -34,7 +34,12 @@ import { toggleRoleSelection } from '@/lib/constants/menuRoles'
 import { useOrganizationalRoles } from '@/hooks/useOrganizationalRoles'
 import { useAuth } from '@/contexts/AuthContext'
 import { BaseFiltersEditor } from '@/components/reporting/BaseFiltersEditor'
-import type { BaseFilterCondition } from '@/types/sqlServerReport'
+import type { BaseFilterCondition, SqlRowEditPolicy } from '@/types/sqlServerReport'
+import {
+  EMPTY_SQL_ROW_EDIT_POLICY,
+  SqlRowEditPolicyEditor,
+  isColumnReadOnlyInSql,
+} from '@/components/reporting/SqlRowEditPolicyEditor'
 import {
   CustomDatasetConfig,
   CustomDatasetColumn,
@@ -98,6 +103,7 @@ export function ReportTweakDrawer({
   const [selectedRoles, setSelectedRoles] = useState<string[]>([])
   const { organizationalRoles } = useOrganizationalRoles({ alwaysRefreshOnMount: true })
   const [viewSettings, setViewSettings] = useState<ReportViewSettings>(DEFAULT_REPORT_VIEW_SETTINGS)
+  const [rowEditPolicy, setRowEditPolicy] = useState<SqlRowEditPolicy>(EMPTY_SQL_ROW_EDIT_POLICY)
 
   useEffect(() => {
     if (isOpen && reportCode) {
@@ -145,6 +151,12 @@ export function ReportTweakDrawer({
         ...(data.viewSettings || {}),
         actorMode: data.viewSettings?.actorMode || 'auto',
       })
+      setRowEditPolicy(
+        data.sqlSource?.rowEditPolicy ?? {
+          ...EMPTY_SQL_ROW_EDIT_POLICY,
+          primaryKeyColumns: (data.columns || []).filter((c) => c.isPrimaryKey).map((c) => c.originalHeader),
+        }
+      )
       if (data.requiredRole && data.requiredRole.trim()) {
         setIsRoleRestricted(true)
         setSelectedRoles(data.requiredRole.split(',').map((r: string) => r.trim()).filter(Boolean))
@@ -265,6 +277,7 @@ export function ReportTweakDrawer({
             officeScopeColumnName,
             customSqlQuery:
               isAdmin && config.sqlSource?.queryMode === 'CustomSelect' ? customSqlQuery : undefined,
+            rowEditPolicy: isAdmin ? rowEditPolicy : undefined,
           }
         : {}),
     }
@@ -299,6 +312,11 @@ export function ReportTweakDrawer({
     try {
       const res = await sqlServerReportApi.syncSchema(reportCode)
       setColumns(res.columns)
+      const pks = res.columns.filter((c) => c.isPrimaryKey).map((c) => c.originalHeader)
+      setRowEditPolicy((prev) => ({
+        ...prev,
+        primaryKeyColumns: pks,
+      }))
       await refreshAlerts(true)
       if (onSaved) onSaved()
       setSuccessMessage(
@@ -495,6 +513,9 @@ export function ReportTweakDrawer({
                     <tr>
                       <th className="w-12 px-3 py-2.5 text-center">ترتیب</th>
                       <th className="w-14 px-3 py-2.5 text-center">نمایش</th>
+                      {isAdmin && config?.sourceType === 'SqlServer' && config.sqlSource?.objectType === 'TABLE' && rowEditPolicy.enabled && (
+                        <th className="w-20 px-3 py-2.5 text-center">قابل ویرایش</th>
+                      )}
                       <th className="px-3 py-2.5">عنوان ستون در گزارش</th>
                       <th className="px-3 py-2.5">
                         {config?.sourceType === 'SqlServer' ? 'نام ستون در SQL Server' : 'عنوان اصلی در اکسل'}
@@ -528,6 +549,24 @@ export function ReportTweakDrawer({
                               className="h-4 w-4 rounded-md border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
                             />
                           </td>
+                          {isAdmin && config?.sourceType === 'SqlServer' && config.sqlSource?.objectType === 'TABLE' && rowEditPolicy.enabled && (
+                            <td className="px-3 py-2 text-center">
+                              <input
+                                type="checkbox"
+                                checked={!col.isPrimaryKey && !isColumnReadOnlyInSql(col) && Boolean(col.isEditable)}
+                                disabled={Boolean(col.isPrimaryKey || isColumnReadOnlyInSql(col))}
+                                onChange={() =>
+                                  setColumns((prev) =>
+                                    prev.map((c) =>
+                                      c.fieldName === col.fieldName ? { ...c, isEditable: !c.isEditable } : c
+                                    )
+                                  )
+                                }
+                                className="h-4 w-4 rounded-md border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer disabled:opacity-40"
+                                title={col.isPrimaryKey ? 'ستون کلید اصلی قفل است' : 'اجازه ویرایش مقدار این ستون'}
+                              />
+                            </td>
+                          )}
 
                           {/* Persian Label Editable */}
                           <td className="px-3 py-2">
@@ -1106,6 +1145,19 @@ export function ReportTweakDrawer({
                   )}
                 </div>
               </div>
+
+              {isAdmin && config?.sourceType === 'SqlServer' && (
+                <SqlRowEditPolicyEditor
+                  queryMode={config.sqlSource?.queryMode}
+                  objectType={config.sqlSource?.objectType}
+                  columns={columns}
+                  onColumnsChange={setColumns}
+                  policy={rowEditPolicy}
+                  onPolicyChange={setRowEditPolicy}
+                  accentColor="purple"
+                  onRequestSyncSchema={handleSyncSchema}
+                />
+              )}
             </div>
           )}
         </div>

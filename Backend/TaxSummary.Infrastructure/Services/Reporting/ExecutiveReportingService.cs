@@ -1693,6 +1693,23 @@ public class ExecutiveReportingService : IExecutiveReportingService
                     if (item.TryGetProperty("displayOrder", out var order) || item.TryGetProperty("DisplayOrder", out order))
                         displayOrder = order.GetInt32();
 
+                    bool isPrimaryKey = (item.TryGetProperty("isPrimaryKey", out var pkProp) || item.TryGetProperty("IsPrimaryKey", out pkProp)) && pkProp.ValueKind == JsonValueKind.True;
+                    bool isIdentity = (item.TryGetProperty("isIdentity", out var idProp) || item.TryGetProperty("IsIdentity", out idProp)) && idProp.ValueKind == JsonValueKind.True;
+                    bool isComputed = (item.TryGetProperty("isComputed", out var cmpProp) || item.TryGetProperty("IsComputed", out cmpProp)) && cmpProp.ValueKind == JsonValueKind.True;
+                    bool isNullable = true;
+                    if (item.TryGetProperty("isNullable", out var nullProp) || item.TryGetProperty("IsNullable", out nullProp))
+                    {
+                        if (nullProp.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                            isNullable = nullProp.GetBoolean();
+                    }
+                    bool isEditable = (item.TryGetProperty("isEditable", out var editProp) || item.TryGetProperty("IsEditable", out editProp)) && editProp.ValueKind == JsonValueKind.True;
+                    string? sqlDataType = null;
+                    if (item.TryGetProperty("sqlDataType", out var sdtProp) || item.TryGetProperty("SqlDataType", out sdtProp))
+                        sqlDataType = sdtProp.ValueKind == JsonValueKind.String ? sdtProp.GetString() : null;
+                    int? maxLength = null;
+                    if ((item.TryGetProperty("maxLength", out var mlProp) || item.TryGetProperty("MaxLength", out mlProp)) && mlProp.ValueKind == JsonValueKind.Number)
+                        maxLength = mlProp.GetInt32();
+
                     list.Add(new ReportColumnMetadataDto
                     {
                         FieldName = fieldName,
@@ -1703,7 +1720,14 @@ public class ExecutiveReportingService : IExecutiveReportingService
                         Alignment = alignment,
                         IsSortable = isSortable,
                         IsVisible = isVisible,
-                        DisplayOrder = displayOrder
+                        DisplayOrder = displayOrder,
+                        IsPrimaryKey = isPrimaryKey,
+                        IsIdentity = isIdentity,
+                        IsComputed = isComputed,
+                        IsNullable = isNullable,
+                        IsEditable = isEditable,
+                        SqlDataType = sqlDataType,
+                        MaxLength = maxLength
                     });
                 }
                 return list.OrderBy(c => c.DisplayOrder).ToList();

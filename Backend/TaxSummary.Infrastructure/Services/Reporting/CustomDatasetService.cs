@@ -343,10 +343,43 @@ public class CustomDatasetService : ICustomDatasetService
                 ?? new CustomDatasetConfigJsonDto();
 
             // Update configuration settings
+            var isAdmin = string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase);
+            var previousColsByField = existingConfig.Columns
+                .ToDictionary(c => c.FieldName, c => c, StringComparer.OrdinalIgnoreCase);
+
             existingConfig.DefaultSortField = request.DefaultSortField;
             existingConfig.DefaultSortDescending = request.DefaultSortDescending;
             existingConfig.QuickFilterColumns = request.QuickFilterColumns ?? new List<string>();
-            existingConfig.Columns = request.Columns ?? existingConfig.Columns;
+            if (request.Columns != null)
+            {
+                foreach (var col in request.Columns)
+                {
+                    if (previousColsByField.TryGetValue(col.FieldName, out var prevCol))
+                    {
+                        col.IsPrimaryKey = prevCol.IsPrimaryKey;
+                        col.IsIdentity = prevCol.IsIdentity;
+                        col.IsComputed = prevCol.IsComputed;
+                        col.IsNullable = prevCol.IsNullable;
+                        col.SqlDataType = prevCol.SqlDataType;
+                        col.MaxLength = prevCol.MaxLength;
+
+                        if (!isAdmin)
+                        {
+                            col.IsEditable = prevCol.IsEditable;
+                        }
+                        else if (col.IsIdentity || col.IsComputed || SqlServerReportService.IsReadOnlySqlType(col.SqlDataType))
+                        {
+                            col.IsEditable = false;
+                        }
+                    }
+                    else if (!isAdmin)
+                    {
+                        col.IsEditable = false;
+                    }
+                }
+
+                existingConfig.Columns = request.Columns;
+            }
             if (request.DefaultPivotConfig != null)
             {
                 existingConfig.DefaultPivotConfig = request.DefaultPivotConfig;
@@ -379,6 +412,61 @@ public class CustomDatasetService : ICustomDatasetService
                     if (qv.IsFailure)
                         return Result.Failure<ReportDefinitionDto>(qv.Error);
                     existingConfig.SqlSource.CustomSqlQuery = qv.Value;
+                }
+
+                if (request.RowEditPolicy != null)
+                {
+                    if (!isAdmin)
+                        return Result.Failure<ReportDefinitionDto>("تغییر تنظیمات مجوز ویرایش سطرهای SQL Server صرفاً برای مدیر ارشد سامانه (Admin) مجاز است.");
+
+                    if (request.RowEditPolicy.Enabled)
+                    {
+                        var isTable = string.Equals(existingConfig.SqlSource.QueryMode, "TableOrView", StringComparison.OrdinalIgnoreCase) &&
+                                      string.Equals(existingConfig.SqlSource.ObjectType, "TABLE", StringComparison.OrdinalIgnoreCase);
+                        if (!isTable)
+                            return Result.Failure<ReportDefinitionDto>("امکان تغییر سطرها فقط برای جداول مستقیم (Table) پشتیبانی می‌شود.");
+
+                        var pkCols = existingConfig.Columns
+                            .Where(c => c.IsPrimaryKey && !string.IsNullOrWhiteSpace(c.OriginalHeader))
+                            .Select(c => c.OriginalHeader)
+                            .ToList();
+
+                        if (pkCols.Count == 0 && existingConfig.SqlSource.RowEditPolicy?.PrimaryKeyColumns?.Count > 0)
+                            pkCols = existingConfig.SqlSource.RowEditPolicy.PrimaryKeyColumns;
+
+                        if (pkCols.Count == 0)
+                            return Result.Failure<ReportDefinitionDto>("کلید اصلی جدول در ساختار گزارش ثبت نشده است. لطفاً ابتدا از زبانه «نگهداری داده‌ها» گزینه «همگام‌سازی ستون‌ها با SQL Server» را اجرا کنید.");
+
+                        if (!request.RowEditPolicy.AllowUpdate && !request.RowEditPolicy.AllowInsert && !request.RowEditPolicy.AllowDelete)
+                            return Result.Failure<ReportDefinitionDto>("حداقل یکی از مجوزهای ویرایش، افزودن یا حذف سطر باید انتخاب شود.");
+
+                        existingConfig.SqlSource.RowEditPolicy = new SqlRowEditPolicyDto
+                        {
+                            Enabled = true,
+                            AllowUpdate = request.RowEditPolicy.AllowUpdate,
+                            AllowInsert = request.RowEditPolicy.AllowInsert,
+                            AllowDelete = request.RowEditPolicy.AllowDelete,
+                            PrimaryKeyColumns = pkCols,
+                            AllowedRoles = (request.RowEditPolicy.AllowedRoles ?? new List<string>())
+                                .Where(r => !string.IsNullOrWhiteSpace(r))
+                                .Select(r => r.Trim())
+                                .Distinct(StringComparer.OrdinalIgnoreCase)
+                                .ToList(),
+                            AllowedUserIds = (request.RowEditPolicy.AllowedUserIds ?? new List<Guid>())
+                                .Where(id => id != Guid.Empty)
+                                .Distinct()
+                                .ToList()
+                        };
+                    }
+                    else
+                    {
+                        existingConfig.SqlSource.RowEditPolicy = new SqlRowEditPolicyDto
+                        {
+                            Enabled = false,
+                            PrimaryKeyColumns = existingConfig.SqlSource.RowEditPolicy?.PrimaryKeyColumns
+                                ?? existingConfig.Columns.Where(c => c.IsPrimaryKey).Select(c => c.OriginalHeader).ToList()
+                        };
+                    }
                 }
             }
 

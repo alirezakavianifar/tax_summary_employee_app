@@ -20,6 +20,7 @@ import {
   Monitor,
   WrapText,
   Rows3,
+  Pencil,
 } from 'lucide-react'
 import { toPersianDigits } from '@/lib/jalali'
 import { getSemanticBadgeClass } from '@/lib/constants/reportVisuals'
@@ -39,6 +40,8 @@ interface DynamicDataTableProps {
   onPageChange?: (newPage: number) => void
   onPageSizeChange?: (newSize: number) => void
   onRowClick?: (row: Record<string, any>, rowNumber: number) => void
+  canEditRows?: boolean
+  onRowEdit?: (row: Record<string, any>, rowNumber: number) => void
   isLoading?: boolean
   emptyMessage?: string
   allowFullscreen?: boolean
@@ -72,6 +75,8 @@ export function DynamicDataTable({
   onPageChange,
   onPageSizeChange,
   onRowClick,
+  canEditRows = false,
+  onRowEdit,
   isLoading = false,
   emptyMessage = 'هیچ رکوردی منطبق با فیلترهای مشخص‌شده یافت نشد',
   allowFullscreen = true,
@@ -585,6 +590,19 @@ export function DynamicDataTable({
                               className="p-0.5 rounded text-slate-400 hover:text-amber-700 hover:bg-amber-100/70 transition-colors no-print cursor-pointer"
                             >
                               <Eye className="w-3 h-3" />
+                            </button>
+                          )}
+                          {canEditRows && onRowEdit && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onRowEdit(row, rowNumber)
+                              }}
+                              title="ویرایش مقادیر سطر"
+                              className="p-0.5 rounded text-slate-400 hover:text-emerald-700 hover:bg-emerald-100/70 transition-colors no-print cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
                             </button>
                           )}
                         </div>

@@ -45,12 +45,12 @@ import { ReportViewSettingsModal } from '@/components/reporting/ReportViewSettin
 import { DeleteReportModal } from '@/components/reporting/DeleteReportModal'
 import { ReportAuditorPerformanceTab } from '@/components/reporting/ReportAuditorPerformanceTab'
 import { ReportExecutiveKpiTab } from '@/components/reporting/ReportExecutiveKpiTab'
-import { RowDetailDrawer } from '@/components/reporting/RowDetailDrawer'
+import { RowDetailDrawer, type RowDrawerMode } from '@/components/reporting/RowDetailDrawer'
 import { SqlServerSummaryTab } from '@/components/reporting/SqlServerSummaryTab'
 import { PivotWorkspace } from '@/components/reporting/pivot/PivotWorkspace'
 import { AuditorAvatar } from '@/components/reporting/AuditorAvatar'
 import { sqlServerReportApi } from '@/lib/api/sqlServerReport'
-import type { QuickFilterOption } from '@/types/sqlServerReport'
+import type { QuickFilterOption, SqlRowEditCapabilities } from '@/types/sqlServerReport'
 import { toPersianDigits, formatIsoToJalali } from '@/lib/jalali'
 import { useAuth } from '@/contexts/AuthContext'
 import { useBranding } from '@/contexts/BrandingContext'
@@ -87,6 +87,9 @@ function StandardReportDetailContent() {
   const [autoRefreshSeconds, setAutoRefreshSeconds] = useState<number>(0)
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null)
   const [inspectedRow, setInspectedRow] = useState<{ row: Record<string, any>; rowNumber: number } | null>(null)
+  const [rowDrawerMode, setRowDrawerMode] = useState<RowDrawerMode>('view')
+  const [isCreateRowOpen, setIsCreateRowOpen] = useState(false)
+  const [rowEditCaps, setRowEditCaps] = useState<SqlRowEditCapabilities | null>(null)
 
   // Menu Settings Integration for Report Assignment
   const { user } = useAuth()
@@ -228,6 +231,23 @@ function StandardReportDetailContent() {
 
   useEffect(() => {
     loadQuickFilters()
+  }, [code, reportDef?.sourceKind])
+
+  const loadRowEditCapabilities = async () => {
+    if (!code || reportDef?.sourceKind !== 'SqlServer') {
+      setRowEditCaps(null)
+      return
+    }
+    try {
+      const caps = await sqlServerReportApi.getRowEditCapabilities(code)
+      setRowEditCaps(caps)
+    } catch {
+      setRowEditCaps(null)
+    }
+  }
+
+  useEffect(() => {
+    loadRowEditCapabilities()
   }, [code, reportDef?.sourceKind])
 
   // Execute report
@@ -418,6 +438,21 @@ function StandardReportDetailContent() {
 
   const fullscreenToolbarActions = (
     <>
+      {isSqlServer && rowEditCaps?.canInsert && (
+        <button
+          type="button"
+          onClick={() => {
+            setInspectedRow(null)
+            setRowDrawerMode('create')
+            setIsCreateRowOpen(true)
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition-colors cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>افزودن سطر جدید</span>
+        </button>
+      )}
+
       <ExportActionMenu
         onExportExcel={handleExportExcel}
         disabled={isLoading || !executionResult}
@@ -979,6 +1014,40 @@ function StandardReportDetailContent() {
             </div>
           )}
 
+          {/* SQL Server Row Modification Action Bar */}
+          {isSqlServer && rowEditCaps?.enabled && (rowEditCaps.canInsert || rowEditCaps.canUpdate || rowEditCaps.canDelete) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-2.5 text-xs no-print">
+              <div className="flex items-center gap-2 text-emerald-900 font-semibold">
+                <Database className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  حالت ویرایش زنده فعال است (
+                  {[
+                    rowEditCaps.canUpdate ? 'ویرایش' : null,
+                    rowEditCaps.canInsert ? 'افزودن' : null,
+                    rowEditCaps.canDelete ? 'حذف' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' / ')}
+                  ) — برای ویرایش یا حذف روی هر سطر کلیک کنید.
+                </span>
+              </div>
+              {rowEditCaps.canInsert && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectedRow(null)
+                    setRowDrawerMode('create')
+                    setIsCreateRowOpen(true)
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-blue-700 transition-colors cursor-pointer shadow-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>افزودن سطر جدید</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Dynamic Data Table with Sticky Aggregate Footer */}
           <DynamicDataTable
             columns={executionResult?.columns || []}
@@ -993,7 +1062,17 @@ function StandardReportDetailContent() {
             onSortChange={handleSortChange}
             onPageChange={(newPage) => setFilters((prev) => ({ ...prev, pageNumber: newPage }))}
             onPageSizeChange={(newSize) => setFilters((prev) => ({ ...prev, pageSize: newSize, pageNumber: 1 }))}
-            onRowClick={(row, rowNumber) => setInspectedRow({ row, rowNumber })}
+            onRowClick={(row, rowNumber) => {
+              setIsCreateRowOpen(false)
+              setRowDrawerMode('view')
+              setInspectedRow({ row, rowNumber })
+            }}
+            canEditRows={Boolean(rowEditCaps?.canUpdate)}
+            onRowEdit={(row, rowNumber) => {
+              setIsCreateRowOpen(false)
+              setRowDrawerMode('edit')
+              setInspectedRow({ row, rowNumber })
+            }}
             isLoading={isLoading}
             isFullscreen={isTableFullscreen}
             onFullscreenChange={setIsTableFullscreen}
@@ -1002,7 +1081,7 @@ function StandardReportDetailContent() {
             fullscreenActions={fullscreenToolbarActions}
             fullscreenFilterPanel={filterBarElement}
             hasActiveFilters={hasActiveFilters}
-            canExitOnEscape={!inspectedRow && !isTweakOpen && !isDeleteModalOpen}
+            canExitOnEscape={!inspectedRow && !isCreateRowOpen && !isTweakOpen && !isDeleteModalOpen}
             density={effectiveVisuals.tableDensity}
             showDataBars={effectiveVisuals.showDataBars}
             semanticBadges={effectiveVisuals.semanticBadges}
@@ -1108,14 +1187,43 @@ function StandardReportDetailContent() {
         />
       )}
 
-      {/* Row Detail Inspector Drawer */}
+      {/* Row Detail Inspector / Editor Drawer */}
       <RowDetailDrawer
-        isOpen={!!inspectedRow}
-        row={inspectedRow?.row || null}
-        rowNumber={inspectedRow?.rowNumber}
+        isOpen={!!inspectedRow || isCreateRowOpen}
+        mode={isCreateRowOpen ? 'create' : rowDrawerMode}
+        row={isCreateRowOpen ? null : inspectedRow?.row || null}
+        rowNumber={isCreateRowOpen ? undefined : inspectedRow?.rowNumber}
         columns={executionResult?.columns || reportDef?.columns || []}
         reportTitle={reportDef?.title || executionResult?.reportTitle}
-        onClose={() => setInspectedRow(null)}
+        rowEditCapabilities={rowEditCaps}
+        onModeChange={(nextMode) => setRowDrawerMode(nextMode)}
+        onClose={() => {
+          setInspectedRow(null)
+          setIsCreateRowOpen(false)
+          setRowDrawerMode('view')
+        }}
+        onUpdateRow={async (keyValues, changes) => {
+          const res = await sqlServerReportApi.updateRow(code, { keyValues, changes })
+          if (res.row && inspectedRow) {
+            setInspectedRow({ ...inspectedRow, row: res.row })
+          }
+          setSaveSuccess(res.message || 'تغییرات سطر با موفقیت ذخیره شد.')
+          setTimeout(() => setSaveSuccess(null), 4000)
+          await Promise.all([execute(), loadQuickFilters()])
+          return res.row || undefined
+        }}
+        onInsertRow={async (values) => {
+          const res = await sqlServerReportApi.insertRow(code, { values })
+          setSaveSuccess(res.message || 'سطر جدید با موفقیت ثبت شد.')
+          setTimeout(() => setSaveSuccess(null), 4000)
+          await Promise.all([execute(), loadQuickFilters()])
+        }}
+        onDeleteRow={async (keyValues) => {
+          const res = await sqlServerReportApi.deleteRow(code, { keyValues })
+          setSaveSuccess(res.message || 'سطر با موفقیت حذف شد.')
+          setTimeout(() => setSaveSuccess(null), 4000)
+          await Promise.all([execute(), loadQuickFilters()])
+        }}
       />
 
       {/* Tweak Studio Drawer */}
@@ -1127,6 +1235,7 @@ function StandardReportDetailContent() {
           execute()
           loadMeta()
           loadQuickFilters()
+          loadRowEditCapabilities()
         }}
       />
 

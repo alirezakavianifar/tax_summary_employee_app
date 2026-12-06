@@ -76,5 +76,50 @@ public class CreateSqlServerReportRequestValidator : AbstractValidator<CreateSql
 
         RuleFor(x => x.Columns)
             .NotEmpty().WithMessage("حداقل یک ستون برای گزارش باید تعریف شود.");
+
+        When(x => x.RowEditPolicy != null && x.RowEditPolicy.Enabled, () =>
+        {
+            RuleFor(x => x.QueryMode)
+                .Must(m => string.Equals(m, "TableOrView", StringComparison.OrdinalIgnoreCase))
+                .WithMessage("امکان ویرایش سطرها فقط برای جداول مستقیم پایگاه داده مجاز است.");
+
+            RuleFor(x => x.ObjectType)
+                .Must(t => string.Equals(t, "TABLE", StringComparison.OrdinalIgnoreCase))
+                .WithMessage("امکان تغییر سطرها فقط برای جداول (Table) پشتیبانی می‌شود.");
+
+            RuleFor(x => x.RowEditPolicy!)
+                .Must(p => p.AllowUpdate || p.AllowInsert || p.AllowDelete)
+                .WithMessage("حداقل یکی از مجوزهای ویرایش، افزودن یا حذف سطر باید انتخاب شود.");
+        });
+    }
+}
+
+public class UpdateSqlRowRequestValidator : AbstractValidator<UpdateSqlRowRequestDto>
+{
+    public UpdateSqlRowRequestValidator()
+    {
+        RuleFor(x => x.KeyValues)
+            .NotEmpty().WithMessage("شناسه کلید اصلی سطر برای ویرایش الزامی است.");
+
+        RuleFor(x => x.Changes)
+            .NotEmpty().WithMessage("هیچ فیلدی برای به‌روزرسانی ارسال نشده است.");
+    }
+}
+
+public class InsertSqlRowRequestValidator : AbstractValidator<InsertSqlRowRequestDto>
+{
+    public InsertSqlRowRequestValidator()
+    {
+        RuleFor(x => x.Values)
+            .NotEmpty().WithMessage("مقادیر سطر جدید نمی‌تواند خالی باشد.");
+    }
+}
+
+public class DeleteSqlRowRequestValidator : AbstractValidator<DeleteSqlRowRequestDto>
+{
+    public DeleteSqlRowRequestValidator()
+    {
+        RuleFor(x => x.KeyValues)
+            .NotEmpty().WithMessage("شناسه کلید اصلی سطر برای حذف الزامی است.");
     }
 }

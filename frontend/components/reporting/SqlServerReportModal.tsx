@@ -45,9 +45,15 @@ import type {
   SqlAuthType,
   SqlDatabaseObject,
   SqlQueryMode,
+  SqlRowEditPolicy,
   SqlTableInspectionResult,
   TestSqlConnectionResult,
 } from '@/types/sqlServerReport'
+import {
+  EMPTY_SQL_ROW_EDIT_POLICY,
+  SqlRowEditPolicyEditor,
+  isColumnReadOnlyInSql,
+} from '@/components/reporting/SqlRowEditPolicyEditor'
 import type { CustomDatasetColumn, CustomDatasetDataType } from '@/types/customDataset'
 import type { ReportDefinition, ReportViewSettings } from '@/types/reporting'
 import { toPersianDigits } from '@/lib/jalali'
@@ -130,6 +136,7 @@ export function SqlServerReportModal({
   const [baseFilters, setBaseFilters] = useState<BaseFilterCondition[]>([])
   const [officeScopeColumnName, setOfficeScopeColumnName] = useState<string>('')
   const [viewSettings, setViewSettings] = useState<ReportViewSettings>(DEFAULT_REPORT_VIEW_SETTINGS)
+  const [rowEditPolicy, setRowEditPolicy] = useState<SqlRowEditPolicy>(EMPTY_SQL_ROW_EDIT_POLICY)
 
   // Step 3: Submission & Result
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -144,6 +151,7 @@ export function SqlServerReportModal({
     setBaseFilters([])
     setOfficeScopeColumnName('')
     setViewSettings(DEFAULT_REPORT_VIEW_SETTINGS)
+    setRowEditPolicy(EMPTY_SQL_ROW_EDIT_POLICY)
     setErrorMessage(null)
     setTestResult(null)
     setCreatedReport(null)
@@ -346,6 +354,10 @@ export function SqlServerReportModal({
       setReportTitle(data.suggestedReportTitle)
       setReportCode(data.suggestedReportCode)
       setColumns(data.columns)
+      setRowEditPolicy({
+        ...EMPTY_SQL_ROW_EDIT_POLICY,
+        primaryKeyColumns: data.primaryKeyColumns || [],
+      })
 
       const suggestedFilters = data.columns
         .filter(
@@ -438,6 +450,10 @@ export function SqlServerReportModal({
       setErrorMessage('انتخاب حوزه و دسته‌بندی موضوعی برای گزارش الزامی است.')
       return
     }
+    if (isAdmin && rowEditPolicy.enabled && !rowEditPolicy.allowUpdate && !rowEditPolicy.allowInsert && !rowEditPolicy.allowDelete) {
+      setErrorMessage('در صورت فعال‌سازی تغییر سطرها، حداقل یکی از مجوزهای ویرایش، افزودن یا حذف باید انتخاب شود.')
+      return
+    }
 
     setIsSubmitting(true)
     setErrorMessage(null)
@@ -463,6 +479,7 @@ export function SqlServerReportModal({
         validityDays: validityDays || undefined,
         requiredRole: isRoleRestricted && selectedRoles.length > 0 ? selectedRoles.join(',') : undefined,
         viewSettings,
+        rowEditPolicy: isAdmin && rowEditPolicy.enabled ? rowEditPolicy : undefined,
       })
 
       setCreatedReport(newReport)
@@ -1293,6 +1310,19 @@ export function SqlServerReportModal({
                     </div>
                   </div>
 
+                  {/* Admin Row-Level Modification Policy */}
+                  {isAdmin && (
+                    <SqlRowEditPolicyEditor
+                      queryMode={inspection.queryMode}
+                      objectType={inspection.objectType}
+                      columns={columns}
+                      onColumnsChange={setColumns}
+                      policy={rowEditPolicy}
+                      onPolicyChange={setRowEditPolicy}
+                      accentColor="blue"
+                    />
+                  )}
+
                   {/* View & Tabs Configuration */}
                   <ReportViewSettingsEditor
                     value={viewSettings}
@@ -1438,6 +1468,9 @@ export function SqlServerReportModal({
                         <tr>
                           <th className="w-12 px-3 py-2.5 text-center">ترتیب</th>
                           <th className="w-14 px-3 py-2.5 text-center">نمایش</th>
+                          {isAdmin && inspection.objectType === 'TABLE' && rowEditPolicy.enabled && (
+                            <th className="w-20 px-3 py-2.5 text-center">قابل ویرایش</th>
+                          )}
                           <th className="px-3 py-2.5">عنوان ستون در گزارش</th>
                           <th className="px-3 py-2.5">نام ستون در SQL</th>
                           <th className="w-36 px-3 py-2.5">نوع قالب‌بندی</th>
@@ -1469,6 +1502,24 @@ export function SqlServerReportModal({
                                     className="h-4 w-4 rounded border-slate-300 text-blue-600 cursor-pointer"
                                   />
                                 </td>
+                                {isAdmin && inspection.objectType === 'TABLE' && rowEditPolicy.enabled && (
+                                  <td className="px-3 py-2 text-center">
+                                    <input
+                                      type="checkbox"
+                                      checked={!col.isPrimaryKey && !isColumnReadOnlyInSql(col) && Boolean(col.isEditable)}
+                                      disabled={Boolean(col.isPrimaryKey || isColumnReadOnlyInSql(col))}
+                                      onChange={() =>
+                                        setColumns((prev) =>
+                                          prev.map((c) =>
+                                            c.fieldName === col.fieldName ? { ...c, isEditable: !c.isEditable } : c
+                                          )
+                                        )
+                                      }
+                                      className="h-4 w-4 rounded border-slate-300 text-emerald-600 cursor-pointer disabled:opacity-40"
+                                      title={col.isPrimaryKey ? 'ستون کلید اصلی قفل است' : 'اجازه ویرایش مقدار این ستون'}
+                                    />
+                                  </td>
+                                )}
                                 <td className="px-3 py-2">
                                   <input
                                     type="text"

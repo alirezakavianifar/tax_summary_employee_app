@@ -12,6 +12,11 @@ import type {
   SqlSchemaSyncResult,
   SqlServerReportSummaryRequest,
   SqlServerReportSummaryResult,
+  SqlRowEditCapabilities,
+  UpdateSqlRowRequest,
+  InsertSqlRowRequest,
+  DeleteSqlRowRequest,
+  SqlRowMutationResult,
 } from '@/types/sqlServerReport'
 import type { ReportDefinition } from '@/types/reporting'
 
@@ -73,6 +78,26 @@ export const sqlServerReportApi = {
     request: SqlServerReportSummaryRequest
   ): Promise<SqlServerReportSummaryResult> {
     const res = await apiClient.post<SqlServerReportSummaryResult>(`${BASE_URL}/${reportCode}/summary`, request)
+    return res.data
+  },
+
+  async getRowEditCapabilities(reportCode: string): Promise<SqlRowEditCapabilities> {
+    const res = await apiClient.get<SqlRowEditCapabilities>(`${BASE_URL}/${reportCode}/edit-capabilities`)
+    return res.data
+  },
+
+  async updateRow(reportCode: string, request: UpdateSqlRowRequest): Promise<SqlRowMutationResult> {
+    const res = await apiClient.put<SqlRowMutationResult>(`${BASE_URL}/${reportCode}/rows`, request)
+    return res.data
+  },
+
+  async insertRow(reportCode: string, request: InsertSqlRowRequest): Promise<SqlRowMutationResult> {
+    const res = await apiClient.post<SqlRowMutationResult>(`${BASE_URL}/${reportCode}/rows`, request)
+    return res.data
+  },
+
+  async deleteRow(reportCode: string, request: DeleteSqlRowRequest): Promise<SqlRowMutationResult> {
+    const res = await apiClient.post<SqlRowMutationResult>(`${BASE_URL}/${reportCode}/rows/delete`, request)
     return res.data
   },
 }

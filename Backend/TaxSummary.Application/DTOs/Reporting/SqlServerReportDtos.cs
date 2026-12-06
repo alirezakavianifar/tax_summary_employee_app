@@ -90,6 +90,8 @@ public class SqlTableInspectionResultDto
     public long TotalEstimatedRows { get; set; }
     public string SuggestedReportCode { get; set; } = string.Empty;
     public string SuggestedReportTitle { get; set; } = string.Empty;
+    public List<string> PrimaryKeyColumns { get; set; } = new();
+    public bool CanConfigureRowEditing { get; set; }
     public List<CustomDatasetColumnDto> Columns { get; set; } = new();
     public List<Dictionary<string, object?>> SampleRows { get; set; } = new();
 }
@@ -116,6 +118,7 @@ public class CreateSqlServerReportRequestDto
     public int? ValidityDays { get; set; }
     public DateTime? ExpiresAt { get; set; }
     public ReportViewSettingsDto? ViewSettings { get; set; }
+    public SqlRowEditPolicyDto? RowEditPolicy { get; set; }
 }
 
 public class SqlServerReportSourceConfigDto
@@ -130,6 +133,53 @@ public class SqlServerReportSourceConfigDto
     public List<DynamicFilterConditionDto> BaseFilters { get; set; } = new();
     public string? OfficeScopeColumnName { get; set; }
     public int CommandTimeoutSeconds { get; set; } = 30;
+    public SqlRowEditPolicyDto? RowEditPolicy { get; set; }
+}
+
+public class SqlRowEditPolicyDto
+{
+    public bool Enabled { get; set; }
+    public bool AllowUpdate { get; set; }
+    public bool AllowInsert { get; set; }
+    public bool AllowDelete { get; set; }
+    public List<string> PrimaryKeyColumns { get; set; } = new();
+    public List<string> AllowedRoles { get; set; } = new();
+    public List<Guid> AllowedUserIds { get; set; } = new();
+}
+
+public class SqlRowEditCapabilitiesDto
+{
+    public bool IsSupported { get; set; }
+    public bool Enabled { get; set; }
+    public bool CanUpdate { get; set; }
+    public bool CanInsert { get; set; }
+    public bool CanDelete { get; set; }
+    public List<string> PrimaryKeyFields { get; set; } = new();
+    public string? DisabledReason { get; set; }
+}
+
+public class UpdateSqlRowRequestDto
+{
+    public Dictionary<string, object?> KeyValues { get; set; } = new();
+    public Dictionary<string, object?> Changes { get; set; } = new();
+}
+
+public class InsertSqlRowRequestDto
+{
+    public Dictionary<string, object?> Values { get; set; } = new();
+}
+
+public class DeleteSqlRowRequestDto
+{
+    public Dictionary<string, object?> KeyValues { get; set; } = new();
+}
+
+public class SqlRowMutationResultDto
+{
+    public bool Success { get; set; }
+    public string Message { get; set; } = string.Empty;
+    public Dictionary<string, object?>? Row { get; set; }
+    public int AffectedRows { get; set; }
 }
 
 public class QuickFilterOptionDto

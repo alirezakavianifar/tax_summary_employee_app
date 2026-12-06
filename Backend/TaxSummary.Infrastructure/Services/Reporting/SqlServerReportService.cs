@@ -448,6 +448,7 @@ public class SqlServerReportService : ISqlServerReportService
             string sourceExpr;
             string objectType;
             List<(string ColumnName, string DataType)> sqlColumns;
+            List<SqlDetailedColumnInfo>? detailedColumns = null;
             string? sanitizedCustomQuery = null;
 
             if (isCustomQuery)
@@ -471,7 +472,8 @@ public class SqlServerReportService : ISqlServerReportService
 
                 objectType = validatedType;
                 sourceExpr = $"{QuoteIdentifier(request.SchemaName)}.{QuoteIdentifier(request.ObjectName)}";
-                sqlColumns = await GetObjectColumnsAsync(conn, request.SchemaName, request.ObjectName, ct);
+                detailedColumns = await GetDetailedTableMetadataAsync(conn, request.SchemaName, request.ObjectName, ct);
+                sqlColumns = detailedColumns.Select(c => (c.ColumnName, c.DataType)).ToList();
                 if (sqlColumns.Count == 0)
                     return Result.Failure<SqlTableInspectionResultDto>("هیچ ستونی برای جدول یا نمای انتخاب شده یافت نشد.");
             }
@@ -500,7 +502,11 @@ public class SqlServerReportService : ISqlServerReportService
                 ? rawRows.Count
                 : await EstimateObjectRowCountAsync(conn, request.SchemaName, request.ObjectName, rawRows.Count, ct);
 
-            var columns = BuildInferredColumns(sqlColumns, rawRows);
+            var columns = BuildInferredColumns(sqlColumns, rawRows, detailedColumns);
+            var pkColumns = detailedColumns?.Where(c => c.IsPrimaryKey).Select(c => c.ColumnName).ToList() ?? new List<string>();
+            var canConfigureRowEditing = !isCustomQuery &&
+                                         string.Equals(objectType, "TABLE", StringComparison.OrdinalIgnoreCase) &&
+                                         pkColumns.Count > 0;
 
             var sampleRows = new List<Dictionary<string, object?>>();
             foreach (var r in rawRows)
@@ -527,6 +533,8 @@ public class SqlServerReportService : ISqlServerReportService
                 TotalEstimatedRows = estimatedRows,
                 SuggestedReportCode = CustomDatasetFieldHelper.GenerateSafeReportCode(baseName, "REP_SQL_"),
                 SuggestedReportTitle = isCustomQuery ? $"گزارش کوئری {connEntity.Name}" : $"گزارش {request.ObjectName}",
+                PrimaryKeyColumns = pkColumns,
+                CanConfigureRowEditing = canConfigureRowEditing,
                 Columns = columns,
                 SampleRows = sampleRows
             });
@@ -575,9 +583,11 @@ public class SqlServerReportService : ISqlServerReportService
 
             await using var conn = connResult.Value!;
 
+            var isAdmin = string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase);
             var isCustomQuery = string.Equals(request.QueryMode, "CustomSelect", StringComparison.OrdinalIgnoreCase);
             string objectType;
             HashSet<string> realColumns;
+            List<SqlDetailedColumnInfo>? detailedColumns = null;
             string? sanitizedCustomQuery = null;
 
             if (isCustomQuery)
@@ -598,9 +608,8 @@ public class SqlServerReportService : ISqlServerReportService
                     return Result.Failure<ReportDefinitionDto>($"جدول یا نمای [{request.SchemaName}].[{request.ObjectName}] در SQL Server یافت نشد.");
 
                 objectType = validatedType;
-                realColumns = (await GetObjectColumnsAsync(conn, request.SchemaName, request.ObjectName, ct))
-                    .Select(c => c.ColumnName)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                detailedColumns = await GetDetailedTableMetadataAsync(conn, request.SchemaName, request.ObjectName, ct);
+                realColumns = detailedColumns.Select(c => c.ColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase);
             }
 
             foreach (var col in request.Columns)
@@ -614,6 +623,73 @@ public class SqlServerReportService : ISqlServerReportService
                 !request.Columns.Any(c => c.FieldName.Equals(request.OfficeScopeColumnName, StringComparison.OrdinalIgnoreCase)))
             {
                 return Result.Failure<ReportDefinitionDto>("ستون انتخاب‌شده برای محدودسازی دسترسی ادارات معتبر نیست.");
+            }
+
+            if (request.RowEditPolicy?.Enabled == true && !isAdmin)
+            {
+                return Result.Failure<ReportDefinitionDto>("تنظیم و اعطای دسترسی تغییر سطرهای SQL Server صرفاً برای مدیر ارشد سامانه (Admin) مجاز است.");
+            }
+
+            var detailByName = detailedColumns?.ToDictionary(d => d.ColumnName, d => d, StringComparer.OrdinalIgnoreCase)
+                               ?? new Dictionary<string, SqlDetailedColumnInfo>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var col in request.Columns)
+            {
+                if (detailByName.TryGetValue(col.OriginalHeader, out var meta))
+                {
+                    col.IsPrimaryKey = meta.IsPrimaryKey;
+                    col.IsIdentity = meta.IsIdentity;
+                    col.IsComputed = meta.IsComputed;
+                    col.IsNullable = meta.IsNullable;
+                    col.SqlDataType = meta.DataType;
+                    col.MaxLength = meta.MaxLength;
+                    if (!isAdmin || meta.IsIdentity || meta.IsComputed || IsReadOnlySqlType(meta.DataType))
+                    {
+                        col.IsEditable = false;
+                    }
+                }
+                else
+                {
+                    col.IsEditable = false;
+                }
+            }
+
+            SqlRowEditPolicyDto? sanitizedPolicy = null;
+            if (request.RowEditPolicy?.Enabled == true)
+            {
+                if (isCustomQuery || !string.Equals(objectType, "TABLE", StringComparison.OrdinalIgnoreCase))
+                    return Result.Failure<ReportDefinitionDto>("امکان تغییر سطرها فقط برای جداول مستقیم (Table) پشتیبانی می‌شود.");
+
+                var realPks = detailedColumns?.Where(d => d.IsPrimaryKey).Select(d => d.ColumnName).ToList() ?? new List<string>();
+                if (realPks.Count == 0)
+                    return Result.Failure<ReportDefinitionDto>("جدول انتخاب‌شده فاقد کلید اصلی (Primary Key) است و امکان ویرایش امن سطرها وجود ندارد.");
+
+                foreach (var pkName in realPks)
+                {
+                    if (!request.Columns.Any(c => string.Equals(c.OriginalHeader, pkName, StringComparison.OrdinalIgnoreCase)))
+                        return Result.Failure<ReportDefinitionDto>($"ستون کلید اصلی «{pkName}» باید در فهرست ستون‌های گزارش وجود داشته باشد.");
+                }
+
+                if (!request.RowEditPolicy.AllowUpdate && !request.RowEditPolicy.AllowInsert && !request.RowEditPolicy.AllowDelete)
+                    return Result.Failure<ReportDefinitionDto>("حداقل یکی از مجوزهای ویرایش، افزودن یا حذف سطر باید فعال باشد.");
+
+                sanitizedPolicy = new SqlRowEditPolicyDto
+                {
+                    Enabled = true,
+                    AllowUpdate = request.RowEditPolicy.AllowUpdate,
+                    AllowInsert = request.RowEditPolicy.AllowInsert,
+                    AllowDelete = request.RowEditPolicy.AllowDelete,
+                    PrimaryKeyColumns = realPks,
+                    AllowedRoles = (request.RowEditPolicy.AllowedRoles ?? new List<string>())
+                        .Where(r => !string.IsNullOrWhiteSpace(r))
+                        .Select(r => r.Trim())
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList(),
+                    AllowedUserIds = (request.RowEditPolicy.AllowedUserIds ?? new List<Guid>())
+                        .Where(id => id != Guid.Empty)
+                        .Distinct()
+                        .ToList()
+                };
             }
 
             var configDto = new CustomDatasetConfigJsonDto
@@ -630,7 +706,8 @@ public class SqlServerReportService : ISqlServerReportService
                     CustomSqlQuery = sanitizedCustomQuery,
                     BaseFilters = request.BaseFilters ?? new List<DynamicFilterConditionDto>(),
                     OfficeScopeColumnName = string.IsNullOrWhiteSpace(request.OfficeScopeColumnName) ? null : request.OfficeScopeColumnName.Trim(),
-                    CommandTimeoutSeconds = 30
+                    CommandTimeoutSeconds = 30,
+                    RowEditPolicy = sanitizedPolicy
                 },
                 DatasetTableName = string.Empty,
                 OriginalFileName = isCustomQuery
@@ -929,6 +1006,7 @@ public class SqlServerReportService : ISqlServerReportService
 
             await using var conn = connResult.Value!;
             List<(string ColumnName, string DataType)> sqlColumns;
+            List<SqlDetailedColumnInfo>? detailedColumns = null;
 
             if (string.Equals(config.SqlSource.QueryMode, "CustomSelect", StringComparison.OrdinalIgnoreCase))
             {
@@ -942,11 +1020,16 @@ public class SqlServerReportService : ISqlServerReportService
                 var objType = await ValidateObjectExistsAsync(conn, config.SqlSource.SchemaName, config.SqlSource.ObjectName, ct);
                 if (objType == null)
                     return Result.Failure<SqlSchemaSyncResultDto>($"جدول یا نمای [{config.SqlSource.SchemaName}].[{config.SqlSource.ObjectName}] در SQL Server یافت نشد.");
-                sqlColumns = await GetObjectColumnsAsync(conn, config.SqlSource.SchemaName, config.SqlSource.ObjectName, ct);
+                config.SqlSource.ObjectType = objType;
+                detailedColumns = await GetDetailedTableMetadataAsync(conn, config.SqlSource.SchemaName, config.SqlSource.ObjectName, ct);
+                sqlColumns = detailedColumns.Select(c => (c.ColumnName, c.DataType)).ToList();
             }
 
             if (sqlColumns.Count == 0)
                 return Result.Failure<SqlSchemaSyncResultDto>("هیچ ستونی از منبع SQL Server بازگردانده نشد.");
+
+            var detailByName = detailedColumns?.ToDictionary(d => d.ColumnName, d => d, StringComparer.OrdinalIgnoreCase)
+                               ?? new Dictionary<string, SqlDetailedColumnInfo>(StringComparer.OrdinalIgnoreCase);
 
             var existingByHeader = config.Columns
                 .Where(c => !string.IsNullOrWhiteSpace(c.OriginalHeader))
@@ -961,6 +1044,19 @@ public class SqlServerReportService : ISqlServerReportService
             {
                 if (sqlColNames.Contains(existingCol.OriginalHeader))
                 {
+                    if (detailByName.TryGetValue(existingCol.OriginalHeader, out var meta))
+                    {
+                        existingCol.IsPrimaryKey = meta.IsPrimaryKey;
+                        existingCol.IsIdentity = meta.IsIdentity;
+                        existingCol.IsComputed = meta.IsComputed;
+                        existingCol.IsNullable = meta.IsNullable;
+                        existingCol.SqlDataType = meta.DataType;
+                        existingCol.MaxLength = meta.MaxLength;
+                        if (meta.IsIdentity || meta.IsComputed || IsReadOnlySqlType(meta.DataType))
+                        {
+                            existingCol.IsEditable = false;
+                        }
+                    }
                     syncedColumns.Add(existingCol);
                 }
                 else
@@ -990,6 +1086,7 @@ public class SqlServerReportService : ISqlServerReportService
                 var dataType = CustomDatasetFieldHelper.InferDataType(colName, new List<string>(), sqlType);
                 var isCurrency = dataType == "currency";
                 var isIdOrYear = dataType is "id" or "year";
+                detailByName.TryGetValue(colName, out var meta);
 
                 syncedColumns.Add(new CustomDatasetColumnDto
                 {
@@ -1003,11 +1100,28 @@ public class SqlServerReportService : ISqlServerReportService
                     Aggregate = isCurrency ? "Sum" : null,
                     Alignment = isCurrency ? "left" : (isIdOrYear || dataType == "date" ? "center" : "right"),
                     DisplayOrder = syncedColumns.Count + 1,
-                    SampleValues = new List<string>()
+                    SampleValues = new List<string>(),
+                    IsPrimaryKey = meta?.IsPrimaryKey ?? false,
+                    IsIdentity = meta?.IsIdentity ?? false,
+                    IsComputed = meta?.IsComputed ?? false,
+                    IsNullable = meta?.IsNullable ?? true,
+                    IsEditable = false,
+                    SqlDataType = meta?.DataType ?? sqlType,
+                    MaxLength = meta?.MaxLength
                 });
 
                 addedColumns.Add(colName);
                 nextIndex++;
+            }
+
+            if (config.SqlSource.RowEditPolicy != null && detailedColumns != null)
+            {
+                var livePks = detailedColumns.Where(d => d.IsPrimaryKey).Select(d => d.ColumnName).ToList();
+                config.SqlSource.RowEditPolicy.PrimaryKeyColumns = livePks;
+                if (livePks.Count == 0 || !string.Equals(config.SqlSource.ObjectType, "TABLE", StringComparison.OrdinalIgnoreCase))
+                {
+                    config.SqlSource.RowEditPolicy.Enabled = false;
+                }
             }
 
             for (int i = 0; i < syncedColumns.Count; i++)
@@ -1517,6 +1631,495 @@ public class SqlServerReportService : ISqlServerReportService
             return Result.Failure<List<string>>(TranslateSqlExceptionMessage(ex));
         }
     }
+
+    #region Row Modification (CRUD) & Permission Evaluation
+
+    public async Task<Result<SqlRowEditCapabilitiesDto>> GetRowEditCapabilitiesAsync(
+        string reportCode,
+        Guid userId,
+        string? userRole,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var report = await _reportingRepository.GetReportDefinitionByCodeAsync(reportCode, ct);
+            if (report == null)
+                return Result.Failure<SqlRowEditCapabilitiesDto>($"گزارش با کد '{reportCode}' یافت نشد.");
+
+            var isAdmin = string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase);
+            if (!isAdmin && (!report.IsActive || report.IsExpired || !report.IsRoleAllowed(userRole)))
+                return Result.Success(new SqlRowEditCapabilitiesDto { IsSupported = false, DisabledReason = "شما مجوز دسترسی به این گزارش را ندارید." });
+
+            var config = JsonSerializer.Deserialize<CustomDatasetConfigJsonDto>(report.ConfigurationJson, JsonOptions);
+            if (config?.SqlSource == null)
+                return Result.Success(new SqlRowEditCapabilitiesDto { IsSupported = false, DisabledReason = "این گزارش از نوع اتصال زنده SQL Server نیست." });
+
+            return Result.Success(EvaluateRowEditPermissions(config, userId, userRole));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error evaluating SQL Server row edit capabilities for '{ReportCode}'", reportCode);
+            return Result.Failure<SqlRowEditCapabilitiesDto>($"خطا در بررسی مجوزهای ویرایش سطر: {ex.Message}");
+        }
+    }
+
+    public async Task<Result<SqlRowMutationResultDto>> UpdateRowAsync(
+        string reportCode,
+        UpdateSqlRowRequestDto request,
+        Guid userId,
+        string username,
+        string? userRole,
+        List<Guid>? userAssignedOfficeIds = null,
+        string? ipAddress = null,
+        string? userAgent = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var ctxResult = await PrepareWriteContextAsync(reportCode, userId, userRole, userAssignedOfficeIds, "update", ct);
+            if (ctxResult.IsFailure)
+                return Result.Failure<SqlRowMutationResultDto>(ctxResult.Error);
+
+            using var ctx = ctxResult.Value!;
+
+            var pkWhere = BuildPrimaryKeyWhereClause(request.KeyValues, ctx);
+            if (pkWhere.IsFailure)
+                return Result.Failure<SqlRowMutationResultDto>(pkWhere.Error);
+
+            var setClauses = new List<string>();
+            var writeParams = new List<(string Name, object Value)>();
+            var updatedFieldsRaw = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            var affectedColumns = new List<string>();
+
+            int setIdx = 0;
+            foreach (var (fieldOrCol, rawVal) in request.Changes)
+            {
+                var col = ResolveColumn(fieldOrCol, ctx.Config.Columns);
+                if (col == null)
+                    return Result.Failure<SqlRowMutationResultDto>($"ستون «{fieldOrCol}» در پیکربندی گزارش یافت نشد.");
+
+                if (!col.IsEditable || col.IsIdentity || col.IsComputed || col.IsPrimaryKey || IsReadOnlySqlType(col.SqlDataType))
+                    return Result.Failure<SqlRowMutationResultDto>($"ستون «{col.PersianLabel}» قابل ویرایش نیست.");
+
+                if (!ctx.DetailedByColumn.TryGetValue(col.OriginalHeader, out var meta))
+                    return Result.Failure<SqlRowMutationResultDto>($"ستون «{col.OriginalHeader}» در جدول پایگاه داده یافت نشد.");
+
+                if (meta.IsIdentity || meta.IsComputed || meta.IsPrimaryKey || IsReadOnlySqlType(meta.DataType))
+                    return Result.Failure<SqlRowMutationResultDto>($"ستون «{col.PersianLabel}» در ساختار جدول قفل (Read-Only) است.");
+
+                var converted = ConvertInputToSqlValue(rawVal, meta, col);
+                if (converted.IsFailure)
+                    return Result.Failure<SqlRowMutationResultDto>(converted.Error);
+
+                if (ctx.OfficeScopeColumn != null &&
+                    string.Equals(col.OriginalHeader, ctx.OfficeScopeColumn.OriginalHeader, StringComparison.OrdinalIgnoreCase) &&
+                    userAssignedOfficeIds != null)
+                {
+                    var officeAllowed = await IsOfficeValueAllowedAsync(converted.Value, userAssignedOfficeIds, ct);
+                    if (!officeAllowed)
+                        return Result.Failure<SqlRowMutationResultDto>("شما مجوز انتقال یا ثبت رکورد برای اداره انتخاب‌شده را ندارید.");
+                }
+
+                var pName = $"@set_{setIdx++}";
+                setClauses.Add($"{QuoteIdentifier(col.OriginalHeader)} = {pName}");
+                writeParams.Add((pName, converted.Value!));
+                updatedFieldsRaw[col.OriginalHeader] = converted.Value == DBNull.Value ? null : converted.Value;
+                affectedColumns.Add(col.OriginalHeader);
+            }
+
+            if (setClauses.Count == 0)
+                return Result.Failure<SqlRowMutationResultDto>("هیچ ستون قابل ویرایشی برای تغییر ارسال نشده است.");
+
+            var allWhereClauses = new List<string>(ctx.ScopeWhereClauses);
+            allWhereClauses.AddRange(pkWhere.Value.Clauses);
+            var combinedWhere = string.Join(" AND ", allWhereClauses);
+
+            var whereParams = new List<(string Name, object Value)>(ctx.ScopeParameters);
+            whereParams.AddRange(pkWhere.Value.Params);
+
+            await using var tx = (SqlTransaction)await ctx.Connection.BeginTransactionAsync(ct);
+            Dictionary<string, object?> oldRowRaw;
+            Dictionary<string, object?> updatedFormattedRow;
+
+            try
+            {
+                var existingRes = await ReadSingleRowByWhereAsync(ctx, combinedWhere, whereParams, tx, ct);
+                if (existingRes.IsFailure)
+                {
+                    await tx.RollbackAsync(ct);
+                    return Result.Failure<SqlRowMutationResultDto>(existingRes.Error);
+                }
+                oldRowRaw = existingRes.Value.RawRow;
+
+                await using (var updateCmd = ctx.Connection.CreateCommand())
+                {
+                    updateCmd.Transaction = tx;
+                    updateCmd.CommandTimeout = ctx.CommandTimeout;
+                    updateCmd.CommandText = $"UPDATE {ctx.TableExpression} SET {string.Join(", ", setClauses)} WHERE {combinedWhere};";
+                    AddParameters(updateCmd, writeParams);
+                    AddParameters(updateCmd, whereParams);
+
+                    var affected = await updateCmd.ExecuteNonQueryAsync(ct);
+                    if (affected != 1)
+                    {
+                        await tx.RollbackAsync(ct);
+                        return Result.Failure<SqlRowMutationResultDto>(
+                            affected == 0
+                                ? "رکورد مورد نظر یافت نشد یا خارج از محدوده دسترسی شماست."
+                                : "به دلیل مطابقت بیش از یک سطر، عملیات لغو شد.");
+                    }
+                }
+
+                var reloadedRes = await ReadSingleRowByWhereAsync(ctx, combinedWhere, whereParams, tx, ct);
+                updatedFormattedRow = reloadedRes.IsSuccess ? reloadedRes.Value.FormattedRow : new Dictionary<string, object?>();
+
+                await tx.CommitAsync(ct);
+            }
+            catch
+            {
+                try { await tx.RollbackAsync(ct); } catch { /* ignore rollback error */ }
+                throw;
+            }
+
+            await RecordSqlRowAuditLogAsync(
+                ctx,
+                userId,
+                username,
+                "SqlRowUpdated",
+                pkWhere.Value.KeySummary,
+                oldRowRaw,
+                updatedFieldsRaw,
+                string.Join(", ", affectedColumns),
+                ipAddress,
+                userAgent,
+                ct);
+
+            return Result.Success(new SqlRowMutationResultDto
+            {
+                Success = true,
+                Message = "تغییرات سطر با موفقیت در پایگاه داده SQL Server ذخیره شد.",
+                Row = updatedFormattedRow,
+                AffectedRows = 1
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating SQL Server row for report '{ReportCode}'", reportCode);
+            return Result.Failure<SqlRowMutationResultDto>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    public async Task<Result<SqlRowMutationResultDto>> InsertRowAsync(
+        string reportCode,
+        InsertSqlRowRequestDto request,
+        Guid userId,
+        string username,
+        string? userRole,
+        List<Guid>? userAssignedOfficeIds = null,
+        string? ipAddress = null,
+        string? userAgent = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var ctxResult = await PrepareWriteContextAsync(reportCode, userId, userRole, userAssignedOfficeIds, "insert", ct);
+            if (ctxResult.IsFailure)
+                return Result.Failure<SqlRowMutationResultDto>(ctxResult.Error);
+
+            using var ctx = ctxResult.Value!;
+
+            var insertCols = new List<string>();
+            var insertParamNames = new List<string>();
+            var insertParams = new List<(string Name, object Value)>();
+            var insertedRaw = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+
+            int idx = 0;
+            foreach (var col in ctx.Config.Columns)
+            {
+                if (!ctx.DetailedByColumn.TryGetValue(col.OriginalHeader, out var meta))
+                    continue;
+
+                if (meta.IsIdentity || meta.IsComputed || IsReadOnlySqlType(meta.DataType))
+                    continue;
+
+                var canProvideOnInsert = col.IsEditable || (col.IsPrimaryKey && !meta.IsIdentity);
+                var hasSubmitted = TryGetDictionaryValue(request.Values, col.FieldName, col.OriginalHeader, out var rawVal);
+
+                if (!canProvideOnInsert)
+                    continue;
+
+                if (!hasSubmitted || IsNullOrBlankInput(rawVal))
+                {
+                    if (!meta.IsNullable)
+                        return Result.Failure<SqlRowMutationResultDto>($"وارد کردن مقدار برای فیلد الزامی «{col.PersianLabel}» ضروری است.");
+                    continue;
+                }
+
+                var converted = ConvertInputToSqlValue(rawVal, meta, col);
+                if (converted.IsFailure)
+                    return Result.Failure<SqlRowMutationResultDto>(converted.Error);
+
+                if (ctx.OfficeScopeColumn != null &&
+                    string.Equals(col.OriginalHeader, ctx.OfficeScopeColumn.OriginalHeader, StringComparison.OrdinalIgnoreCase) &&
+                    userAssignedOfficeIds != null)
+                {
+                    var officeAllowed = await IsOfficeValueAllowedAsync(converted.Value, userAssignedOfficeIds, ct);
+                    if (!officeAllowed)
+                        return Result.Failure<SqlRowMutationResultDto>("شما فقط مجاز به ثبت رکورد برای ادارات اختصاص‌یافته به خود هستید.");
+                }
+
+                var pName = $"@ins_{idx++}";
+                insertCols.Add(QuoteIdentifier(col.OriginalHeader));
+                insertParamNames.Add(pName);
+                insertParams.Add((pName, converted.Value!));
+                insertedRaw[col.OriginalHeader] = converted.Value == DBNull.Value ? null : converted.Value;
+            }
+
+            if (ctx.OfficeScopeColumn != null && userAssignedOfficeIds != null &&
+                !insertedRaw.ContainsKey(ctx.OfficeScopeColumn.OriginalHeader))
+            {
+                return Result.Failure<SqlRowMutationResultDto>($"برای ثبت رکورد جدید، مشخص کردن ستون اداره «{ctx.OfficeScopeColumn.PersianLabel}» الزامی است.");
+            }
+
+            if (insertCols.Count == 0)
+                return Result.Failure<SqlRowMutationResultDto>("هیچ فیلد معتبری برای درج سطر جدید ارسال نشده است.");
+
+            var selectInsertedCols = string.Join(", ", ctx.ActiveColumns.Select(c => $"INSERTED.{QuoteIdentifier(c.OriginalHeader)} AS {QuoteIdentifier(c.FieldName)}"));
+            Dictionary<string, object?> formattedRow = new();
+            string entityKeyId = "NEW_ROW";
+
+            await using var tx = (SqlTransaction)await ctx.Connection.BeginTransactionAsync(ct);
+            try
+            {
+                await using var cmd = ctx.Connection.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandTimeout = ctx.CommandTimeout;
+                cmd.CommandText = $@"
+                    INSERT INTO {ctx.TableExpression} ({string.Join(", ", insertCols)})
+                    OUTPUT {selectInsertedCols}
+                    VALUES ({string.Join(", ", insertParamNames)});";
+                AddParameters(cmd, insertParams);
+
+                await using (var reader = await cmd.ExecuteReaderAsync(ct))
+                {
+                    if (await reader.ReadAsync(ct))
+                    {
+                        var pkParts = new List<string>();
+                        for (int i = 0; i < ctx.ActiveColumns.Count; i++)
+                        {
+                            var col = ctx.ActiveColumns[i];
+                            var val = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                            formattedRow[col.FieldName] = val == null ? null : CustomDatasetFieldHelper.FormatTypedValue(val, col.DataType);
+                            if (col.IsPrimaryKey)
+                                pkParts.Add($"{col.OriginalHeader}={val}");
+                        }
+                        if (pkParts.Count > 0)
+                            entityKeyId = string.Join(";", pkParts);
+                    }
+                }
+
+                await tx.CommitAsync(ct);
+            }
+            catch
+            {
+                try { await tx.RollbackAsync(ct); } catch { /* ignore */ }
+                throw;
+            }
+
+            await RecordSqlRowAuditLogAsync(
+                ctx,
+                userId,
+                username,
+                "SqlRowInserted",
+                entityKeyId,
+                null,
+                insertedRaw,
+                string.Join(", ", insertedRaw.Keys),
+                ipAddress,
+                userAgent,
+                ct);
+
+            return Result.Success(new SqlRowMutationResultDto
+            {
+                Success = true,
+                Message = "سطر جدید با موفقیت در جدول SQL Server ثبت گردید.",
+                Row = formattedRow,
+                AffectedRows = 1
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error inserting SQL Server row for report '{ReportCode}'", reportCode);
+            return Result.Failure<SqlRowMutationResultDto>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    public async Task<Result<SqlRowMutationResultDto>> DeleteRowAsync(
+        string reportCode,
+        DeleteSqlRowRequestDto request,
+        Guid userId,
+        string username,
+        string? userRole,
+        List<Guid>? userAssignedOfficeIds = null,
+        string? ipAddress = null,
+        string? userAgent = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var ctxResult = await PrepareWriteContextAsync(reportCode, userId, userRole, userAssignedOfficeIds, "delete", ct);
+            if (ctxResult.IsFailure)
+                return Result.Failure<SqlRowMutationResultDto>(ctxResult.Error);
+
+            using var ctx = ctxResult.Value!;
+
+            var pkWhere = BuildPrimaryKeyWhereClause(request.KeyValues, ctx);
+            if (pkWhere.IsFailure)
+                return Result.Failure<SqlRowMutationResultDto>(pkWhere.Error);
+
+            var allWhereClauses = new List<string>(ctx.ScopeWhereClauses);
+            allWhereClauses.AddRange(pkWhere.Value.Clauses);
+            var combinedWhere = string.Join(" AND ", allWhereClauses);
+
+            var whereParams = new List<(string Name, object Value)>(ctx.ScopeParameters);
+            whereParams.AddRange(pkWhere.Value.Params);
+
+            Dictionary<string, object?> oldRowRaw;
+            await using var tx = (SqlTransaction)await ctx.Connection.BeginTransactionAsync(ct);
+            try
+            {
+                var existingRes = await ReadSingleRowByWhereAsync(ctx, combinedWhere, whereParams, tx, ct);
+                if (existingRes.IsFailure)
+                {
+                    await tx.RollbackAsync(ct);
+                    return Result.Failure<SqlRowMutationResultDto>(existingRes.Error);
+                }
+                oldRowRaw = existingRes.Value.RawRow;
+
+                await using var delCmd = ctx.Connection.CreateCommand();
+                delCmd.Transaction = tx;
+                delCmd.CommandTimeout = ctx.CommandTimeout;
+                delCmd.CommandText = $"DELETE FROM {ctx.TableExpression} WHERE {combinedWhere};";
+                AddParameters(delCmd, whereParams);
+
+                var affected = await delCmd.ExecuteNonQueryAsync(ct);
+                if (affected != 1)
+                {
+                    await tx.RollbackAsync(ct);
+                    return Result.Failure<SqlRowMutationResultDto>(
+                        affected == 0
+                            ? "رکورد مورد نظر یافت نشد یا خارج از محدوده دسترسی شماست."
+                            : "به دلیل مطابقت بیش از یک سطر، عملیات حذف لغو شد.");
+                }
+
+                await tx.CommitAsync(ct);
+            }
+            catch
+            {
+                try { await tx.RollbackAsync(ct); } catch { /* ignore */ }
+                throw;
+            }
+
+            await RecordSqlRowAuditLogAsync(
+                ctx,
+                userId,
+                username,
+                "SqlRowDeleted",
+                pkWhere.Value.KeySummary,
+                oldRowRaw,
+                null,
+                string.Join(", ", ctx.PrimaryKeyColumns.Select(p => p.OriginalHeader)),
+                ipAddress,
+                userAgent,
+                ct);
+
+            return Result.Success(new SqlRowMutationResultDto
+            {
+                Success = true,
+                Message = "سطر مورد نظر با موفقیت از پایگاه داده SQL Server حذف شد.",
+                AffectedRows = 1
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error deleting SQL Server row for report '{ReportCode}'", reportCode);
+            return Result.Failure<SqlRowMutationResultDto>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    public static SqlRowEditCapabilitiesDto EvaluateRowEditPermissions(
+        CustomDatasetConfigJsonDto config,
+        Guid userId,
+        string? userRole)
+    {
+        if (config.SqlSource == null)
+            return new SqlRowEditCapabilitiesDto { IsSupported = false, DisabledReason = "گزارش متصل به SQL Server نیست." };
+
+        var isTable = string.Equals(config.SqlSource.QueryMode, "TableOrView", StringComparison.OrdinalIgnoreCase) &&
+                      string.Equals(config.SqlSource.ObjectType, "TABLE", StringComparison.OrdinalIgnoreCase);
+
+        if (!isTable)
+            return new SqlRowEditCapabilitiesDto { IsSupported = false, DisabledReason = "ویرایش سطر فقط برای جداول (Table) پشتیبانی می‌شود." };
+
+        var policy = config.SqlSource.RowEditPolicy;
+        var pkNames = (policy?.PrimaryKeyColumns?.Count > 0)
+            ? policy.PrimaryKeyColumns
+            : config.Columns.Where(c => c.IsPrimaryKey).Select(c => c.OriginalHeader).ToList();
+
+        if (pkNames.Count == 0)
+            return new SqlRowEditCapabilitiesDto { IsSupported = false, DisabledReason = "این جدول فاقد کلید اصلی (Primary Key) است." };
+
+        var pkFields = new List<string>();
+        foreach (var pk in pkNames)
+        {
+            var matchedCol = config.Columns.FirstOrDefault(c => string.Equals(c.OriginalHeader, pk, StringComparison.OrdinalIgnoreCase));
+            if (matchedCol == null)
+                return new SqlRowEditCapabilitiesDto { IsSupported = false, DisabledReason = $"ستون کلید اصلی «{pk}» در ستون‌های گزارش موجود نیست." };
+            pkFields.Add(matchedCol.FieldName);
+        }
+
+        if (policy == null || !policy.Enabled)
+        {
+            return new SqlRowEditCapabilitiesDto
+            {
+                IsSupported = true,
+                Enabled = false,
+                PrimaryKeyFields = pkFields
+            };
+        }
+
+        var isAdmin = string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase);
+        var roleAuthorized = !string.IsNullOrWhiteSpace(userRole) &&
+                             (policy.AllowedRoles ?? new List<string>()).Any(r => string.Equals(r, userRole, StringComparison.OrdinalIgnoreCase));
+        var userAuthorized = userId != Guid.Empty &&
+                             (policy.AllowedUserIds ?? new List<Guid>()).Contains(userId);
+
+        if (!isAdmin && !roleAuthorized && !userAuthorized)
+        {
+            return new SqlRowEditCapabilitiesDto
+            {
+                IsSupported = true,
+                Enabled = true,
+                CanUpdate = false,
+                CanInsert = false,
+                CanDelete = false,
+                PrimaryKeyFields = pkFields,
+                DisabledReason = "مجوز تغییر سطرهای این گزارش به شما اعطا نشده است."
+            };
+        }
+
+        return new SqlRowEditCapabilitiesDto
+        {
+            IsSupported = true,
+            Enabled = true,
+            CanUpdate = policy.AllowUpdate,
+            CanInsert = policy.AllowInsert,
+            CanDelete = policy.AllowDelete,
+            PrimaryKeyFields = pkFields
+        };
+    }
+
+    #endregion
 
     private static (string ExprSql, bool IsNativeSqlDate) BuildSqlPivotDimensionExpr(
         CustomDatasetColumnDto col,
@@ -2283,10 +2886,486 @@ public class SqlServerReportService : ISqlServerReportService
         }
     }
 
+    internal sealed record SqlDetailedColumnInfo(
+        string ColumnName,
+        string DataType,
+        bool IsNullable,
+        int? MaxLength,
+        bool IsIdentity,
+        bool IsComputed,
+        bool IsPrimaryKey);
+
+    private sealed class WriteOperationContext : IDisposable
+    {
+        public required SqlConnection Connection { get; init; }
+        public required ReportDefinition Report { get; init; }
+        public required CustomDatasetConfigJsonDto Config { get; init; }
+        public required string TableExpression { get; init; }
+        public required List<CustomDatasetColumnDto> ActiveColumns { get; init; }
+        public required List<CustomDatasetColumnDto> PrimaryKeyColumns { get; init; }
+        public required Dictionary<string, SqlDetailedColumnInfo> DetailedByColumn { get; init; }
+        public CustomDatasetColumnDto? OfficeScopeColumn { get; init; }
+        public required List<string> ScopeWhereClauses { get; init; }
+        public required List<(string Name, object Value)> ScopeParameters { get; init; }
+        public required int CommandTimeout { get; init; }
+
+        public void Dispose() => Connection.Dispose();
+    }
+
+    private async Task<Result<WriteOperationContext>> PrepareWriteContextAsync(
+        string reportCode,
+        Guid userId,
+        string? userRole,
+        List<Guid>? userAssignedOfficeIds,
+        string operation,
+        CancellationToken ct)
+    {
+        var report = await _reportingRepository.GetReportDefinitionByCodeAsync(reportCode, ct);
+        if (report == null)
+            return Result.Failure<WriteOperationContext>($"گزارش با کد '{reportCode}' یافت نشد.");
+
+        var isAdmin = string.Equals(userRole, "Admin", StringComparison.OrdinalIgnoreCase);
+        if (!isAdmin && (!report.IsActive || report.IsExpired))
+            return Result.Failure<WriteOperationContext>("دسترسی به این گزارش به دلیل پایان مهلت اعتبار یا غیرفعال بودن امکان‌پذیر نیست.");
+
+        if (!isAdmin && !report.IsRoleAllowed(userRole))
+            return Result.Failure<WriteOperationContext>("شما مجوز دسترسی به این گزارش را ندارید.");
+
+        var config = JsonSerializer.Deserialize<CustomDatasetConfigJsonDto>(report.ConfigurationJson, JsonOptions);
+        if (config?.SqlSource == null)
+            return Result.Failure<WriteOperationContext>("این گزارش متصل به پایگاه داده SQL Server نیست.");
+
+        var caps = EvaluateRowEditPermissions(config, userId, userRole);
+        if (!caps.IsSupported || !caps.Enabled)
+            return Result.Failure<WriteOperationContext>(caps.DisabledReason ?? "امکان تغییر سطرها برای این گزارش فعال نشده است.");
+
+        var allowedOp = operation switch
+        {
+            "update" => caps.CanUpdate,
+            "insert" => caps.CanInsert,
+            "delete" => caps.CanDelete,
+            _ => false
+        };
+
+        if (!allowedOp)
+            return Result.Failure<WriteOperationContext>(caps.DisabledReason ?? "شما مجوز انجام این عملیات تغییر سطر را ندارید.");
+
+        var connEntity = await _db.ExternalSqlConnections
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == config.SqlSource.ConnectionId, ct);
+
+        if (connEntity == null || !connEntity.IsActive)
+            return Result.Failure<WriteOperationContext>("اتصال SQL Server مرتبط با این گزارش یافت نشد یا غیرفعال است.");
+
+        var connResult = await OpenConnectionFromEntityAsync(connEntity, ct, readOnly: false);
+        if (connResult.IsFailure)
+            return Result.Failure<WriteOperationContext>(connResult.Error);
+
+        var conn = connResult.Value!;
+        try
+        {
+            var schemaName = config.SqlSource.SchemaName;
+            var objectName = config.SqlSource.ObjectName;
+            var objType = await ValidateObjectExistsAsync(conn, schemaName, objectName, ct);
+            if (!string.Equals(objType, "TABLE", StringComparison.OrdinalIgnoreCase))
+            {
+                await conn.DisposeAsync();
+                return Result.Failure<WriteOperationContext>("هدف عملیات تغییر سطر در SQL Server باید یک جدول (Table) معتبر باشد.");
+            }
+
+            var detailedCols = await GetDetailedTableMetadataAsync(conn, schemaName, objectName, ct);
+            var detailedByCol = detailedCols.ToDictionary(c => c.ColumnName, c => c, StringComparer.OrdinalIgnoreCase);
+
+            var activeColumns = config.Columns
+                .Where(c => !string.IsNullOrWhiteSpace(c.OriginalHeader) && detailedByCol.ContainsKey(c.OriginalHeader))
+                .ToList();
+
+            var validByField = activeColumns.ToDictionary(c => c.FieldName, c => c, StringComparer.OrdinalIgnoreCase);
+
+            var pkNames = config.SqlSource.RowEditPolicy?.PrimaryKeyColumns?.Count > 0
+                ? config.SqlSource.RowEditPolicy.PrimaryKeyColumns
+                : detailedCols.Where(c => c.IsPrimaryKey).Select(c => c.ColumnName).ToList();
+
+            var pkCols = new List<CustomDatasetColumnDto>();
+            foreach (var pkName in pkNames)
+            {
+                var pkCol = activeColumns.FirstOrDefault(c => string.Equals(c.OriginalHeader, pkName, StringComparison.OrdinalIgnoreCase));
+                if (pkCol == null || !detailedByCol.TryGetValue(pkName, out var pkMeta) || !pkMeta.IsPrimaryKey)
+                {
+                    await conn.DisposeAsync();
+                    return Result.Failure<WriteOperationContext>($"کلید اصلی «{pkName}» در ساختار فعلی جدول یافت نشد. لطفاً ساختار ستون‌ها را همگام‌سازی کنید.");
+                }
+                pkCols.Add(pkCol);
+            }
+
+            if (pkCols.Count == 0)
+            {
+                await conn.DisposeAsync();
+                return Result.Failure<WriteOperationContext>("جدول فاقد کلید اصلی معتبر است.");
+            }
+
+            var scopeWhere = new List<string> { "1=1" };
+            var scopeParams = new List<(string Name, object Value)>();
+
+            if (config.SqlSource.BaseFilters != null && config.SqlSource.BaseFilters.Count > 0)
+            {
+                ApplyBaseFilters(config.SqlSource.BaseFilters, activeColumns, validByField, scopeWhere, scopeParams);
+            }
+
+            CustomDatasetColumnDto? officeScopeCol = null;
+            if (!string.IsNullOrWhiteSpace(config.SqlSource.OfficeScopeColumnName))
+            {
+                officeScopeCol = activeColumns.FirstOrDefault(c =>
+                    c.FieldName.Equals(config.SqlSource.OfficeScopeColumnName, StringComparison.OrdinalIgnoreCase) ||
+                    c.OriginalHeader.Equals(config.SqlSource.OfficeScopeColumnName, StringComparison.OrdinalIgnoreCase));
+
+                if (userAssignedOfficeIds != null)
+                {
+                    if (officeScopeCol != null)
+                        await ApplyOfficeScopingAsync(officeScopeCol, userAssignedOfficeIds, scopeWhere, scopeParams, ct);
+                    else
+                        scopeWhere.Add("1=0");
+                }
+            }
+
+            return Result.Success(new WriteOperationContext
+            {
+                Connection = conn,
+                Report = report,
+                Config = config,
+                TableExpression = $"{QuoteIdentifier(schemaName)}.{QuoteIdentifier(objectName)}",
+                ActiveColumns = activeColumns,
+                PrimaryKeyColumns = pkCols,
+                DetailedByColumn = detailedByCol,
+                OfficeScopeColumn = officeScopeCol,
+                ScopeWhereClauses = scopeWhere,
+                ScopeParameters = scopeParams,
+                CommandTimeout = Math.Clamp(config.SqlSource.CommandTimeoutSeconds, 10, 120)
+            });
+        }
+        catch
+        {
+            await conn.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static Result<(List<string> Clauses, List<(string Name, object Value)> Params, string KeySummary)> BuildPrimaryKeyWhereClause(
+        Dictionary<string, object?> keyValues,
+        WriteOperationContext ctx)
+    {
+        if (keyValues == null || keyValues.Count == 0)
+            return Result.Failure<(List<string>, List<(string, object)>, string)>("مقادیر کلید اصلی سطر ارسال نشده است.");
+
+        var clauses = new List<string>();
+        var sqlParams = new List<(string Name, object Value)>();
+        var keyParts = new List<string>();
+
+        int idx = 0;
+        foreach (var pkCol in ctx.PrimaryKeyColumns)
+        {
+            if (!TryGetDictionaryValue(keyValues, pkCol.FieldName, pkCol.OriginalHeader, out var rawKey) || IsNullOrBlankInput(rawKey))
+                return Result.Failure<(List<string>, List<(string, object)>, string)>($"مقدار کلید اصلی «{pkCol.PersianLabel}» ارسال نشده است.");
+
+            var meta = ctx.DetailedByColumn[pkCol.OriginalHeader];
+            var converted = ConvertInputToSqlValue(rawKey, meta, pkCol);
+            if (converted.IsFailure)
+                return Result.Failure<(List<string>, List<(string, object)>, string)>(converted.Error);
+
+            if (converted.Value == DBNull.Value)
+                return Result.Failure<(List<string>, List<(string, object)>, string)>($"کلید اصلی «{pkCol.PersianLabel}» نمی‌تواند خالی باشد.");
+
+            var pName = $"@pk_{idx++}";
+            clauses.Add($"{QuoteIdentifier(pkCol.OriginalHeader)} = {pName}");
+            sqlParams.Add((pName, converted.Value!));
+            keyParts.Add($"{pkCol.OriginalHeader}={converted.Value}");
+        }
+
+        return Result.Success((clauses, sqlParams, string.Join(";", keyParts)));
+    }
+
+    private static async Task<Result<(Dictionary<string, object?> RawRow, Dictionary<string, object?> FormattedRow)>> ReadSingleRowByWhereAsync(
+        WriteOperationContext ctx,
+        string whereSql,
+        List<(string Name, object Value)> whereParams,
+        SqlTransaction tx,
+        CancellationToken ct)
+    {
+        var selectCols = string.Join(", ", ctx.ActiveColumns.Select(c => $"{QuoteIdentifier(c.OriginalHeader)} AS {QuoteIdentifier(c.FieldName)}"));
+        await using var cmd = ctx.Connection.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandTimeout = ctx.CommandTimeout;
+        cmd.CommandText = $"SELECT TOP (2) {selectCols} FROM {ctx.TableExpression} WHERE {whereSql};";
+        AddParameters(cmd, whereParams);
+
+        var rawRows = new List<Dictionary<string, object?>>();
+        var formattedRows = new List<Dictionary<string, object?>>();
+
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            var raw = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            var formatted = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < ctx.ActiveColumns.Count; i++)
+            {
+                var col = ctx.ActiveColumns[i];
+                if (reader.IsDBNull(i))
+                {
+                    raw[col.OriginalHeader] = null;
+                    formatted[col.FieldName] = null;
+                }
+                else
+                {
+                    var val = reader.GetValue(i);
+                    raw[col.OriginalHeader] = val;
+                    formatted[col.FieldName] = CustomDatasetFieldHelper.FormatTypedValue(val, col.DataType);
+                }
+            }
+            rawRows.Add(raw);
+            formattedRows.Add(formatted);
+        }
+
+        if (rawRows.Count == 0)
+            return Result.Failure<(Dictionary<string, object?>, Dictionary<string, object?>)>("رکورد مورد نظر یافت نشد یا خارج از محدوده دسترسی شماست.");
+
+        if (rawRows.Count > 1)
+            return Result.Failure<(Dictionary<string, object?>, Dictionary<string, object?>)>("کلید انتخاب‌شده بیش از یک سطر را مشخص می‌کند؛ عملیات برای جلوگیری از خطا لغو شد.");
+
+        return Result.Success((rawRows[0], formattedRows[0]));
+    }
+
+    private async Task RecordSqlRowAuditLogAsync(
+        WriteOperationContext ctx,
+        Guid userId,
+        string username,
+        string action,
+        string entityKeyId,
+        Dictionary<string, object?>? oldValues,
+        Dictionary<string, object?>? newValues,
+        string affectedColumns,
+        string? ipAddress,
+        string? userAgent,
+        CancellationToken ct)
+    {
+        try
+        {
+            var entityName = $"{ctx.Report.Code}:{ctx.Config.SqlSource!.SchemaName}.{ctx.Config.SqlSource.ObjectName}";
+            var log = AuditLog.Create(
+                userId: userId == Guid.Empty ? null : userId,
+                username: string.IsNullOrWhiteSpace(username) ? "unknown" : username,
+                action: action,
+                entityName: entityName,
+                entityId: entityKeyId.Length > 200 ? entityKeyId[..200] : entityKeyId,
+                oldValues: oldValues != null ? JsonSerializer.Serialize(oldValues, JsonOptions) : null,
+                newValues: newValues != null ? JsonSerializer.Serialize(newValues, JsonOptions) : null,
+                affectedColumns: affectedColumns,
+                ipAddress: ipAddress,
+                userAgent: userAgent);
+
+            await _db.AuditLogs.AddAsync(log, ct);
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to persist AuditLog for SQL Server row mutation on report '{ReportCode}'", ctx.Report.Code);
+        }
+    }
+
+    private async Task<bool> IsOfficeValueAllowedAsync(
+        object? value,
+        List<Guid> userAssignedOfficeIds,
+        CancellationToken ct)
+    {
+        if (userAssignedOfficeIds.Count == 0 || value == null || value == DBNull.Value)
+            return false;
+
+        var rawStr = value.ToString()?.Trim();
+        if (string.IsNullOrWhiteSpace(rawStr))
+            return false;
+
+        var normEn = CustomDatasetFieldHelper.ToEnglishDigits(rawStr);
+        var normFa = CustomDatasetFieldHelper.ToPersianDigits(rawStr);
+
+        var offices = await _db.Offices
+            .AsNoTracking()
+            .Where(o => userAssignedOfficeIds.Contains(o.Id))
+            .Select(o => new { o.Name, o.Code })
+            .ToListAsync(ct);
+
+        return offices.Any(o =>
+            (!string.IsNullOrWhiteSpace(o.Name) &&
+             (normEn.Contains(CustomDatasetFieldHelper.ToEnglishDigits(o.Name), StringComparison.OrdinalIgnoreCase) ||
+              normFa.Contains(CustomDatasetFieldHelper.ToPersianDigits(o.Name), StringComparison.OrdinalIgnoreCase))) ||
+            (!string.IsNullOrWhiteSpace(o.Code) &&
+             normEn.Contains(CustomDatasetFieldHelper.ToEnglishDigits(o.Code), StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static CustomDatasetColumnDto? ResolveColumn(string fieldOrCol, List<CustomDatasetColumnDto> columns)
+    {
+        return columns.FirstOrDefault(c => string.Equals(c.FieldName, fieldOrCol, StringComparison.OrdinalIgnoreCase))
+               ?? columns.FirstOrDefault(c => string.Equals(c.OriginalHeader, fieldOrCol, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool TryGetDictionaryValue(
+        Dictionary<string, object?> dict,
+        string fieldName,
+        string originalHeader,
+        out object? value)
+    {
+        if (dict.TryGetValue(fieldName, out value))
+            return true;
+        if (dict.TryGetValue(originalHeader, out value))
+            return true;
+
+        foreach (var kv in dict)
+        {
+            if (string.Equals(kv.Key, fieldName, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(kv.Key, originalHeader, StringComparison.OrdinalIgnoreCase))
+            {
+                value = kv.Value;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
+    }
+
+    private static bool IsNullOrBlankInput(object? raw)
+    {
+        if (raw == null || raw == DBNull.Value) return true;
+        if (raw is JsonElement je)
+        {
+            if (je.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return true;
+            if (je.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(je.GetString())) return true;
+            return false;
+        }
+        return raw is string s && string.IsNullOrWhiteSpace(s);
+    }
+
+    internal static Result<object> ConvertInputToSqlValue(
+        object? rawInput,
+        SqlDetailedColumnInfo meta,
+        CustomDatasetColumnDto col)
+    {
+        object? unwrapped = rawInput;
+        if (rawInput is JsonElement je)
+        {
+            unwrapped = je.ValueKind switch
+            {
+                JsonValueKind.Null or JsonValueKind.Undefined => null,
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                JsonValueKind.Number => je.TryGetInt64(out var l) ? l : je.GetDecimal(),
+                JsonValueKind.String => je.GetString(),
+                _ => je.ToString()
+            };
+        }
+
+        if (unwrapped == null || unwrapped == DBNull.Value || (unwrapped is string str && string.IsNullOrWhiteSpace(str)))
+        {
+            if (!meta.IsNullable)
+                return Result.Failure<object>($"مقدار فیلد «{col.PersianLabel}» نمی‌تواند خالی (NULL) باشد.");
+
+            return Result.Success<object>(DBNull.Value);
+        }
+
+        var sqlType = meta.DataType.Trim().ToLowerInvariant();
+        var rawText = unwrapped.ToString()?.Trim() ?? string.Empty;
+        var enText = CustomDatasetFieldHelper.ToEnglishDigits(rawText);
+
+        switch (sqlType)
+        {
+            case "bit":
+                if (unwrapped is bool bv) return Result.Success<object>(bv);
+                if (enText is "1" or "true" || rawText == "بله") return Result.Success<object>(true);
+                if (enText is "0" or "false" || rawText == "خیر") return Result.Success<object>(false);
+                return Result.Failure<object>($"مقدار فیلد بولی «{col.PersianLabel}» باید بله/خیر یا true/false باشد.");
+
+            case "tinyint":
+                if (byte.TryParse(Regex.Replace(enText, @"[,،٬\s]", ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out var u8))
+                    return Result.Success<object>(u8);
+                return Result.Failure<object>($"مقدار فیلد «{col.PersianLabel}» باید یک عدد صحیح بین ۰ تا ۲۵۵ باشد.");
+
+            case "smallint":
+                if (short.TryParse(Regex.Replace(enText, @"[,،٬\s]", ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out var i16))
+                    return Result.Success<object>(i16);
+                return Result.Failure<object>($"مقدار فیلد «{col.PersianLabel}» عدد صحیح معتبر نیست.");
+
+            case "int":
+                if (int.TryParse(Regex.Replace(enText, @"[,،٬\s]", ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out var i32))
+                    return Result.Success<object>(i32);
+                return Result.Failure<object>($"مقدار فیلد «{col.PersianLabel}» عدد صحیح معتبر نیست.");
+
+            case "bigint":
+                if (long.TryParse(Regex.Replace(enText, @"[,،٬\s]", ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out var i64))
+                    return Result.Success<object>(i64);
+                return Result.Failure<object>($"مقدار فیلد «{col.PersianLabel}» عدد صحیح بزرگ معتبر نیست.");
+
+            case "decimal":
+            case "numeric":
+            case "money":
+            case "smallmoney":
+                if (decimal.TryParse(Regex.Replace(enText, @"[,،٬\s]", ""), NumberStyles.Any, CultureInfo.InvariantCulture, out var dec))
+                    return Result.Success<object>(dec);
+                return Result.Failure<object>($"مقدار فیلد عددی «{col.PersianLabel}» معتبر نیست.");
+
+            case "float":
+            case "real":
+                if (double.TryParse(Regex.Replace(enText, @"[,،٬\s]", ""), NumberStyles.Any, CultureInfo.InvariantCulture, out var dbl))
+                    return Result.Success<object>(sqlType == "real" ? (float)dbl : dbl);
+                return Result.Failure<object>($"مقدار فیلد اعشاری «{col.PersianLabel}» معتبر نیست.");
+
+            case "uniqueidentifier":
+                if (Guid.TryParse(enText, out var guidVal))
+                    return Result.Success<object>(guidVal);
+                return Result.Failure<object>($"مقدار شناسه GUID برای فیلد «{col.PersianLabel}» معتبر نیست.");
+
+            case "date":
+            case "datetime":
+            case "datetime2":
+            case "smalldatetime":
+            case "datetimeoffset":
+                if (unwrapped is DateTime dtVal)
+                    return Result.Success<object>(sqlType == "datetimeoffset" ? (object)new DateTimeOffset(dtVal) : dtVal);
+
+                // First check Shamsi YYYY/MM/DD or YYYY-MM-DD (year 1200..1600)
+                var cleanDate = enText.Replace('-', '/');
+                var segs = cleanDate.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                if (segs.Length == 3 && int.TryParse(segs[0], out var jy) && jy is >= 1200 and <= 1600 &&
+                    TryParseShamsiToGregorian(cleanDate, out var shamsiDt))
+                {
+                    return Result.Success<object>(sqlType == "datetimeoffset" ? (object)new DateTimeOffset(shamsiDt) : shamsiDt);
+                }
+
+                if (DateTime.TryParse(enText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var isoDt))
+                    return Result.Success<object>(sqlType == "datetimeoffset" ? (object)new DateTimeOffset(isoDt) : isoDt);
+
+                return Result.Failure<object>($"فرمت تاریخ فیلد «{col.PersianLabel}» معتبر نیست (فرمت مجاز شمسی: ۱۴۰۵/۰۱/۱۵).");
+
+            default:
+                if (meta.MaxLength.HasValue && meta.MaxLength.Value > 0 && rawText.Length > meta.MaxLength.Value)
+                    return Result.Failure<object>($"طول متن فیلد «{col.PersianLabel}» نمی‌تواند بیش از {meta.MaxLength.Value} کاراکتر باشد.");
+
+                return Result.Success<object>(rawText);
+        }
+    }
+
+    internal static bool IsReadOnlySqlType(string? sqlDataType)
+    {
+        if (string.IsNullOrWhiteSpace(sqlDataType)) return false;
+        var lower = sqlDataType.Trim().ToLowerInvariant();
+        return lower is "timestamp" or "rowversion" or "varbinary" or "binary" or "image" or "sql_variant" or "hierarchyid" or "geometry" or "geography";
+    }
+
     private static List<CustomDatasetColumnDto> BuildInferredColumns(
         List<(string ColumnName, string DataType)> sqlColumns,
-        List<Dictionary<string, object?>> rawRows)
+        List<Dictionary<string, object?>> rawRows,
+        List<SqlDetailedColumnInfo>? detailedColumns = null)
     {
+        var detailByName = detailedColumns?.ToDictionary(d => d.ColumnName, d => d, StringComparer.OrdinalIgnoreCase)
+                           ?? new Dictionary<string, SqlDetailedColumnInfo>(StringComparer.OrdinalIgnoreCase);
+
         var columns = new List<CustomDatasetColumnDto>();
         int colIndex = 1;
         foreach (var (colName, sqlType) in sqlColumns)
@@ -2309,6 +3388,7 @@ public class SqlServerReportService : ISqlServerReportService
             var dataType = CustomDatasetFieldHelper.InferDataType(colName, sampleValues, sqlType);
             var isCurrency = dataType == "currency";
             var isIdOrYear = dataType is "id" or "year";
+            detailByName.TryGetValue(colName, out var meta);
 
             columns.Add(new CustomDatasetColumnDto
             {
@@ -2322,7 +3402,14 @@ public class SqlServerReportService : ISqlServerReportService
                 Aggregate = isCurrency ? "Sum" : null,
                 Alignment = isCurrency ? "left" : (isIdOrYear || dataType == "date" ? "center" : "right"),
                 DisplayOrder = colIndex,
-                SampleValues = sampleValues.Take(3).ToList()
+                SampleValues = sampleValues.Take(3).ToList(),
+                IsPrimaryKey = meta?.IsPrimaryKey ?? false,
+                IsIdentity = meta?.IsIdentity ?? false,
+                IsComputed = meta?.IsComputed ?? false,
+                IsNullable = meta?.IsNullable ?? true,
+                IsEditable = false,
+                SqlDataType = meta?.DataType ?? sqlType,
+                MaxLength = meta?.MaxLength
             });
 
             colIndex++;
@@ -2331,7 +3418,7 @@ public class SqlServerReportService : ISqlServerReportService
         return columns;
     }
 
-    private async Task<Result<SqlConnection>> OpenValidatedConnectionAsync(Guid connectionId, CancellationToken ct)
+    private async Task<Result<SqlConnection>> OpenValidatedConnectionAsync(Guid connectionId, CancellationToken ct, bool readOnly = true)
     {
         var connEntity = await _db.ExternalSqlConnections
             .AsNoTracking()
@@ -2340,10 +3427,10 @@ public class SqlServerReportService : ISqlServerReportService
         if (connEntity == null || !connEntity.IsActive)
             return Result.Failure<SqlConnection>("اتصال SQL Server انتخاب شده یافت نشد یا غیرفعال است.");
 
-        return await OpenConnectionFromEntityAsync(connEntity, ct);
+        return await OpenConnectionFromEntityAsync(connEntity, ct, readOnly);
     }
 
-    private async Task<Result<SqlConnection>> OpenConnectionFromEntityAsync(ExternalSqlConnection entity, CancellationToken ct)
+    private async Task<Result<SqlConnection>> OpenConnectionFromEntityAsync(ExternalSqlConnection entity, CancellationToken ct, bool readOnly = true)
     {
         try
         {
@@ -2357,7 +3444,8 @@ public class SqlServerReportService : ISqlServerReportService
                 password,
                 entity.EncryptConnection,
                 entity.TrustServerCertificate,
-                entity.ConnectionTimeoutSeconds);
+                entity.ConnectionTimeoutSeconds,
+                readOnly);
 
             var conn = new SqlConnection(connStr);
             await conn.OpenAsync(ct);
@@ -2384,7 +3472,8 @@ public class SqlServerReportService : ISqlServerReportService
         string? password,
         bool encryptConnection,
         bool trustServerCertificate,
-        int timeoutSeconds)
+        int timeoutSeconds,
+        bool readOnly = true)
     {
         var dataSource = serverAddress.Trim();
         if (port.HasValue && port.Value > 0 && !dataSource.Contains(','))
@@ -2399,7 +3488,7 @@ public class SqlServerReportService : ISqlServerReportService
             Encrypt = encryptConnection,
             TrustServerCertificate = trustServerCertificate,
             ConnectTimeout = Math.Clamp(timeoutSeconds, 5, 60),
-            ApplicationIntent = ApplicationIntent.ReadOnly,
+            ApplicationIntent = readOnly ? ApplicationIntent.ReadOnly : ApplicationIntent.ReadWrite,
             Pooling = true
         };
 
@@ -2415,6 +3504,124 @@ public class SqlServerReportService : ISqlServerReportService
         }
 
         return builder.ConnectionString;
+    }
+
+    private static async Task<List<SqlDetailedColumnInfo>> GetDetailedTableMetadataAsync(
+        SqlConnection conn,
+        string schemaName,
+        string objectName,
+        CancellationToken ct)
+    {
+        var result = new List<SqlDetailedColumnInfo>();
+        try
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"
+                SELECT
+                    c.name AS ColumnName,
+                    t.name AS DataType,
+                    c.is_nullable AS IsNullable,
+                    CASE
+                        WHEN t.name IN ('nvarchar', 'nchar') AND c.max_length > 0 THEN c.max_length / 2
+                        WHEN t.name IN ('varchar', 'char') AND c.max_length > 0 THEN c.max_length
+                        ELSE NULL
+                    END AS MaxCharLength,
+                    c.is_identity AS IsIdentity,
+                    c.is_computed AS IsComputed,
+                    CAST(CASE WHEN pk.column_id IS NOT NULL THEN 1 ELSE 0 END AS BIT) AS IsPrimaryKey
+                FROM sys.columns c
+                INNER JOIN sys.types t ON c.user_type_id = t.user_type_id
+                INNER JOIN sys.objects o ON c.object_id = o.object_id
+                INNER JOIN sys.schemas s ON o.schema_id = s.schema_id
+                LEFT JOIN (
+                    SELECT ic.object_id, ic.column_id
+                    FROM sys.index_columns ic
+                    INNER JOIN sys.indexes i ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+                    WHERE i.is_primary_key = 1
+                ) pk ON pk.object_id = c.object_id AND pk.column_id = c.column_id
+                WHERE s.name = @SchemaName AND o.name = @ObjectName
+                ORDER BY c.column_id;";
+            cmd.Parameters.Add(new SqlParameter("@SchemaName", schemaName));
+            cmd.Parameters.Add(new SqlParameter("@ObjectName", objectName));
+
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                result.Add(new SqlDetailedColumnInfo(
+                    ColumnName: reader.GetString(0),
+                    DataType: reader.GetString(1),
+                    IsNullable: reader.GetBoolean(2),
+                    MaxLength: reader.IsDBNull(3) ? null : reader.GetInt32(3),
+                    IsIdentity: reader.GetBoolean(4),
+                    IsComputed: reader.GetBoolean(5),
+                    IsPrimaryKey: reader.GetBoolean(6)));
+            }
+
+            if (result.Count > 0)
+                return result;
+        }
+        catch
+        {
+            result.Clear();
+        }
+
+        // Fallback to INFORMATION_SCHEMA when sys.* catalog views are restricted
+        var pkSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            await using var pkCmd = conn.CreateCommand();
+            pkCmd.CommandText = @"
+                SELECT kcu.COLUMN_NAME
+                FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc
+                INNER JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu
+                    ON tc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
+                   AND tc.TABLE_SCHEMA = kcu.TABLE_SCHEMA
+                   AND tc.TABLE_NAME = kcu.TABLE_NAME
+                WHERE tc.CONSTRAINT_TYPE = 'PRIMARY KEY'
+                  AND tc.TABLE_SCHEMA = @SchemaName
+                  AND tc.TABLE_NAME = @ObjectName;";
+            pkCmd.Parameters.Add(new SqlParameter("@SchemaName", schemaName));
+            pkCmd.Parameters.Add(new SqlParameter("@ObjectName", objectName));
+            await using var pkReader = await pkCmd.ExecuteReaderAsync(ct);
+            while (await pkReader.ReadAsync(ct))
+            {
+                pkSet.Add(pkReader.GetString(0));
+            }
+        }
+        catch
+        {
+            // Ignore PK fallback failure
+        }
+
+        await using var colCmd = conn.CreateCommand();
+        colCmd.CommandText = @"
+            SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE, CHARACTER_MAXIMUM_LENGTH
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = @SchemaName AND TABLE_NAME = @ObjectName
+            ORDER BY ORDINAL_POSITION;";
+        colCmd.Parameters.Add(new SqlParameter("@SchemaName", schemaName));
+        colCmd.Parameters.Add(new SqlParameter("@ObjectName", objectName));
+
+        await using var colReader = await colCmd.ExecuteReaderAsync(ct);
+        while (await colReader.ReadAsync(ct))
+        {
+            var colName = colReader.GetString(0);
+            var dataType = colReader.GetString(1);
+            var isNullable = string.Equals(colReader.GetString(2), "YES", StringComparison.OrdinalIgnoreCase);
+            int? maxLen = colReader.IsDBNull(3) ? null : colReader.GetInt32(3);
+            if (maxLen <= 0) maxLen = null;
+
+            result.Add(new SqlDetailedColumnInfo(
+                ColumnName: colName,
+                DataType: dataType,
+                IsNullable: isNullable,
+                MaxLength: maxLen,
+                IsIdentity: false,
+                IsComputed: false,
+                IsPrimaryKey: pkSet.Contains(colName)));
+        }
+
+        return result;
     }
 
     private static async Task<string?> ValidateObjectExistsAsync(
@@ -2578,7 +3785,12 @@ public class SqlServerReportService : ISqlServerReportService
                 4060 => "پایگاه داده مشخص‌شده در سرور SQL Server یافت نشد یا دسترسی به آن مجاز نیست.",
                 -2 => "زمان انتظار برای اتصال یا اجرای کوئری در SQL Server به پایان رسید (Timeout).",
                 53 or 2 or 26 or 10060 or 10061 => "امکان برقراری ارتباط شبکه‌ای با سرور SQL Server وجود ندارد. آدرس سرور، پورت و فایروال را بررسی کنید.",
-                229 => "دسترسی خواندن (SELECT) برای این جدول یا نما در SQL Server وجود ندارد.",
+                229 => "دسترسی انجام عملیات (SELECT/UPDATE/INSERT/DELETE) برای این جدول در SQL Server وجود ندارد.",
+                230 => "دسترسی ویرایش یا خواندن ستون مورد نظر در SQL Server مسدود است.",
+                515 => "وارد کردن مقدار برای یکی از ستون‌های الزامی (NOT NULL) جدول ضروری است.",
+                547 => "خطای محدودیت کلید خارجی یا شرط جدول (Constraint/FK Violation) در SQL Server.",
+                2601 or 2627 => "مقدار وارد شده با رکورد تکراری (کلید یکتا / Primary Key) تداخل دارد.",
+                2628 or 8152 => "طول متن وارد شده بیشتر از ظرفیت مجاز ستون در SQL Server است.",
                 _ => $"خطای SQL Server (کد {sqlEx.Number}): {sqlEx.Message}"
             };
         }

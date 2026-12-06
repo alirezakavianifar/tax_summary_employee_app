@@ -29,17 +29,26 @@ public class SqlServerReportsController : ReportingControllerBase
     private readonly ISqlServerReportService _sqlServerReportService;
     private readonly IValidator<SaveSqlConnectionRequestDto> _connectionValidator;
     private readonly IValidator<CreateSqlServerReportRequestDto> _createReportValidator;
+    private readonly IValidator<UpdateSqlRowRequestDto> _updateRowValidator;
+    private readonly IValidator<InsertSqlRowRequestDto> _insertRowValidator;
+    private readonly IValidator<DeleteSqlRowRequestDto> _deleteRowValidator;
     private readonly ILogger<SqlServerReportsController> _logger;
 
     public SqlServerReportsController(
         ISqlServerReportService sqlServerReportService,
         IValidator<SaveSqlConnectionRequestDto> connectionValidator,
         IValidator<CreateSqlServerReportRequestDto> createReportValidator,
+        IValidator<UpdateSqlRowRequestDto> updateRowValidator,
+        IValidator<InsertSqlRowRequestDto> insertRowValidator,
+        IValidator<DeleteSqlRowRequestDto> deleteRowValidator,
         ILogger<SqlServerReportsController> logger)
     {
         _sqlServerReportService = sqlServerReportService ?? throw new ArgumentNullException(nameof(sqlServerReportService));
         _connectionValidator = connectionValidator ?? throw new ArgumentNullException(nameof(connectionValidator));
         _createReportValidator = createReportValidator ?? throw new ArgumentNullException(nameof(createReportValidator));
+        _updateRowValidator = updateRowValidator ?? throw new ArgumentNullException(nameof(updateRowValidator));
+        _insertRowValidator = insertRowValidator ?? throw new ArgumentNullException(nameof(insertRowValidator));
+        _deleteRowValidator = deleteRowValidator ?? throw new ArgumentNullException(nameof(deleteRowValidator));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -199,6 +208,12 @@ public class SqlServerReportsController : ReportingControllerBase
             return StatusCode(StatusCodes.Status403Forbidden, new { error = "ایجاد گزارش با کوئری سفارشی SELECT صرفاً برای مدیر ارشد سامانه (Admin) مجاز است." });
         }
 
+        if (request.RowEditPolicy?.Enabled == true &&
+            !string.Equals(GetCurrentUserRole(), "Admin", StringComparison.OrdinalIgnoreCase))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "تنظیم و اعطای دسترسی تغییر سطرهای SQL Server صرفاً برای مدیر ارشد سامانه (Admin) مجاز است." });
+        }
+
         var validation = await _createReportValidator.ValidateAsync(request, ct);
         if (!validation.IsValid)
             return BadRequest(new { error = validation.Errors[0].ErrorMessage });
@@ -262,6 +277,128 @@ public class SqlServerReportsController : ReportingControllerBase
     {
         var userOffices = GetUserAssignedOfficeIds();
         var result = await _sqlServerReportService.GetReportSummaryAsync(reportCode, request ?? new SqlServerReportSummaryRequestDto(), userOffices, ct);
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// دریافت مجوزهای تغییر سطر (ویرایش، افزودن، حذف) برای کاربر جاری در گزارش SQL Server
+    /// </summary>
+    [HttpGet("{reportCode}/edit-capabilities")]
+    [RequireModuleAccess("action_reporting_standard_reports")]
+    [ProducesResponseType(typeof(SqlRowEditCapabilitiesDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<SqlRowEditCapabilitiesDto>> GetRowEditCapabilities(
+        [FromRoute] string reportCode,
+        CancellationToken ct)
+    {
+        var result = await _sqlServerReportService.GetRowEditCapabilitiesAsync(
+            reportCode,
+            GetCurrentUserId(),
+            GetCurrentUserRole(),
+            ct);
+
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// ویرایش مقادیر یک سطر موجود در جدول SQL Server توسط کاربر مجاز
+    /// </summary>
+    [HttpPut("{reportCode}/rows")]
+    [RequireModuleAccess("action_reporting_standard_reports")]
+    [ProducesResponseType(typeof(SqlRowMutationResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<SqlRowMutationResultDto>> UpdateRow(
+        [FromRoute] string reportCode,
+        [FromBody] UpdateSqlRowRequestDto request,
+        CancellationToken ct)
+    {
+        var validation = await _updateRowValidator.ValidateAsync(request, ct);
+        if (!validation.IsValid)
+            return BadRequest(new { error = validation.Errors[0].ErrorMessage });
+
+        var result = await _sqlServerReportService.UpdateRowAsync(
+            reportCode,
+            request,
+            GetCurrentUserId(),
+            GetCurrentUsername(),
+            GetCurrentUserRole(),
+            GetUserAssignedOfficeIds(),
+            GetClientIpAddress(),
+            Request.Headers.UserAgent.ToString(),
+            ct);
+
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// درج سطر جدید در جدول SQL Server توسط کاربر مجاز
+    /// </summary>
+    [HttpPost("{reportCode}/rows")]
+    [RequireModuleAccess("action_reporting_standard_reports")]
+    [ProducesResponseType(typeof(SqlRowMutationResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<SqlRowMutationResultDto>> InsertRow(
+        [FromRoute] string reportCode,
+        [FromBody] InsertSqlRowRequestDto request,
+        CancellationToken ct)
+    {
+        var validation = await _insertRowValidator.ValidateAsync(request, ct);
+        if (!validation.IsValid)
+            return BadRequest(new { error = validation.Errors[0].ErrorMessage });
+
+        var result = await _sqlServerReportService.InsertRowAsync(
+            reportCode,
+            request,
+            GetCurrentUserId(),
+            GetCurrentUsername(),
+            GetCurrentUserRole(),
+            GetUserAssignedOfficeIds(),
+            GetClientIpAddress(),
+            Request.Headers.UserAgent.ToString(),
+            ct);
+
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// حذف یک سطر از جدول SQL Server توسط کاربر مجاز (با کلید اصلی)
+    /// </summary>
+    [HttpPost("{reportCode}/rows/delete")]
+    [RequireModuleAccess("action_reporting_standard_reports")]
+    [ProducesResponseType(typeof(SqlRowMutationResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<SqlRowMutationResultDto>> DeleteRow(
+        [FromRoute] string reportCode,
+        [FromBody] DeleteSqlRowRequestDto request,
+        CancellationToken ct)
+    {
+        var validation = await _deleteRowValidator.ValidateAsync(request, ct);
+        if (!validation.IsValid)
+            return BadRequest(new { error = validation.Errors[0].ErrorMessage });
+
+        var result = await _sqlServerReportService.DeleteRowAsync(
+            reportCode,
+            request,
+            GetCurrentUserId(),
+            GetCurrentUsername(),
+            GetCurrentUserRole(),
+            GetUserAssignedOfficeIds(),
+            GetClientIpAddress(),
+            Request.Headers.UserAgent.ToString(),
+            ct);
+
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 

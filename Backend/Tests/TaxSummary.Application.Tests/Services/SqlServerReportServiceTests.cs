@@ -407,15 +407,26 @@ public class SqlServerReportServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Fact]
-    public async Task SqlServerReportsController_RejectsCustomSelectForNonAdmin()
+    private static SqlServerReportsController CreateController(
+        ISqlServerReportService sqlService,
+        string role,
+        Guid? userId = null)
     {
-        var sqlMock = new Mock<ISqlServerReportService>();
         var connValidator = new SaveSqlConnectionRequestValidator();
         var repValidator = new CreateSqlServerReportRequestValidator();
+        var updValidator = new UpdateSqlRowRequestValidator();
+        var insValidator = new InsertSqlRowRequestValidator();
+        var delValidator = new DeleteSqlRowRequestValidator();
         var logger = new Mock<ILogger<SqlServerReportsController>>();
 
-        var controller = new SqlServerReportsController(sqlMock.Object, connValidator, repValidator, logger.Object)
+        return new SqlServerReportsController(
+            sqlService,
+            connValidator,
+            repValidator,
+            updValidator,
+            insValidator,
+            delValidator,
+            logger.Object)
         {
             ControllerContext = new ControllerContext
             {
@@ -423,12 +434,19 @@ public class SqlServerReportServiceTests
                 {
                     User = new ClaimsPrincipal(new ClaimsIdentity(new[]
                     {
-                        new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
-                        new Claim(ClaimTypes.Role, "Manager")
+                        new Claim(ClaimTypes.NameIdentifier, (userId ?? Guid.NewGuid()).ToString()),
+                        new Claim(ClaimTypes.Role, role)
                     }, "Test"))
                 }
             }
         };
+    }
+
+    [Fact]
+    public async Task SqlServerReportsController_RejectsCustomSelectForNonAdmin()
+    {
+        var sqlMock = new Mock<ISqlServerReportService>();
+        var controller = CreateController(sqlMock.Object, "Manager");
 
         var res = await controller.InspectObject(new SqlTableInspectionRequestDto
         {
@@ -440,5 +458,226 @@ public class SqlServerReportServiceTests
         var status = res.Result as ObjectResult;
         status.Should().NotBeNull();
         status!.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+    }
+
+    [Fact]
+    public async Task SqlServerReportsController_RejectsRowEditPolicyOnCreateForNonAdmin()
+    {
+        var sqlMock = new Mock<ISqlServerReportService>();
+        var controller = CreateController(sqlMock.Object, "Manager");
+
+        var res = await controller.CreateReport(new CreateSqlServerReportRequestDto
+        {
+            ConnectionId = Guid.NewGuid(),
+            QueryMode = "TableOrView",
+            SchemaName = "dbo",
+            ObjectName = "TaxCases",
+            ObjectType = "TABLE",
+            ReportCode = "REP_SQL_TEST_EDIT",
+            Title = "گزارش تستی",
+            DomainSource = 6,
+            Columns = new List<CustomDatasetColumnDto>
+            {
+                new() { FieldName = "c_01", OriginalHeader = "Id", PersianLabel = "شناسه", DataType = "id" }
+            },
+            RowEditPolicy = new SqlRowEditPolicyDto
+            {
+                Enabled = true,
+                AllowUpdate = true
+            }
+        }, CancellationToken.None);
+
+        var status = res.Result as ObjectResult;
+        status.Should().NotBeNull();
+        status!.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+    }
+
+    [Fact]
+    public void BuildConnectionString_RespectsReadOnlyAndReadWriteIntent()
+    {
+        var ro = SqlServerReportService.BuildConnectionString("10.0.0.1", 1433, "Db", "SqlAuth", "u", "p", true, true, 15, readOnly: true);
+        var rw = SqlServerReportService.BuildConnectionString("10.0.0.1", 1433, "Db", "SqlAuth", "u", "p", true, true, 15, readOnly: false);
+
+        ro.Should().Contain("ReadOnly");
+        rw.Should().Contain("ReadWrite");
+    }
+
+    [Fact]
+    public void EvaluateRowEditPermissions_EnforcesTableRoleUserAndPkRules()
+    {
+        var grantedUserId = Guid.NewGuid();
+        var otherUserId = Guid.NewGuid();
+
+        var tableConfig = new CustomDatasetConfigJsonDto
+        {
+            SourceType = "SqlServer",
+            SqlSource = new SqlServerReportSourceConfigDto
+            {
+                ConnectionId = Guid.NewGuid(),
+                QueryMode = "TableOrView",
+                SchemaName = "dbo",
+                ObjectName = "Cases",
+                ObjectType = "TABLE",
+                RowEditPolicy = new SqlRowEditPolicyDto
+                {
+                    Enabled = true,
+                    AllowUpdate = true,
+                    AllowInsert = true,
+                    AllowDelete = false,
+                    PrimaryKeyColumns = new List<string> { "CaseId" },
+                    AllowedRoles = new List<string> { "Manager" },
+                    AllowedUserIds = new List<Guid> { grantedUserId }
+                }
+            },
+            Columns = new List<CustomDatasetColumnDto>
+            {
+                new() { FieldName = "c_01", OriginalHeader = "CaseId", PersianLabel = "شناسه", IsPrimaryKey = true },
+                new() { FieldName = "c_02", OriginalHeader = "Notes", PersianLabel = "توضیحات", IsEditable = true }
+            }
+        };
+
+        // Admin gets configured flags
+        var adminCaps = SqlServerReportService.EvaluateRowEditPermissions(tableConfig, otherUserId, "Admin");
+        adminCaps.IsSupported.Should().BeTrue();
+        adminCaps.Enabled.Should().BeTrue();
+        adminCaps.CanUpdate.Should().BeTrue();
+        adminCaps.CanInsert.Should().BeTrue();
+        adminCaps.CanDelete.Should().BeFalse();
+        adminCaps.PrimaryKeyFields.Should().ContainSingle().Which.Should().Be("c_01");
+
+        // Matching role gets granted flags
+        var managerCaps = SqlServerReportService.EvaluateRowEditPermissions(tableConfig, otherUserId, "Manager");
+        managerCaps.CanUpdate.Should().BeTrue();
+        managerCaps.CanInsert.Should().BeTrue();
+
+        // Matching explicit userId gets granted flags even if role doesn't match
+        var userCaps = SqlServerReportService.EvaluateRowEditPermissions(tableConfig, grantedUserId, "Expert");
+        userCaps.CanUpdate.Should().BeTrue();
+        userCaps.CanInsert.Should().BeTrue();
+
+        // Unrelated user & role is denied
+        var deniedCaps = SqlServerReportService.EvaluateRowEditPermissions(tableConfig, otherUserId, "Expert");
+        deniedCaps.Enabled.Should().BeTrue();
+        deniedCaps.CanUpdate.Should().BeFalse();
+        deniedCaps.CanInsert.Should().BeFalse();
+        deniedCaps.CanDelete.Should().BeFalse();
+
+        // VIEW is unsupported
+        tableConfig.SqlSource.ObjectType = "VIEW";
+        var viewCaps = SqlServerReportService.EvaluateRowEditPermissions(tableConfig, grantedUserId, "Admin");
+        viewCaps.IsSupported.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ConvertInputToSqlValue_HandlesPersianDigitsShamsiDatesBitsAndNullability()
+    {
+        var col = new CustomDatasetColumnDto { FieldName = "c_01", OriginalHeader = "Col", PersianLabel = "ستون آزمایشی" };
+
+        // Shamsi date -> DateTime
+        var dateMeta = new SqlServerReportService.SqlDetailedColumnInfo("Col", "datetime2", true, null, false, false, false);
+        var dateRes = SqlServerReportService.ConvertInputToSqlValue("۱۴۰۵/۰۹/۱۵", dateMeta, col);
+        dateRes.IsSuccess.Should().BeTrue();
+        dateRes.Value.Should().BeOfType<DateTime>();
+
+        // Persian numeric with separators -> decimal
+        var decMeta = new SqlServerReportService.SqlDetailedColumnInfo("Col", "decimal", false, null, false, false, false);
+        var decRes = SqlServerReportService.ConvertInputToSqlValue("۱۲٬۳۴۵.۵", decMeta, col);
+        decRes.IsSuccess.Should().BeTrue();
+        decRes.Value.Should().Be(12345.5m);
+
+        // Bit Persian labels -> bool
+        var bitMeta = new SqlServerReportService.SqlDetailedColumnInfo("Col", "bit", false, null, false, false, false);
+        SqlServerReportService.ConvertInputToSqlValue("بله", bitMeta, col).Value.Should().Be(true);
+        SqlServerReportService.ConvertInputToSqlValue("خیر", bitMeta, col).Value.Should().Be(false);
+
+        // Nullability enforcement
+        var reqStrMeta = new SqlServerReportService.SqlDetailedColumnInfo("Col", "nvarchar", false, 50, false, false, false);
+        SqlServerReportService.ConvertInputToSqlValue("  ", reqStrMeta, col).IsFailure.Should().BeTrue();
+
+        var optStrMeta = new SqlServerReportService.SqlDetailedColumnInfo("Col", "nvarchar", true, 50, false, false, false);
+        SqlServerReportService.ConvertInputToSqlValue("", optStrMeta, col).Value.Should().Be(DBNull.Value);
+
+        // MaxLength enforcement
+        var shortStrMeta = new SqlServerReportService.SqlDetailedColumnInfo("Col", "nvarchar", true, 3, false, false, false);
+        SqlServerReportService.ConvertInputToSqlValue("abcd", shortStrMeta, col).IsFailure.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ParseColumnsFromConfigurationJson_PreservesSqlSchemaAndEditableMetadata()
+    {
+        var cfg = new CustomDatasetConfigJsonDto
+        {
+            SourceType = "SqlServer",
+            Columns = new List<CustomDatasetColumnDto>
+            {
+                new()
+                {
+                    FieldName = "c_01",
+                    OriginalHeader = "Id",
+                    PersianLabel = "شناسه",
+                    DataType = "id",
+                    IsPrimaryKey = true,
+                    IsIdentity = true,
+                    IsNullable = false,
+                    IsEditable = false,
+                    SqlDataType = "int"
+                },
+                new()
+                {
+                    FieldName = "c_02",
+                    OriginalHeader = "Title",
+                    PersianLabel = "عنوان",
+                    DataType = "string",
+                    IsNullable = true,
+                    IsEditable = true,
+                    SqlDataType = "nvarchar",
+                    MaxLength = 150
+                }
+            }
+        };
+
+        var json = JsonSerializer.Serialize(cfg, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        var parsed = ExecutiveReportingService.ParseColumnsFromConfigurationJson(json);
+
+        parsed.Should().HaveCount(2);
+        parsed[0].IsPrimaryKey.Should().BeTrue();
+        parsed[0].IsIdentity.Should().BeTrue();
+        parsed[0].IsNullable.Should().BeFalse();
+        parsed[0].IsEditable.Should().BeFalse();
+        parsed[0].SqlDataType.Should().Be("int");
+
+        parsed[1].IsEditable.Should().BeTrue();
+        parsed[1].SqlDataType.Should().Be("nvarchar");
+        parsed[1].MaxLength.Should().Be(150);
+    }
+
+    [Fact]
+    public void CreateSqlServerReportValidator_RejectsInvalidRowEditConfigurations()
+    {
+        var validator = new CreateSqlServerReportRequestValidator();
+        var req = new CreateSqlServerReportRequestDto
+        {
+            ConnectionId = Guid.NewGuid(),
+            QueryMode = "CustomSelect",
+            CustomSqlQuery = "SELECT 1 AS Id",
+            ObjectType = "QUERY",
+            ReportCode = "REP_SQL_VAL",
+            Title = "گزارش",
+            DomainSource = 6,
+            Columns = new List<CustomDatasetColumnDto> { new() { FieldName = "c_01", OriginalHeader = "Id" } },
+            RowEditPolicy = new SqlRowEditPolicyDto
+            {
+                Enabled = true,
+                AllowUpdate = false,
+                AllowInsert = false,
+                AllowDelete = false
+            }
+        };
+
+        var result = validator.Validate(req);
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(e => e.PropertyName == "QueryMode");
+        result.Errors.Should().Contain(e => e.PropertyName == "ObjectType");
+        result.Errors.Should().Contain(e => e.PropertyName == "RowEditPolicy");
     }
 }

@@ -162,6 +162,13 @@ export interface ReportColumnMetadata {
   isSortable: boolean
   hasAggregateSum: boolean
   alignment: 'right' | 'center' | 'left'
+  isPrimaryKey?: boolean
+  isIdentity?: boolean
+  isComputed?: boolean
+  isNullable?: boolean
+  isEditable?: boolean
+  sqlDataType?: string | null
+  maxLength?: number | null
 }
 
 export interface ReportFilterParameters {
