@@ -20,6 +20,13 @@ import {
   AdminReportFreshnessSummary,
   MarkReportRefreshedRequest,
   UpdateReportFreshnessSettingsRequest,
+  TaxpayerDirectoryQueryRequest,
+  TaxpayerDirectoryResult,
+  TaxpayerSummaryQueryRequest,
+  TaxpayerSummaryResult,
+  TaxpayerDetailQueryRequest,
+  TaxpayerDetailResult,
+  TaxpayerDrilldownExportRequest,
 } from '@/types/reporting'
 
 const BASE_URL = '/reporting'
@@ -160,6 +167,30 @@ export const reportingApi = {
     downloadBlob(res.data, fileName || `${code}_Pivot.xlsx`)
   },
 
+  // 2c. 3-Stage Taxpayer Drill-Down Engine
+  async getDrilldownDirectory(code: string, request: TaxpayerDirectoryQueryRequest): Promise<TaxpayerDirectoryResult> {
+    const res = await apiClient.post<TaxpayerDirectoryResult>(`${BASE_URL}/standard/${code}/drilldown/directory`, request)
+    return res.data
+  },
+
+  async getDrilldownSummary(code: string, request: TaxpayerSummaryQueryRequest): Promise<TaxpayerSummaryResult> {
+    const res = await apiClient.post<TaxpayerSummaryResult>(`${BASE_URL}/standard/${code}/drilldown/summary`, request)
+    return res.data
+  },
+
+  async getDrilldownDetails(code: string, request: TaxpayerDetailQueryRequest): Promise<TaxpayerDetailResult> {
+    const res = await apiClient.post<TaxpayerDetailResult>(`${BASE_URL}/standard/${code}/drilldown/details`, request)
+    return res.data
+  },
+
+  async exportDrilldownCsv(code: string, request: TaxpayerDrilldownExportRequest, fileName?: string): Promise<void> {
+    const res = await apiClient.post(`${BASE_URL}/standard/${code}/drilldown/export/csv`, request, {
+      responseType: 'blob',
+      timeout: 180000,
+    })
+    downloadBlob(res.data, fileName || `${code}_${request.viewType}.csv`, 'text/csv;charset=utf-8;')
+  },
+
   // 3. Dynamic Query Builder
   async getQueryMetadata(source: number): Promise<DynamicQueryMetadata> {
     const res = await apiClient.get<any>(`${BASE_URL}/builder/metadata/${source}`)
@@ -232,9 +263,13 @@ export const reportingApi = {
   },
 }
 
-function downloadBlob(data: BlobPart, filename: string) {
+function downloadBlob(
+  data: BlobPart,
+  filename: string,
+  mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+) {
   if (typeof window === 'undefined') return
-  const url = window.URL.createObjectURL(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+  const url = window.URL.createObjectURL(new Blob([data], { type: mimeType }))
   const link = document.createElement('a')
   link.href = url
   link.setAttribute('download', filename)

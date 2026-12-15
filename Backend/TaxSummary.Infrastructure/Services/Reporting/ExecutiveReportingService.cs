@@ -1918,8 +1918,68 @@ public class ExecutiveReportingService : IExecutiveReportingService
             ShowPerformanceTab = viewSettings?.ShowPerformanceTab,
             ShowExecutiveKpiTab = viewSettings?.ShowExecutiveKpiTab,
             ShowSqlSummaryTab = viewSettings?.ShowSqlSummaryTab,
+            ShowTaxpayerDrilldownTab = viewSettings?.ShowTaxpayerDrilldownTab,
+            TaxpayerDrilldownConfig = SanitizeTaxpayerDrilldownConfig(viewSettings?.TaxpayerDrilldownConfig),
             ActorMode = actorMode,
             VisualSettings = SanitizeVisualSettings(viewSettings?.VisualSettings)
+        };
+    }
+
+    internal static TaxpayerDrilldownConfigDto? SanitizeTaxpayerDrilldownConfig(TaxpayerDrilldownConfigDto? raw)
+    {
+        if (raw == null) return null;
+
+        static string? CleanField(string? val)
+        {
+            if (string.IsNullOrWhiteSpace(val)) return null;
+            var trimmed = val.Trim();
+            return trimmed.Length > 128 ? trimmed[..128] : trimmed;
+        }
+
+        static List<string> CleanFieldList(List<string>? list, int maxItems = 80)
+        {
+            if (list == null || list.Count == 0) return new List<string>();
+            return list
+                .Select(CleanField)
+                .Where(x => x != null)
+                .Cast<string>()
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(maxItems)
+                .ToList();
+        }
+
+        var keywords = (raw.GroupAStatusKeywords ?? new List<string>())
+            .Select(k => k?.Trim())
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Cast<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(20)
+            .ToList();
+
+        if (keywords.Count == 0)
+            keywords = TaxpayerDrilldownFieldResolver.DefaultGroupAKeywords.ToList();
+
+        return new TaxpayerDrilldownConfigDto
+        {
+            TinField = CleanField(raw.TinField),
+            TaxpayerNameField = CleanField(raw.TaxpayerNameField),
+            OfficeField = CleanField(raw.OfficeField),
+            TaxSourceField = CleanField(raw.TaxSourceField),
+            FiscalYearField = CleanField(raw.FiscalYearField),
+            PeriodField = CleanField(raw.PeriodField),
+            StatusField = CleanField(raw.StatusField),
+            PrincipalBalanceField = CleanField(raw.PrincipalBalanceField),
+            TotalBalanceField = CleanField(raw.TotalBalanceField),
+            GroupALabel = string.IsNullOrWhiteSpace(raw.GroupALabel)
+                ? TaxpayerDrilldownFieldResolver.DefaultGroupALabel
+                : raw.GroupALabel.Trim(),
+            GroupBLabel = string.IsNullOrWhiteSpace(raw.GroupBLabel)
+                ? TaxpayerDrilldownFieldResolver.DefaultGroupBLabel
+                : raw.GroupBLabel.Trim(),
+            GroupAStatusKeywords = keywords,
+            SummaryColumns = CleanFieldList(raw.SummaryColumns),
+            GroupAColumns = CleanFieldList(raw.GroupAColumns),
+            GroupBColumns = CleanFieldList(raw.GroupBColumns)
         };
     }
 
@@ -2174,6 +2234,7 @@ public class ExecutiveReportingService : IExecutiveReportingService
             ShowPerformanceTab = cleanViewSettings?.ShowPerformanceTab ?? (hasExplicitActor || (actorType != null && sourceKind != "SqlServer")),
             ShowExecutiveKpiTab = cleanViewSettings?.ShowExecutiveKpiTab ?? (hasExplicitActor || actorType != null || codeUpper is "REP_2" or "REP_1405" or "REP_COMBINED"),
             ShowSqlSummaryTab = cleanViewSettings?.ShowSqlSummaryTab ?? (sourceKind == "SqlServer"),
+            ShowTaxpayerDrilldownTab = cleanViewSettings?.ShowTaxpayerDrilldownTab ?? false,
             ActorType = actorType
         };
     }

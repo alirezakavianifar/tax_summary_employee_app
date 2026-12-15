@@ -15,6 +15,7 @@ import {
   Sparkles,
   TrendingUp,
   Users,
+  GitBranch,
 } from 'lucide-react'
 import type {
   ReportActorMode,
@@ -26,6 +27,11 @@ import type {
   ReportVisualSettings,
   ReportVisualTheme,
 } from '@/types/reporting'
+import { TaxpayerDrilldownConfigEditor } from '@/components/reporting/TaxpayerDrilldownConfigEditor'
+import {
+  detectTaxpayerDrilldownConfig,
+  type DrilldownColumnCandidate,
+} from '@/lib/reporting/taxpayerDrilldownPresets'
 import { useAuth } from '@/contexts/AuthContext'
 import { useBranding } from '@/contexts/BrandingContext'
 import {
@@ -43,6 +49,7 @@ interface ReportViewSettingsEditorProps {
   onChange: (next: ReportViewSettings) => void
   sourceKind?: 'System' | 'Excel' | 'SqlServer'
   accentColor?: 'purple' | 'emerald' | 'blue' | 'amber'
+  columns?: DrilldownColumnCandidate[]
 }
 
 type TriStateValue = 'auto' | 'show' | 'hide'
@@ -92,6 +99,8 @@ export const DEFAULT_REPORT_VIEW_SETTINGS: ReportViewSettings = {
   showPerformanceTab: null,
   showExecutiveKpiTab: null,
   showSqlSummaryTab: null,
+  showTaxpayerDrilldownTab: false,
+  taxpayerDrilldownConfig: null,
   actorMode: 'auto',
   visualSettings: null,
 }
@@ -120,6 +129,7 @@ export function ReportViewSettingsEditor({
   onChange,
   sourceKind = 'Excel',
   accentColor = 'purple',
+  columns = [],
 }: ReportViewSettingsEditorProps) {
   const { user } = useAuth()
   const isAdmin = user?.role === 'Admin'
@@ -276,6 +286,78 @@ export function ReportViewSettingsEditor({
 
       {/* Independent Per-Tab Tri-State Controls */}
       <div className="space-y-2">
+        {/* 3-Stage Taxpayer Drill-Down Toggle (main5.html style) */}
+        <div className="rounded-xl border border-indigo-200/90 bg-white p-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="mt-0.5 p-1.5 rounded-lg bg-indigo-50 border border-indigo-100">
+                <GitBranch className="w-4 h-4 text-indigo-600 shrink-0" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 flex-wrap">
+                  <span>نمای سلسله‌مراتبی تفکیک مودیان (سه‌مرحله‌ای سنیم)</span>
+                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800">
+                    مشابه main5
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  فهرست مودیان ← گزارش خلاصه پرونده‌ها ← تفکیک جزئیات ردیف انتخاب‌شده (قطعی / دادرسی)
+                </div>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200/80 shrink-0 self-end sm:self-center">
+              {[
+                { enabled: true, label: 'فعال (ساخت نما)', activeClass: 'bg-indigo-600 text-white shadow-2xs' },
+                { enabled: false, label: 'غیرفعال', activeClass: 'bg-slate-700 text-white shadow-2xs' },
+              ].map((opt) => {
+                const isActive = Boolean(value.showTaxpayerDrilldownTab) === opt.enabled
+                return (
+                  <button
+                    key={String(opt.enabled)}
+                    type="button"
+                    onClick={() => {
+                      if (opt.enabled) {
+                        onChange({
+                          ...value,
+                          showTaxpayerDrilldownTab: true,
+                          taxpayerDrilldownConfig:
+                            value.taxpayerDrilldownConfig || detectTaxpayerDrilldownConfig(columns),
+                        })
+                      } else {
+                        onChange({
+                          ...value,
+                          showTaxpayerDrilldownTab: false,
+                        })
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                      isActive ? opt.activeClass : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {value.showTaxpayerDrilldownTab && (
+            <TaxpayerDrilldownConfigEditor
+              value={value.taxpayerDrilldownConfig || detectTaxpayerDrilldownConfig(columns)}
+              onChange={(nextCfg) =>
+                onChange({
+                  ...value,
+                  showTaxpayerDrilldownTab: true,
+                  taxpayerDrilldownConfig: nextCfg,
+                })
+              }
+              columns={columns}
+              accentColor={accentColor}
+            />
+          )}
+        </div>
+
         {tabRows
           .filter((r) => r.visible !== false)
           .map((row) => {

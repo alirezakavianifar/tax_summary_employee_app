@@ -827,4 +827,60 @@ public class ExecutiveReportingServiceTests
         Assert.True(exempted.IsSuccess);
         Assert.Equal("exempt", exempted.Value!.Freshness!.Level);
     }
+
+    [Fact]
+    public async Task UpdateReportViewSettingsAsync_PersistsTaxpayerDrilldownConfig_AndResolvesCapability()
+    {
+        // Arrange
+        var customReport = ReportDefinition.Create(
+            "REP_SANIM_DRILLDOWN_TEST",
+            "گزارش سنیم مودیان",
+            "توضیحات",
+            ReportDomainSource.CustomUploadedDataset,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            "{\"sourceType\":\"Excel\",\"columns\":[{\"fieldName\":\"c_tin\",\"originalHeader\":\"تین سنیم مودی\",\"persianLabel\":\"تین سنیم مودی\",\"dataType\":\"id\"},{\"fieldName\":\"c_status\",\"originalHeader\":\"وضعیت فعلی\",\"persianLabel\":\"وضعیت فعلی\",\"dataType\":\"badge\"}]}",
+            isSystemReport: false);
+
+        _reportingRepoMock
+            .Setup(r => r.GetReportDefinitionByCodeAsync("REP_SANIM_DRILLDOWN_TEST", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(customReport);
+
+        var service = new ExecutiveReportingService(
+            _dbContext,
+            _analyticsRepoMock.Object,
+            _reportingRepoMock.Object,
+            _exportServiceMock.Object,
+            _cache,
+            _mapper,
+            _customDatasetServiceMock.Object,
+            _sqlServerReportServiceMock.Object);
+
+        var requestedSettings = new ReportViewSettingsDto
+        {
+            ActorMode = "auto",
+            ShowTaxpayerDrilldownTab = true,
+            TaxpayerDrilldownConfig = new TaxpayerDrilldownConfigDto
+            {
+                TinField = " c_tin ",
+                StatusField = "c_status",
+                GroupALabel = "قطعی شده",
+                GroupBLabel = "دادرسی",
+                GroupAStatusKeywords = new List<string> { "قطعی صادر شده", "قطعی ابلاغ شده" },
+                SummaryColumns = new List<string> { "c_tin", "c_status" },
+                GroupAColumns = new List<string> { "c_tin", "c_status" },
+                GroupBColumns = new List<string> { "c_status" }
+            }
+        };
+
+        // Act
+        var result = await service.UpdateReportViewSettingsAsync("REP_SANIM_DRILLDOWN_TEST", requestedSettings, "Expert");
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Value!.ResolvedCapabilities.ShowTaxpayerDrilldownTab);
+        Assert.NotNull(result.Value.ViewSettings?.TaxpayerDrilldownConfig);
+        Assert.Equal("c_tin", result.Value.ViewSettings!.TaxpayerDrilldownConfig!.TinField);
+        Assert.Equal("قطعی شده", result.Value.ViewSettings.TaxpayerDrilldownConfig.GroupALabel);
+    }
 }

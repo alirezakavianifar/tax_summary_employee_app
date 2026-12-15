@@ -49,6 +49,8 @@ export const MODULE_KEY_MAP: Record<string, string> = {
   'tax-refund': 'module_tax_refund',
   'executive-reporting': 'module_reporting',
   'reporting': 'module_reporting',
+  'tax-debt-analysis': 'module_tax_debt',
+  'tax-debt': 'module_tax_debt',
   'admin': 'module_admin',
   'nav_home': 'nav_home',
 }
@@ -95,6 +97,14 @@ export const ACTION_ROUTE_MAP: Record<string, string> = {
   'action_admin_auditor_metrics': 'action_admin_auditor_metrics',
   '/admin/branding': 'action_admin_branding',
   'action_admin_branding': 'action_admin_branding',
+  '/tax-debt': 'action_tax_debt_workspace',
+  'action_tax_debt_workspace': 'action_tax_debt_workspace',
+  '/tax-debt?source=sql': 'action_tax_debt_import_sql',
+  'action_tax_debt_import_sql': 'action_tax_debt_import_sql',
+  '/tax-debt/delete': 'action_tax_debt_delete',
+  'action_tax_debt_delete': 'action_tax_debt_delete',
+  '/tax-debt/sql-sync': 'action_tax_debt_sql_write',
+  'action_tax_debt_sql_write': 'action_tax_debt_sql_write',
 }
 
 const MenuSettingsContext = createContext<MenuSettingsContextType | undefined>(undefined)

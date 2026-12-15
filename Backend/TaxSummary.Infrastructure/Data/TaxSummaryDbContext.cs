@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TaxSummary.Domain.Entities;
 using TaxSummary.Domain.Entities.Reporting;
+using TaxSummary.Domain.Entities.TaxDebt;
 
 namespace TaxSummary.Infrastructure.Data;
 
@@ -54,6 +55,11 @@ public class TaxSummaryDbContext : DbContext
     public DbSet<AuditorPerformanceMetricDefinition> AuditorPerformanceMetricDefinitions => Set<AuditorPerformanceMetricDefinition>();
     public DbSet<AuditorEvaluationRuleSet> AuditorEvaluationRuleSets => Set<AuditorEvaluationRuleSet>();
     public DbSet<ExternalSqlConnection> ExternalSqlConnections => Set<ExternalSqlConnection>();
+
+    // Tax Debt & Statement Analysis Subsystem DbSets
+    public DbSet<TaxStatementDossier> TaxStatementDossiers => Set<TaxStatementDossier>();
+    public DbSet<TaxStatementEntry> TaxStatementEntries => Set<TaxStatementEntry>();
+    public DbSet<TaxSqlStatementSource> TaxSqlStatementSources => Set<TaxSqlStatementSource>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

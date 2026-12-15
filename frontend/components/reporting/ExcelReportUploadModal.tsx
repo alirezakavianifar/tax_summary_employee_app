@@ -203,6 +203,7 @@ export function ExcelReportUploadModal({
         data.columns[0]?.fieldName ||
         ''
       setDefaultSortField(primarySort)
+      setViewSettings(DEFAULT_REPORT_VIEW_SETTINGS)
 
       setStep(2)
     } catch (err: any) {
@@ -642,6 +643,7 @@ export function ExcelReportUploadModal({
                     onChange={setViewSettings}
                     sourceKind="Excel"
                     accentColor="emerald"
+                    columns={columns}
                   />
 
                   {/* Quick Filters Picker */}

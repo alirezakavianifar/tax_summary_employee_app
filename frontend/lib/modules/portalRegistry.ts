@@ -19,6 +19,8 @@ import {
   Award,
   FolderKanban,
   UploadCloud,
+  Database,
+  Receipt,
 } from 'lucide-react'
 import { BasePortalModule, PortalAction } from '@/types/portal'
 
@@ -294,6 +296,50 @@ export class ExecutiveReportingModule extends BasePortalModule {
 }
 
 /**
+ * Module 5: Tax Debt & Statement Analysis Workbench
+ */
+export class TaxDebtAnalysisModule extends BasePortalModule {
+  public readonly id = 'tax-debt-analysis'
+  public readonly title = 'میزکار تحلیل بدهی و صورت وضعیت مالیاتی'
+  public readonly navTitle = 'تحلیل بدهی مالیاتی'
+  public readonly subtitle = 'تحلیل تجمیعی، تفکیک سنوات، تهاتر و محاسبه روزشمار جرایم دیرکرد'
+  public readonly description =
+    'دریافت خودکار صورت حساب مؤدی از فایل اکسل، PDF سامانه مالیاتی یا جدول SQL Server، دسته‌بندی پرداختی و تهاتر، محاسبه خودکار جرایم ماده ۱۹۰ و ارزش افزوده و صدور اکسل چندبرگی.'
+  public readonly badgeText = 'تحلیل بدهی و جرایم'
+  public readonly icon = Receipt
+  public readonly gradient = 'from-cyan-600 to-blue-800'
+  public readonly accentColor = 'text-cyan-700'
+  public readonly borderHoverColor = 'hover:border-cyan-400'
+  public readonly iconBgColor = 'bg-cyan-50 text-cyan-700'
+
+  public readonly actions: PortalAction[] = [
+    {
+      id: 'tax-debt-workspace',
+      title: 'میزکار صورت وضعیت مالیاتی',
+      href: '/tax-debt',
+      description: 'بارگذاری فایل اکسل یا PDF، مشاهده تراز بدهی‌ها و محاسبه جریمه دیرکرد',
+      icon: FileSpreadsheet,
+      variant: 'primary',
+    },
+    {
+      id: 'tax-debt-sql',
+      title: 'دریافت صورت وضعیت از SQL Server',
+      href: '/tax-debt?source=sql',
+      description: 'استخراج مستقیم تراکنش‌ها از جداول و نماهای SQL Server',
+      icon: Database,
+      variant: 'secondary',
+    },
+  ]
+
+  public readonly highlights = [
+    'پشتیبانی از سه منبع ورودی: اکسل/CSV، فایل PDF صورت حساب مؤدی و SQL Server',
+    'تفکیک هوشمند تهاتر و تعدیلات از پرداختی‌های تسویه‌شده و محاسبه مانده خالص',
+    'محاسبه روزشمار و ماه‌به‌ماه جریمه دیرکرد (ماده ۱۹۰ ق.م.م ۲/۵٪ و ارزش افزوده ۲٪)',
+    'بایگانی پرونده‌های مؤدیان و صدور اکسل چندبرگی با فرمت‌بندی استاندارد و چاپ A4',
+  ]
+}
+
+/**
  * Global Registry of all portal modules.
  * In the future, any new distinct functional module simply extends BasePortalModule
  * and is added to this registry array.
@@ -303,6 +349,7 @@ export const PORTAL_MODULES: BasePortalModule[] = [
   new CollaborativePayrollModule(),
   new TaxRefundPortalModule(),
   new ExecutiveReportingModule(),
+  new TaxDebtAnalysisModule(),
 ]
 
 /**

@@ -32,6 +32,7 @@ const BUILT_IN_MODULE_KEYS = new Set([
   'module_payroll',
   'module_tax_refund',
   'module_reporting',
+  'module_tax_debt',
   'module_admin',
   'nav_home',
 ])

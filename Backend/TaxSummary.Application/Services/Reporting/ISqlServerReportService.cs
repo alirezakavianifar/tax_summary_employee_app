@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using TaxSummary.Application.DTOs.Reporting;
+using TaxSummary.Application.DTOs.TaxDebt;
 using TaxSummary.Domain.Common;
 
 namespace TaxSummary.Application.Services.Reporting;
@@ -75,6 +76,30 @@ public interface ISqlServerReportService
         List<Guid>? userAssignedOfficeIds = null,
         CancellationToken ct = default);
 
+    Task<Result<TaxpayerDirectoryResultDto>> QuerySqlServerDrilldownDirectoryAsync(
+        string reportCode,
+        TaxpayerDirectoryQueryRequestDto request,
+        TaxpayerDrilldownConfigDto resolvedConfig,
+        List<CustomDatasetColumnDto> allColumns,
+        List<Guid>? userAssignedOfficeIds = null,
+        CancellationToken ct = default);
+
+    Task<Result<TaxpayerSummaryResultDto>> QuerySqlServerDrilldownSummaryAsync(
+        string reportCode,
+        TaxpayerSummaryQueryRequestDto request,
+        TaxpayerDrilldownConfigDto resolvedConfig,
+        List<CustomDatasetColumnDto> allColumns,
+        List<Guid>? userAssignedOfficeIds = null,
+        CancellationToken ct = default);
+
+    Task<Result<TaxpayerDetailResultDto>> QuerySqlServerDrilldownDetailsAsync(
+        string reportCode,
+        TaxpayerDetailQueryRequestDto request,
+        TaxpayerDrilldownConfigDto resolvedConfig,
+        List<CustomDatasetColumnDto> allColumns,
+        List<Guid>? userAssignedOfficeIds = null,
+        CancellationToken ct = default);
+
     Task<Result<SqlRowEditCapabilitiesDto>> GetRowEditCapabilitiesAsync(
         string reportCode,
         Guid userId,
@@ -112,5 +137,64 @@ public interface ISqlServerReportService
         List<Guid>? userAssignedOfficeIds = null,
         string? ipAddress = null,
         string? userAgent = null,
+        CancellationToken ct = default);
+
+    Task<Result<(List<string> Columns, List<Dictionary<string, object?>> Rows)>> ExecuteReadOnlyRawQueryAsync(
+        Guid connectionId,
+        string queryMode,
+        string schemaName,
+        string objectName,
+        string? customSqlQuery,
+        string? filterColumn,
+        string? filterValue,
+        int maxRows = 10000,
+        CancellationToken ct = default);
+
+    Task<Result<(List<string> Columns, List<Dictionary<string, object?>> Rows)>> ExecuteReadOnlyMultiFilterQueryAsync(
+        Guid connectionId,
+        string queryMode,
+        string schemaName,
+        string objectName,
+        string? customSqlQuery,
+        string? filterColumn,
+        List<string>? filterValues,
+        int maxRows = 50000,
+        CancellationToken ct = default);
+
+    Task<Result<SqlTaxStatementDirectoryResultDto>> QueryTaxStatementDirectoryAsync(
+        Guid connectionId,
+        string queryMode,
+        string schemaName,
+        string objectName,
+        string? customSqlQuery,
+        Dictionary<string, string> columnMapping,
+        string? search,
+        int pageNumber,
+        int pageSize,
+        CancellationToken ct = default);
+
+    Task<Result<SqlSyncFromExcelPreviewDto>> PreviewTaxStatementSqlSyncAsync(
+        Guid sqlSourceId,
+        string sqlSourceTitle,
+        Guid connectionId,
+        string queryMode,
+        string schemaName,
+        string objectName,
+        Dictionary<string, string> columnMapping,
+        string scopeMode,
+        List<TaxStatementEntryDto> parsedEntries,
+        CancellationToken ct = default);
+
+    Task<Result<ExecuteSqlSyncFromExcelResultDto>> ExecuteTaxStatementSqlSyncAsync(
+        Guid connectionId,
+        string schemaName,
+        string objectName,
+        Dictionary<string, string> columnMapping,
+        string scopeMode,
+        List<string> confirmedNationalIds,
+        List<TaxStatementEntryDto> entries,
+        Guid? userId,
+        string username,
+        string? ipAddress,
         CancellationToken ct = default);
 }

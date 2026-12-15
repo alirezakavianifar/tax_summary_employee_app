@@ -12,7 +12,9 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using TaxSummary.Application.DTOs.Reporting;
+using TaxSummary.Application.DTOs.TaxDebt;
 using TaxSummary.Application.Services.Reporting;
+using TaxSummary.Application.Services.TaxDebt;
 using TaxSummary.Domain.Common;
 using TaxSummary.Domain.Entities;
 using TaxSummary.Domain.Entities.Reporting;
@@ -1632,6 +1634,618 @@ public class SqlServerReportService : ISqlServerReportService
         }
     }
 
+    public async Task<Result<TaxpayerDirectoryResultDto>> QuerySqlServerDrilldownDirectoryAsync(
+        string reportCode,
+        TaxpayerDirectoryQueryRequestDto request,
+        TaxpayerDrilldownConfigDto resolvedConfig,
+        List<CustomDatasetColumnDto> allColumns,
+        List<Guid>? userAssignedOfficeIds = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var prepResult = await PrepareLiveQueryContextAsync(reportCode, new ReportFilterParametersDto(), userAssignedOfficeIds, includeUserFilters: false, ct);
+            if (prepResult.IsFailure)
+                return Result.Failure<TaxpayerDirectoryResultDto>(prepResult.Error);
+
+            using var ctx = prepResult.Value!;
+            var colByField = ctx.ActiveColumns.ToDictionary(c => c.FieldName, c => c, StringComparer.OrdinalIgnoreCase);
+
+            string? ColHeader(string? fieldName) =>
+                !string.IsNullOrWhiteSpace(fieldName) && colByField.TryGetValue(fieldName, out var col)
+                    ? col.OriginalHeader
+                    : null;
+
+            var tinCol = ColHeader(resolvedConfig.TinField);
+            var nameCol = ColHeader(resolvedConfig.TaxpayerNameField);
+            var officeCol = ColHeader(resolvedConfig.OfficeField);
+            var statusCol = ColHeader(resolvedConfig.StatusField);
+            var principalCol = ColHeader(resolvedConfig.PrincipalBalanceField);
+            var totalBalCol = ColHeader(resolvedConfig.TotalBalanceField);
+
+            var tinExpr = tinCol != null ? BuildSqlServerNormExpr(tinCol, "بدون-تین") : "N'بدون-تین'";
+            var nameExpr = nameCol != null ? BuildSqlServerNormExpr(nameCol, "بدون نام") : "N'بدون نام'";
+            var officeExpr = officeCol != null ? BuildSqlServerNormExpr(officeCol, "-") : "N'-'";
+            var principalExpr = principalCol != null ? $"TRY_CAST({QuoteIdentifier(principalCol)} AS DECIMAL(38,4))" : "CAST(0 AS DECIMAL(38,4))";
+            var totalBalExpr = totalBalCol != null ? $"TRY_CAST({QuoteIdentifier(totalBalCol)} AS DECIMAL(38,4))" : "CAST(0 AS DECIMAL(38,4))";
+
+            var (groupACond, kwParams) = BuildSqlServerGroupAPredicate(statusCol, resolvedConfig.GroupAStatusKeywords, "kw_dir");
+
+            // 1. Overall stats across base-filtered + office-scoped dataset
+            var stats = new TaxpayerDrilldownStatsDto
+            {
+                GroupALabel = resolvedConfig.GroupALabel,
+                GroupBLabel = resolvedConfig.GroupBLabel
+            };
+
+            await using (var statsCmd = ctx.Connection.CreateCommand())
+            {
+                statsCmd.CommandText = $@"
+                    SELECT
+                        COUNT_BIG(1),
+                        COUNT(DISTINCT NULLIF({tinExpr}, N'بدون-تین')),
+                        SUM(CASE WHEN {groupACond} THEN 1 ELSE 0 END),
+                        COALESCE(SUM({principalExpr}), 0),
+                        COALESCE(SUM({totalBalExpr}), 0)
+                    FROM {ctx.SourceExpression}
+                    WHERE {ctx.WhereSql};";
+                statsCmd.CommandTimeout = ctx.CommandTimeout;
+                AddParameters(statsCmd, ctx.Parameters);
+                AddParameters(statsCmd, kwParams);
+
+                await using var rdr = await statsCmd.ExecuteReaderAsync(ct);
+                if (await rdr.ReadAsync(ct))
+                {
+                    stats.TotalCases = Convert.ToInt32(rdr.GetValue(0));
+                    stats.UniqueTaxpayers = rdr.IsDBNull(1) ? 0 : Convert.ToInt32(rdr.GetValue(1));
+                    stats.GroupACount = rdr.IsDBNull(2) ? 0 : Convert.ToInt32(rdr.GetValue(2));
+                    stats.GroupBCount = Math.Max(0, stats.TotalCases - stats.GroupACount);
+                    stats.TotalPrincipalBalance = rdr.IsDBNull(3) ? 0m : Convert.ToDecimal(rdr.GetValue(3));
+                    stats.TotalBalanceWithOrder = rdr.IsDBNull(4) ? 0m : Convert.ToDecimal(rdr.GetValue(4));
+                }
+            }
+
+            // 2. Available offices
+            var availableOffices = officeCol != null
+                ? await GetSqlServerDistinctColumnValuesAsync(ctx, officeCol, ct)
+                : new List<string>();
+
+            // 3. Directory WHERE filters
+            var dirWhereParts = new List<string> { ctx.WhereSql };
+            var dirParams = new List<(string Name, object Value)>(ctx.Parameters);
+            dirParams.AddRange(kwParams);
+
+            if (!string.IsNullOrWhiteSpace(request.OfficeFilter) && officeCol != null)
+            {
+                dirWhereParts.Add($"{officeExpr} = @DirOffice");
+                dirParams.Add(("@DirOffice", TaxpayerDrilldownFieldResolver.NormalizePersian(request.OfficeFilter)));
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            {
+                var q = $"%{TaxpayerDrilldownFieldResolver.NormalizePersian(request.SearchTerm)}%";
+                dirWhereParts.Add($"({officeExpr} LIKE @DirSearch OR {nameExpr} LIKE @DirSearch OR {tinExpr} LIKE @DirSearch)");
+                dirParams.Add(("@DirSearch", q));
+            }
+
+            var dirWhereSql = string.Join(" AND ", dirWhereParts);
+
+            // 4. Grouped total count
+            int totalGroupedCount;
+            await using (var cntCmd = ctx.Connection.CreateCommand())
+            {
+                cntCmd.CommandText = $@"
+                    SELECT COUNT_BIG(1)
+                    FROM (
+                        SELECT 1 AS X
+                        FROM {ctx.SourceExpression}
+                        WHERE {dirWhereSql}
+                        GROUP BY {tinExpr}, {officeExpr}
+                    ) AS G;";
+                cntCmd.CommandTimeout = ctx.CommandTimeout;
+                AddParameters(cntCmd, dirParams);
+                totalGroupedCount = Convert.ToInt32(await cntCmd.ExecuteScalarAsync(ct));
+            }
+
+            // 5. Paged grouped rows
+            var page = Math.Max(1, request.PageNumber);
+            var pageSize = Math.Clamp(request.PageSize, 1, 500);
+            var totalPages = Math.Max(1, (int)Math.Ceiling(totalGroupedCount / (double)pageSize));
+            if (page > totalPages) page = totalPages;
+            var offset = (page - 1) * pageSize;
+
+            var dirSortSql = request.SortBy?.ToLowerInvariant() switch
+            {
+                "name" => $"TaxpayerName {(request.SortDescending ? "DESC" : "ASC")}",
+                "office" => $"Office {(request.SortDescending ? "DESC" : "ASC")}",
+                "tin" => $"Tin {(request.SortDescending ? "DESC" : "ASC")}",
+                "groupa" => $"GroupACount {(request.SortDescending ? "DESC" : "ASC")}",
+                "groupb" => $"(COUNT_BIG(1) - SUM(CASE WHEN {groupACond} THEN 1 ELSE 0 END)) {(request.SortDescending ? "DESC" : "ASC")}",
+                _ => $"TotalCount {(request.SortDescending ? "DESC" : "ASC")}, TaxpayerName ASC"
+            };
+
+            var items = new List<TaxpayerDirectoryItemDto>();
+            await using (var dataCmd = ctx.Connection.CreateCommand())
+            {
+                dataCmd.CommandText = $@"
+                    SELECT
+                        {officeExpr} AS Office,
+                        MAX({nameExpr}) AS TaxpayerName,
+                        {tinExpr} AS Tin,
+                        COUNT_BIG(1) AS TotalCount,
+                        SUM(CASE WHEN {groupACond} THEN 1 ELSE 0 END) AS GroupACount,
+                        COALESCE(SUM({principalExpr}), 0) AS PrincipalBalanceSum,
+                        COALESCE(SUM({totalBalExpr}), 0) AS TotalBalanceSum
+                    FROM {ctx.SourceExpression}
+                    WHERE {dirWhereSql}
+                    GROUP BY {tinExpr}, {officeExpr}
+                    ORDER BY {dirSortSql}
+                    OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;";
+                dataCmd.CommandTimeout = ctx.CommandTimeout;
+                AddParameters(dataCmd, dirParams);
+                dataCmd.Parameters.Add(new SqlParameter("@Offset", offset));
+                dataCmd.Parameters.Add(new SqlParameter("@PageSize", pageSize));
+
+                await using var rdr = await dataCmd.ExecuteReaderAsync(ct);
+                while (await rdr.ReadAsync(ct))
+                {
+                    var totalCnt = Convert.ToInt32(rdr.GetValue(3));
+                    var gaCnt = rdr.IsDBNull(4) ? 0 : Convert.ToInt32(rdr.GetValue(4));
+                    items.Add(new TaxpayerDirectoryItemDto
+                    {
+                        Office = rdr.IsDBNull(0) ? "-" : rdr.GetString(0),
+                        TaxpayerName = rdr.IsDBNull(1) ? "بدون نام" : rdr.GetString(1),
+                        Tin = rdr.IsDBNull(2) ? "بدون-تین" : rdr.GetString(2),
+                        TotalCount = totalCnt,
+                        GroupACount = gaCnt,
+                        GroupBCount = Math.Max(0, totalCnt - gaCnt),
+                        PrincipalBalanceSum = rdr.IsDBNull(5) ? 0m : Convert.ToDecimal(rdr.GetValue(5)),
+                        TotalBalanceSum = rdr.IsDBNull(6) ? 0m : Convert.ToDecimal(rdr.GetValue(6))
+                    });
+                }
+            }
+
+            return Result.Success(new TaxpayerDirectoryResultDto
+            {
+                Stats = stats,
+                Items = items,
+                TotalCount = totalGroupedCount,
+                PageNumber = page,
+                PageSize = pageSize,
+                TotalPages = totalPages,
+                AvailableOffices = availableOffices,
+                ResolvedConfig = resolvedConfig
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error querying SQL Server drill-down directory for '{ReportCode}'", reportCode);
+            return Result.Failure<TaxpayerDirectoryResultDto>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    public async Task<Result<TaxpayerSummaryResultDto>> QuerySqlServerDrilldownSummaryAsync(
+        string reportCode,
+        TaxpayerSummaryQueryRequestDto request,
+        TaxpayerDrilldownConfigDto resolvedConfig,
+        List<CustomDatasetColumnDto> allColumns,
+        List<Guid>? userAssignedOfficeIds = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var prepResult = await PrepareLiveQueryContextAsync(reportCode, new ReportFilterParametersDto(), userAssignedOfficeIds, includeUserFilters: false, ct);
+            if (prepResult.IsFailure)
+                return Result.Failure<TaxpayerSummaryResultDto>(prepResult.Error);
+
+            using var ctx = prepResult.Value!;
+            var colByField = ctx.ActiveColumns.ToDictionary(c => c.FieldName, c => c, StringComparer.OrdinalIgnoreCase);
+
+            string? ColHeader(string? fieldName) =>
+                !string.IsNullOrWhiteSpace(fieldName) && colByField.TryGetValue(fieldName, out var col)
+                    ? col.OriginalHeader
+                    : null;
+
+            var tinCol = ColHeader(resolvedConfig.TinField);
+            var nameCol = ColHeader(resolvedConfig.TaxpayerNameField);
+            var officeCol = ColHeader(resolvedConfig.OfficeField);
+            var sourceCol = ColHeader(resolvedConfig.TaxSourceField);
+            var yearCol = ColHeader(resolvedConfig.FiscalYearField);
+            var statusCol = ColHeader(resolvedConfig.StatusField);
+            var principalCol = ColHeader(resolvedConfig.PrincipalBalanceField);
+            var totalBalCol = ColHeader(resolvedConfig.TotalBalanceField);
+
+            var tinExpr = tinCol != null ? BuildSqlServerNormExpr(tinCol, "بدون-تین") : "N'بدون-تین'";
+            var nameExpr = nameCol != null ? BuildSqlServerNormExpr(nameCol, "بدون نام") : "N'بدون نام'";
+            var officeExpr = officeCol != null ? BuildSqlServerNormExpr(officeCol, "-") : "N'-'";
+            var sourceExpr = sourceCol != null ? BuildSqlServerNormExpr(sourceCol, "") : "N''";
+            var yearExpr = yearCol != null ? BuildSqlServerNormExpr(yearCol, "") : "N''";
+            var statusExpr = statusCol != null ? BuildSqlServerNormExpr(statusCol, "") : "N''";
+            var principalExpr = principalCol != null ? $"TRY_CAST({QuoteIdentifier(principalCol)} AS DECIMAL(38,4))" : "CAST(0 AS DECIMAL(38,4))";
+            var totalBalExpr = totalBalCol != null ? $"TRY_CAST({QuoteIdentifier(totalBalCol)} AS DECIMAL(38,4))" : "CAST(0 AS DECIMAL(38,4))";
+
+            var (groupACond, kwParams) = BuildSqlServerGroupAPredicate(statusCol, resolvedConfig.GroupAStatusKeywords, "kw_sum");
+
+            // 1. Taxpayer banner if scoped to SelectedTin
+            TaxpayerBannerDto? banner = null;
+            if (!string.IsNullOrWhiteSpace(request.SelectedTin) && tinCol != null)
+            {
+                await using var bCmd = ctx.Connection.CreateCommand();
+                bCmd.CommandText = $@"
+                    SELECT
+                        MAX({nameExpr}),
+                        MAX({officeExpr}),
+                        COUNT_BIG(1),
+                        SUM(CASE WHEN {groupACond} THEN 1 ELSE 0 END)
+                    FROM {ctx.SourceExpression}
+                    WHERE {ctx.WhereSql} AND {tinExpr} = @BannerTin;";
+                bCmd.CommandTimeout = ctx.CommandTimeout;
+                AddParameters(bCmd, ctx.Parameters);
+                AddParameters(bCmd, kwParams);
+                bCmd.Parameters.Add(new SqlParameter("@BannerTin", TaxpayerDrilldownFieldResolver.NormalizePersian(request.SelectedTin)));
+
+                await using var rdr = await bCmd.ExecuteReaderAsync(ct);
+                if (await rdr.ReadAsync(ct))
+                {
+                    var cnt = rdr.IsDBNull(2) ? 0 : Convert.ToInt32(rdr.GetValue(2));
+                    var ga = rdr.IsDBNull(3) ? 0 : Convert.ToInt32(rdr.GetValue(3));
+                    banner = new TaxpayerBannerDto
+                    {
+                        Tin = request.SelectedTin.Trim(),
+                        TaxpayerName = rdr.IsDBNull(0) ? "بدون نام" : rdr.GetString(0),
+                        Office = rdr.IsDBNull(1) ? "-" : rdr.GetString(1),
+                        TotalCount = cnt,
+                        GroupACount = ga,
+                        GroupBCount = Math.Max(0, cnt - ga)
+                    };
+                }
+            }
+
+            // 2. Filter dropdown options
+            var filterOptions = new TaxpayerSummaryFilterOptionsDto
+            {
+                Offices = officeCol != null ? await GetSqlServerDistinctColumnValuesAsync(ctx, officeCol, ct) : new List<string>(),
+                TaxSources = sourceCol != null ? await GetSqlServerDistinctColumnValuesAsync(ctx, sourceCol, ct) : new List<string>(),
+                FiscalYears = (yearCol != null ? await GetSqlServerDistinctColumnValuesAsync(ctx, yearCol, ct) : new List<string>()).OrderByDescending(y => y).ToList(),
+                Statuses = statusCol != null ? await GetSqlServerDistinctColumnValuesAsync(ctx, statusCol, ct) : new List<string>()
+            };
+
+            // 3. Summary WHERE clause
+            var sumWhereParts = new List<string> { ctx.WhereSql };
+            var sumParams = new List<(string Name, object Value)>(ctx.Parameters);
+            sumParams.AddRange(kwParams);
+
+            if (!string.IsNullOrWhiteSpace(request.SelectedTin) && tinCol != null)
+            {
+                sumWhereParts.Add($"{tinExpr} = @SelTin");
+                sumParams.Add(("@SelTin", TaxpayerDrilldownFieldResolver.NormalizePersian(request.SelectedTin)));
+            }
+            if (!string.IsNullOrWhiteSpace(request.OfficeFilter) && officeCol != null)
+            {
+                sumWhereParts.Add($"{officeExpr} = @SumOffice");
+                sumParams.Add(("@SumOffice", TaxpayerDrilldownFieldResolver.NormalizePersian(request.OfficeFilter)));
+            }
+            if (!string.IsNullOrWhiteSpace(request.TaxSourceFilter) && sourceCol != null)
+            {
+                sumWhereParts.Add($"{sourceExpr} = @SumSource");
+                sumParams.Add(("@SumSource", TaxpayerDrilldownFieldResolver.NormalizePersian(request.TaxSourceFilter)));
+            }
+            if (!string.IsNullOrWhiteSpace(request.FiscalYearFilter) && yearCol != null)
+            {
+                sumWhereParts.Add($"{yearExpr} = @SumYear");
+                sumParams.Add(("@SumYear", TaxpayerDrilldownFieldResolver.NormalizePersian(request.FiscalYearFilter)));
+            }
+            if (!string.IsNullOrWhiteSpace(request.StatusFilter) && statusCol != null)
+            {
+                if (request.StatusFilter == "__GROUP_A__")
+                {
+                    sumWhereParts.Add($"({groupACond})");
+                }
+                else if (request.StatusFilter == "__GROUP_B__")
+                {
+                    sumWhereParts.Add($"NOT ({groupACond})");
+                }
+                else
+                {
+                    sumWhereParts.Add($"{statusExpr} = @SumStatus");
+                    sumParams.Add(("@SumStatus", TaxpayerDrilldownFieldResolver.NormalizePersian(request.StatusFilter)));
+                }
+            }
+
+            var summaryColumnObjects = resolvedConfig.SummaryColumns
+                .Where(f => colByField.ContainsKey(f))
+                .Select(f => colByField[f])
+                .ToList();
+            if (summaryColumnObjects.Count == 0)
+                summaryColumnObjects = ctx.ActiveColumns.Where(c => c.IsVisible).Take(10).ToList();
+
+            if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            {
+                var q = $"%{TaxpayerDrilldownFieldResolver.NormalizePersian(request.SearchTerm)}%";
+                var searchExprs = summaryColumnObjects
+                    .Take(12)
+                    .Select(c => $"{BuildSqlServerNormExpr(c.OriginalHeader, "")} LIKE @SumSearch")
+                    .ToList();
+                if (searchExprs.Count > 0)
+                {
+                    sumWhereParts.Add($"({string.Join(" OR ", searchExprs)})");
+                    sumParams.Add(("@SumSearch", q));
+                }
+            }
+
+            var sumWhereSql = string.Join(" AND ", sumWhereParts);
+
+            // 4. Stats for filtered summary
+            var stats = new TaxpayerDrilldownStatsDto
+            {
+                GroupALabel = resolvedConfig.GroupALabel,
+                GroupBLabel = resolvedConfig.GroupBLabel
+            };
+
+            await using (var sCmd = ctx.Connection.CreateCommand())
+            {
+                sCmd.CommandText = $@"
+                    SELECT
+                        COUNT_BIG(1),
+                        COUNT(DISTINCT NULLIF({tinExpr}, N'بدون-تین')),
+                        SUM(CASE WHEN {groupACond} THEN 1 ELSE 0 END),
+                        COALESCE(SUM({principalExpr}), 0),
+                        COALESCE(SUM({totalBalExpr}), 0)
+                    FROM {ctx.SourceExpression}
+                    WHERE {sumWhereSql};";
+                sCmd.CommandTimeout = ctx.CommandTimeout;
+                AddParameters(sCmd, sumParams);
+
+                await using var rdr = await sCmd.ExecuteReaderAsync(ct);
+                if (await rdr.ReadAsync(ct))
+                {
+                    stats.TotalCases = Convert.ToInt32(rdr.GetValue(0));
+                    stats.UniqueTaxpayers = rdr.IsDBNull(1) ? 0 : Convert.ToInt32(rdr.GetValue(1));
+                    stats.GroupACount = rdr.IsDBNull(2) ? 0 : Convert.ToInt32(rdr.GetValue(2));
+                    stats.GroupBCount = Math.Max(0, stats.TotalCases - stats.GroupACount);
+                    stats.TotalPrincipalBalance = rdr.IsDBNull(3) ? 0m : Convert.ToDecimal(rdr.GetValue(3));
+                    stats.TotalBalanceWithOrder = rdr.IsDBNull(4) ? 0m : Convert.ToDecimal(rdr.GetValue(4));
+                }
+            }
+
+            // 5. Paged rows
+            var page = Math.Max(1, request.PageNumber);
+            var pageSize = Math.Clamp(request.PageSize, 1, 500);
+            var totalPages = Math.Max(1, (int)Math.Ceiling(stats.TotalCases / (double)pageSize));
+            if (page > totalPages) page = totalPages;
+            var offset = (page - 1) * pageSize;
+
+            string sortSql = "(SELECT NULL)";
+            if (!string.IsNullOrWhiteSpace(request.SortBy) && ctx.ValidByField.TryGetValue(request.SortBy, out var sortCol))
+            {
+                sortSql = $"{QuoteIdentifier(sortCol.OriginalHeader)} {(request.SortDescending ? "DESC" : "ASC")}";
+            }
+            else if (!string.IsNullOrWhiteSpace(ctx.Config.DefaultSortField) && ctx.ValidByField.TryGetValue(ctx.Config.DefaultSortField, out var defSortCol))
+            {
+                sortSql = $"{QuoteIdentifier(defSortCol.OriginalHeader)} {(ctx.Config.DefaultSortDescending ? "DESC" : "ASC")}";
+            }
+
+            var selectCols = string.Join(", ", summaryColumnObjects.Select(c => $"{QuoteIdentifier(c.OriginalHeader)} AS {QuoteIdentifier(c.FieldName)}"));
+            var rows = new List<Dictionary<string, object?>>();
+
+            await using (var dCmd = ctx.Connection.CreateCommand())
+            {
+                dCmd.CommandText = $@"
+                    SELECT {selectCols}
+                    FROM {ctx.SourceExpression}
+                    WHERE {sumWhereSql}
+                    ORDER BY {sortSql}
+                    OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;";
+                dCmd.CommandTimeout = ctx.CommandTimeout;
+                AddParameters(dCmd, sumParams);
+                dCmd.Parameters.Add(new SqlParameter("@Offset", offset));
+                dCmd.Parameters.Add(new SqlParameter("@PageSize", pageSize));
+
+                await using var rdr = await dCmd.ExecuteReaderAsync(ct);
+                while (await rdr.ReadAsync(ct))
+                {
+                    var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < summaryColumnObjects.Count; i++)
+                    {
+                        var col = summaryColumnObjects[i];
+                        row[col.FieldName] = rdr.IsDBNull(i)
+                            ? null
+                            : CustomDatasetFieldHelper.FormatTypedValue(rdr.GetValue(i), col.DataType);
+                    }
+                    rows.Add(row);
+                }
+            }
+
+            return Result.Success(new TaxpayerSummaryResultDto
+            {
+                Stats = stats,
+                TaxpayerBanner = banner,
+                Columns = TaxpayerDrilldownFieldResolver.ToColumnMetadataList(ctx.ActiveColumns, summaryColumnObjects.Select(c => c.FieldName).ToList()),
+                Rows = rows,
+                TotalCount = stats.TotalCases,
+                PageNumber = page,
+                PageSize = pageSize,
+                TotalPages = totalPages,
+                FilterOptions = filterOptions,
+                ResolvedConfig = resolvedConfig
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error querying SQL Server drill-down summary for '{ReportCode}'", reportCode);
+            return Result.Failure<TaxpayerSummaryResultDto>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    public async Task<Result<TaxpayerDetailResultDto>> QuerySqlServerDrilldownDetailsAsync(
+        string reportCode,
+        TaxpayerDetailQueryRequestDto request,
+        TaxpayerDrilldownConfigDto resolvedConfig,
+        List<CustomDatasetColumnDto> allColumns,
+        List<Guid>? userAssignedOfficeIds = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var prepResult = await PrepareLiveQueryContextAsync(reportCode, new ReportFilterParametersDto(), userAssignedOfficeIds, includeUserFilters: false, ct);
+            if (prepResult.IsFailure)
+                return Result.Failure<TaxpayerDetailResultDto>(prepResult.Error);
+
+            using var ctx = prepResult.Value!;
+            var colByField = ctx.ActiveColumns.ToDictionary(c => c.FieldName, c => c, StringComparer.OrdinalIgnoreCase);
+
+            string? ColHeader(string? fieldName) =>
+                !string.IsNullOrWhiteSpace(fieldName) && colByField.TryGetValue(fieldName, out var col)
+                    ? col.OriginalHeader
+                    : null;
+
+            var tinCol = ColHeader(resolvedConfig.TinField);
+            var sourceCol = ColHeader(resolvedConfig.TaxSourceField);
+            var yearCol = ColHeader(resolvedConfig.FiscalYearField);
+            var officeCol = ColHeader(resolvedConfig.OfficeField);
+
+            var whereParts = new List<string> { ctx.WhereSql };
+            var sqlParams = new List<(string Name, object Value)>(ctx.Parameters);
+
+            if (tinCol != null)
+            {
+                whereParts.Add($"{BuildSqlServerNormExpr(tinCol, "بدون-تین")} = @DetTin");
+                sqlParams.Add(("@DetTin", TaxpayerDrilldownFieldResolver.NormalizePersian(request.Tin)));
+            }
+            if (sourceCol != null && request.TaxSource != null)
+            {
+                whereParts.Add($"{BuildSqlServerNormExpr(sourceCol, "")} = @DetSource");
+                sqlParams.Add(("@DetSource", TaxpayerDrilldownFieldResolver.NormalizePersian(request.TaxSource)));
+            }
+            if (yearCol != null && request.FiscalYear != null)
+            {
+                whereParts.Add($"{BuildSqlServerNormExpr(yearCol, "")} = @DetYear");
+                sqlParams.Add(("@DetYear", TaxpayerDrilldownFieldResolver.NormalizePersian(request.FiscalYear)));
+            }
+            if (officeCol != null && !string.IsNullOrWhiteSpace(request.Office) && string.IsNullOrWhiteSpace(request.TaxSource) && string.IsNullOrWhiteSpace(request.FiscalYear))
+            {
+                whereParts.Add($"{BuildSqlServerNormExpr(officeCol, "-")} = @DetOffice");
+                sqlParams.Add(("@DetOffice", TaxpayerDrilldownFieldResolver.NormalizePersian(request.Office)));
+            }
+
+            var detailCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in resolvedConfig.GroupAColumns.Concat(resolvedConfig.GroupBColumns))
+                if (colByField.ContainsKey(f)) detailCols.Add(f);
+            foreach (var f in new[] { resolvedConfig.TinField, resolvedConfig.TaxpayerNameField, resolvedConfig.OfficeField, resolvedConfig.TaxSourceField, resolvedConfig.FiscalYearField, resolvedConfig.StatusField, resolvedConfig.PrincipalBalanceField, resolvedConfig.TotalBalanceField })
+                if (!string.IsNullOrWhiteSpace(f) && colByField.ContainsKey(f)) detailCols.Add(f);
+
+            var selectedColObjects = detailCols.Select(f => colByField[f]).ToList();
+            if (selectedColObjects.Count == 0)
+                selectedColObjects = ctx.ActiveColumns.ToList();
+
+            var selectSql = string.Join(", ", selectedColObjects.Select(c => $"{QuoteIdentifier(c.OriginalHeader)} AS {QuoteIdentifier(c.FieldName)}"));
+            var matchedRows = new List<Dictionary<string, object?>>();
+
+            await using (var cmd = ctx.Connection.CreateCommand())
+            {
+                cmd.CommandText = $@"
+                    SELECT TOP (5000) {selectSql}
+                    FROM {ctx.SourceExpression}
+                    WHERE {string.Join(" AND ", whereParts)};";
+                cmd.CommandTimeout = ctx.CommandTimeout;
+                AddParameters(cmd, sqlParams);
+
+                await using var rdr = await cmd.ExecuteReaderAsync(ct);
+                while (await rdr.ReadAsync(ct))
+                {
+                    var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < selectedColObjects.Count; i++)
+                    {
+                        var col = selectedColObjects[i];
+                        row[col.FieldName] = rdr.IsDBNull(i)
+                            ? null
+                            : CustomDatasetFieldHelper.FormatTypedValue(rdr.GetValue(i), col.DataType);
+                    }
+                    matchedRows.Add(row);
+                }
+            }
+
+            return Result.Success(TaxpayerDrilldownService.BuildDetailResultFromRows(
+                matchedRows,
+                ctx.ActiveColumns,
+                resolvedConfig,
+                request));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error querying SQL Server drill-down details for '{ReportCode}'", reportCode);
+            return Result.Failure<TaxpayerDetailResultDto>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    private static string BuildSqlServerNormExpr(string originalHeader, string defaultVal)
+    {
+        var q = QuoteIdentifier(originalHeader);
+        var clean = $"REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(COALESCE(CAST({q} AS NVARCHAR(400)), N''))), NCHAR(8204), N' '), N'ي', N'ی'), N'ك', N'ک')";
+        if (string.IsNullOrEmpty(defaultVal))
+            return clean;
+        var escapedDef = defaultVal.Replace("'", "''");
+        return $"COALESCE(NULLIF({clean}, N''), N'{escapedDef}')";
+    }
+
+    private static (string ConditionSql, List<(string Name, object Value)> Params) BuildSqlServerGroupAPredicate(
+        string? statusOriginalHeader,
+        IReadOnlyList<string> keywords,
+        string prefix)
+    {
+        if (string.IsNullOrWhiteSpace(statusOriginalHeader))
+            return ("1=0", new List<(string, object)>());
+
+        var normExpr = BuildSqlServerNormExpr(statusOriginalHeader, "");
+        var kwList = (keywords != null && keywords.Count > 0 ? keywords : TaxpayerDrilldownFieldResolver.DefaultGroupAKeywords)
+            .Select(TaxpayerDrilldownFieldResolver.NormalizePersian)
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (kwList.Count == 0)
+            return ("1=0", new List<(string, object)>());
+
+        var parts = new List<string>(kwList.Count);
+        var pList = new List<(string, object)>(kwList.Count);
+        for (int i = 0; i < kwList.Count; i++)
+        {
+            var pName = $"@{prefix}_{i}";
+            parts.Add($"{normExpr} LIKE {pName}");
+            pList.Add((pName, $"%{kwList[i]}%"));
+        }
+        return ($"({string.Join(" OR ", parts)})", pList);
+    }
+
+    private static async Task<List<string>> GetSqlServerDistinctColumnValuesAsync(
+        LiveQueryContext ctx,
+        string originalHeader,
+        CancellationToken ct)
+    {
+        var normExpr = BuildSqlServerNormExpr(originalHeader, "");
+        var list = new List<string>();
+        await using var cmd = ctx.Connection.CreateCommand();
+        cmd.CommandText = $@"
+            SELECT DISTINCT TOP (1000) {normExpr} AS Val
+            FROM {ctx.SourceExpression}
+            WHERE {ctx.WhereSql} AND {normExpr} <> N''
+            ORDER BY Val ASC;";
+        cmd.CommandTimeout = ctx.CommandTimeout;
+        AddParameters(cmd, ctx.Parameters);
+
+        await using var rdr = await cmd.ExecuteReaderAsync(ct);
+        while (await rdr.ReadAsync(ct))
+        {
+            if (!rdr.IsDBNull(0))
+            {
+                var v = rdr.GetString(0)?.Trim();
+                if (!string.IsNullOrWhiteSpace(v))
+                    list.Add(v);
+            }
+        }
+        return list;
+    }
+
     #region Row Modification (CRUD) & Permission Evaluation
 
     public async Task<Result<SqlRowEditCapabilitiesDto>> GetRowEditCapabilitiesAsync(
@@ -2045,6 +2659,829 @@ public class SqlServerReportService : ISqlServerReportService
             _logger.LogError(ex, "Error deleting SQL Server row for report '{ReportCode}'", reportCode);
             return Result.Failure<SqlRowMutationResultDto>(TranslateSqlExceptionMessage(ex));
         }
+    }
+
+    public async Task<Result<(List<string> Columns, List<Dictionary<string, object?>> Rows)>> ExecuteReadOnlyRawQueryAsync(
+        Guid connectionId,
+        string queryMode,
+        string schemaName,
+        string objectName,
+        string? customSqlQuery,
+        string? filterColumn,
+        string? filterValue,
+        int maxRows = 10000,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var connResult = await OpenValidatedConnectionAsync(connectionId, ct);
+            if (connResult.IsFailure)
+                return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>(connResult.Error);
+
+            await using var conn = connResult.Value!;
+            var isCustomQuery = string.Equals(queryMode, "CustomSelect", StringComparison.OrdinalIgnoreCase);
+
+            string sourceExpr;
+            List<string> availableCols;
+
+            if (isCustomQuery)
+            {
+                var queryValidation = ValidateReadOnlySelectQuery(customSqlQuery);
+                if (queryValidation.IsFailure)
+                    return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>(queryValidation.Error);
+
+                sourceExpr = WrapCustomQueryAsSubquery(queryValidation.Value!);
+                var sqlCols = await GetCustomQueryColumnsAsync(conn, sourceExpr, ct);
+                availableCols = sqlCols.Select(c => c.ColumnName).ToList();
+            }
+            else
+            {
+                var validatedType = await ValidateObjectExistsAsync(conn, schemaName, objectName, ct);
+                if (validatedType == null)
+                    return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>($"جدول یا نمای [{schemaName}].[{objectName}] در پایگاه داده یافت نشد.");
+
+                sourceExpr = $"{QuoteIdentifier(schemaName)}.{QuoteIdentifier(objectName)}";
+                var detailedCols = await GetDetailedTableMetadataAsync(conn, schemaName, objectName, ct);
+                availableCols = detailedCols.Select(c => c.ColumnName).ToList();
+            }
+
+            if (availableCols.Count == 0)
+                return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>("هیچ ستونی در منبع SQL Server انتخاب‌شده یافت نشد.");
+
+            var limit = Math.Clamp(maxRows, 1, 50000);
+            var whereSql = string.Empty;
+            var matchedFilterCol = !string.IsNullOrWhiteSpace(filterColumn)
+                ? availableCols.FirstOrDefault(c => string.Equals(c, filterColumn.Trim(), StringComparison.OrdinalIgnoreCase))
+                : null;
+
+            if (!string.IsNullOrWhiteSpace(filterColumn) && matchedFilterCol == null)
+                return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>($"ستون فیلتر «{filterColumn}» در جدول یا کوئری یافت نشد.");
+
+            if (matchedFilterCol != null && !string.IsNullOrWhiteSpace(filterValue))
+            {
+                whereSql = $" WHERE LTRIM(RTRIM(CAST({QuoteIdentifier(matchedFilterCol)} AS NVARCHAR(500)))) = @filterVal";
+            }
+
+            var rows = new List<Dictionary<string, object?>>();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"SELECT TOP ({limit}) * FROM {sourceExpr}{whereSql};";
+            cmd.CommandTimeout = 45;
+            if (!string.IsNullOrEmpty(whereSql))
+            {
+                cmd.Parameters.AddWithValue("@filterVal", filterValue!.Trim());
+            }
+
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < reader.FieldCount; i++)
+                {
+                    row[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                }
+                rows.Add(row);
+            }
+
+            return Result.Success((availableCols, rows));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error executing read-only SQL Server raw query for connection '{ConnectionId}'", connectionId);
+            return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    public async Task<Result<(List<string> Columns, List<Dictionary<string, object?>> Rows)>> ExecuteReadOnlyMultiFilterQueryAsync(
+        Guid connectionId,
+        string queryMode,
+        string schemaName,
+        string objectName,
+        string? customSqlQuery,
+        string? filterColumn,
+        List<string>? filterValues,
+        int maxRows = 50000,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var connResult = await OpenValidatedConnectionAsync(connectionId, ct);
+            if (connResult.IsFailure)
+                return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>(connResult.Error);
+
+            await using var conn = connResult.Value!;
+            var isCustomQuery = string.Equals(queryMode, "CustomSelect", StringComparison.OrdinalIgnoreCase);
+
+            string sourceExpr;
+            List<string> availableCols;
+
+            if (isCustomQuery)
+            {
+                var queryValidation = ValidateReadOnlySelectQuery(customSqlQuery);
+                if (queryValidation.IsFailure)
+                    return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>(queryValidation.Error);
+
+                sourceExpr = WrapCustomQueryAsSubquery(queryValidation.Value!);
+                var sqlCols = await GetCustomQueryColumnsAsync(conn, sourceExpr, ct);
+                availableCols = sqlCols.Select(c => c.ColumnName).ToList();
+            }
+            else
+            {
+                var validatedType = await ValidateObjectExistsAsync(conn, schemaName, objectName, ct);
+                if (validatedType == null)
+                    return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>($"جدول یا نمای [{schemaName}].[{objectName}] در پایگاه داده یافت نشد.");
+
+                sourceExpr = $"{QuoteIdentifier(schemaName)}.{QuoteIdentifier(objectName)}";
+                var detailedCols = await GetDetailedTableMetadataAsync(conn, schemaName, objectName, ct);
+                availableCols = detailedCols.Select(c => c.ColumnName).ToList();
+            }
+
+            if (availableCols.Count == 0)
+                return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>("هیچ ستونی در منبع SQL Server انتخاب‌شده یافت نشد.");
+
+            var limit = Math.Clamp(maxRows, 1, 50000);
+            var cleanVals = (filterValues ?? new List<string>())
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .Select(v => v.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(500)
+                .ToList();
+
+            var whereSql = string.Empty;
+            var sqlParams = new List<(string Name, object Value)>();
+
+            if (cleanVals.Count > 0)
+            {
+                if (string.IsNullOrWhiteSpace(filterColumn))
+                    return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>("ستون فیلتر برای دریافت شناسه‌های ملی انتخاب‌شده مشخص نشده است.");
+
+                var matchedCol = availableCols.FirstOrDefault(c => string.Equals(c, filterColumn.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (matchedCol == null)
+                    return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>($"ستون فیلتر «{filterColumn}» در جدول یا کوئری یافت نشد.");
+
+                var pNames = new List<string>(cleanVals.Count);
+                for (int i = 0; i < cleanVals.Count; i++)
+                {
+                    var pName = $"@fv_{i}";
+                    pNames.Add(pName);
+                    sqlParams.Add((pName, cleanVals[i]));
+                }
+                whereSql = $" WHERE LTRIM(RTRIM(CAST({QuoteIdentifier(matchedCol)} AS NVARCHAR(500)))) IN ({string.Join(", ", pNames)})";
+            }
+
+            var rows = new List<Dictionary<string, object?>>();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"SELECT TOP ({limit}) * FROM {sourceExpr}{whereSql};";
+            cmd.CommandTimeout = 60;
+            AddParameters(cmd, sqlParams);
+
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < reader.FieldCount; i++)
+                {
+                    row[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                }
+                rows.Add(row);
+            }
+
+            return Result.Success((availableCols, rows));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error executing multi-filter SQL Server query for connection '{ConnectionId}'", connectionId);
+            return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    public async Task<Result<SqlTaxStatementDirectoryResultDto>> QueryTaxStatementDirectoryAsync(
+        Guid connectionId,
+        string queryMode,
+        string schemaName,
+        string objectName,
+        string? customSqlQuery,
+        Dictionary<string, string> columnMapping,
+        string? search,
+        int pageNumber,
+        int pageSize,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (!columnMapping.TryGetValue("nationalId", out var nidCol) || string.IsNullOrWhiteSpace(nidCol))
+                return Result.Failure<SqlTaxStatementDirectoryResultDto>("برای نمایش دایرکتوری مؤدیان، نگاشت ستون «شناسه ملی» الزامی است.");
+
+            var connResult = await OpenValidatedConnectionAsync(connectionId, ct);
+            if (connResult.IsFailure)
+                return Result.Failure<SqlTaxStatementDirectoryResultDto>(connResult.Error);
+
+            await using var conn = connResult.Value!;
+            var isCustomQuery = string.Equals(queryMode, "CustomSelect", StringComparison.OrdinalIgnoreCase);
+
+            string sourceExpr;
+            List<string> availableCols;
+
+            if (isCustomQuery)
+            {
+                var queryValidation = ValidateReadOnlySelectQuery(customSqlQuery);
+                if (queryValidation.IsFailure)
+                    return Result.Failure<SqlTaxStatementDirectoryResultDto>(queryValidation.Error);
+
+                sourceExpr = WrapCustomQueryAsSubquery(queryValidation.Value!);
+                var sqlCols = await GetCustomQueryColumnsAsync(conn, sourceExpr, ct);
+                availableCols = sqlCols.Select(c => c.ColumnName).ToList();
+            }
+            else
+            {
+                var validatedType = await ValidateObjectExistsAsync(conn, schemaName, objectName, ct);
+                if (validatedType == null)
+                    return Result.Failure<SqlTaxStatementDirectoryResultDto>($"جدول یا نمای [{schemaName}].[{objectName}] در پایگاه داده یافت نشد.");
+
+                sourceExpr = $"{QuoteIdentifier(schemaName)}.{QuoteIdentifier(objectName)}";
+                var detailedCols = await GetDetailedTableMetadataAsync(conn, schemaName, objectName, ct);
+                availableCols = detailedCols.Select(c => c.ColumnName).ToList();
+            }
+
+            string? ResolveCol(string key)
+            {
+                if (!columnMapping.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw)) return null;
+                return availableCols.FirstOrDefault(c => string.Equals(c, raw.Trim(), StringComparison.OrdinalIgnoreCase));
+            }
+
+            var resolvedNid = ResolveCol("nationalId");
+            if (resolvedNid == null)
+                return Result.Failure<SqlTaxStatementDirectoryResultDto>($"ستون «{nidCol}» در جدول یا کوئری یافت نشد.");
+
+            var resolvedName = ResolveCol("taxpayerName");
+            var resolvedSource = ResolveCol("taxSource");
+            var resolvedAmount = ResolveCol("amount");
+            var resolvedDebit = ResolveCol("debit");
+            var resolvedCredit = ResolveCol("credit");
+            var resolvedDir = ResolveCol("dir");
+
+            var nidExpr = $"NULLIF(LTRIM(RTRIM(CAST({QuoteIdentifier(resolvedNid)} AS NVARCHAR(100)))), N'')";
+            var nameExpr = resolvedName != null
+                ? $"COALESCE(NULLIF(LTRIM(RTRIM(CAST({QuoteIdentifier(resolvedName)} AS NVARCHAR(300)))), N''), N'پرونده مؤدی')"
+                : "N'پرونده مؤدی'";
+            var srcExpr = resolvedSource != null
+                ? $"NULLIF(LTRIM(RTRIM(CAST({QuoteIdentifier(resolvedSource)} AS NVARCHAR(300)))), N'')"
+                : "CAST(NULL AS NVARCHAR(300))";
+
+            string debitSumExpr;
+            string creditSumExpr;
+            if (resolvedAmount != null)
+            {
+                var amtExpr = $"COALESCE(TRY_CAST({QuoteIdentifier(resolvedAmount)} AS DECIMAL(38,2)), 0)";
+                if (resolvedDir != null)
+                {
+                    var dirStr = $"LTRIM(RTRIM(CAST({QuoteIdentifier(resolvedDir)} AS NVARCHAR(100))))";
+                    debitSumExpr = $"SUM(CASE WHEN ({dirStr} LIKE N'%بدهکار%' OR LOWER({dirStr}) IN ('debit','dr')) THEN ABS({amtExpr}) WHEN ({dirStr} NOT LIKE N'%بستانکار%' AND LOWER({dirStr}) NOT IN ('credit','cr') AND {amtExpr} > 0) THEN {amtExpr} ELSE 0 END)";
+                    creditSumExpr = $"SUM(CASE WHEN ({dirStr} LIKE N'%بستانکار%' OR LOWER({dirStr}) IN ('credit','cr')) THEN ABS({amtExpr}) WHEN ({dirStr} NOT LIKE N'%بدهکار%' AND LOWER({dirStr}) NOT IN ('debit','dr') AND {amtExpr} < 0) THEN ABS({amtExpr}) ELSE 0 END)";
+                }
+                else
+                {
+                    debitSumExpr = $"SUM(CASE WHEN {amtExpr} > 0 THEN {amtExpr} ELSE 0 END)";
+                    creditSumExpr = $"SUM(CASE WHEN {amtExpr} < 0 THEN ABS({amtExpr}) ELSE 0 END)";
+                }
+            }
+            else
+            {
+                debitSumExpr = resolvedDebit != null
+                    ? $"SUM(COALESCE(TRY_CAST({QuoteIdentifier(resolvedDebit)} AS DECIMAL(38,2)), 0))"
+                    : "CAST(0 AS DECIMAL(38,2))";
+                creditSumExpr = resolvedCredit != null
+                    ? $"SUM(COALESCE(TRY_CAST({QuoteIdentifier(resolvedCredit)} AS DECIMAL(38,2)), 0))"
+                    : "CAST(0 AS DECIMAL(38,2))";
+            }
+
+            var whereParts = new List<string> { $"{nidExpr} IS NOT NULL" };
+            var sqlParams = new List<(string Name, object Value)>();
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var q = $"%{search.Trim()}%";
+                if (resolvedName != null)
+                {
+                    whereParts.Add($"({nidExpr} LIKE @q OR {nameExpr} LIKE @q)");
+                }
+                else
+                {
+                    whereParts.Add($"{nidExpr} LIKE @q");
+                }
+                sqlParams.Add(("@q", q));
+            }
+
+            var whereSql = string.Join(" AND ", whereParts);
+
+            int totalTaxpayers;
+            await using (var cntCmd = conn.CreateCommand())
+            {
+                cntCmd.CommandText = $@"
+                    SELECT COUNT_BIG(1)
+                    FROM (
+                        SELECT 1 AS X
+                        FROM {sourceExpr}
+                        WHERE {whereSql}
+                        GROUP BY {nidExpr}
+                    ) AS D;";
+                cntCmd.CommandTimeout = 45;
+                AddParameters(cntCmd, sqlParams);
+                totalTaxpayers = Convert.ToInt32(await cntCmd.ExecuteScalarAsync(ct));
+            }
+
+            var safePageSize = Math.Clamp(pageSize, 1, 200);
+            var totalPages = Math.Max(1, (int)Math.Ceiling(totalTaxpayers / (double)safePageSize));
+            var safePage = Math.Clamp(pageNumber, 1, totalPages);
+            var offset = (safePage - 1) * safePageSize;
+
+            var items = new List<SqlTaxStatementDirectoryItemDto>();
+            await using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = $@"
+                    SELECT
+                        {nidExpr} AS NationalId,
+                        MAX({nameExpr}) AS TaxpayerName,
+                        MAX({srcExpr}) AS TaxSource,
+                        COUNT_BIG(1) AS RowCount,
+                        COALESCE({debitSumExpr}, 0) AS TotalDebit,
+                        COALESCE({creditSumExpr}, 0) AS TotalCredit
+                    FROM {sourceExpr}
+                    WHERE {whereSql}
+                    GROUP BY {nidExpr}
+                    ORDER BY MAX({nameExpr}) ASC, {nidExpr} ASC
+                    OFFSET @offset ROWS FETCH NEXT @take ROWS ONLY;";
+                cmd.CommandTimeout = 45;
+                AddParameters(cmd, sqlParams);
+                cmd.Parameters.AddWithValue("@offset", offset);
+                cmd.Parameters.AddWithValue("@take", safePageSize);
+
+                await using var rdr = await cmd.ExecuteReaderAsync(ct);
+                while (await rdr.ReadAsync(ct))
+                {
+                    var nid = rdr.IsDBNull(0) ? string.Empty : rdr.GetValue(0)?.ToString()?.Trim() ?? string.Empty;
+                    var name = rdr.IsDBNull(1) ? $"پرونده مؤدی ({nid})" : rdr.GetValue(1)?.ToString()?.Trim() ?? $"پرونده مؤدی ({nid})";
+                    var src = rdr.IsDBNull(2) ? null : rdr.GetValue(2)?.ToString()?.Trim();
+                    var cnt = rdr.IsDBNull(3) ? 0 : Convert.ToInt32(rdr.GetValue(3));
+                    var dr = rdr.IsDBNull(4) ? 0m : Convert.ToDecimal(rdr.GetValue(4));
+                    var cr = rdr.IsDBNull(5) ? 0m : Convert.ToDecimal(rdr.GetValue(5));
+
+                    items.Add(new SqlTaxStatementDirectoryItemDto
+                    {
+                        NationalId = nid,
+                        TaxpayerName = name == "پرونده مؤدی" && !string.IsNullOrEmpty(nid) ? $"پرونده مؤدی ({nid})" : name,
+                        TaxSource = src,
+                        RowCount = cnt,
+                        TotalDebit = dr,
+                        TotalCredit = cr,
+                        NetBalance = dr - cr
+                    });
+                }
+            }
+
+            return Result.Success(new SqlTaxStatementDirectoryResultDto
+            {
+                TotalTaxpayers = totalTaxpayers,
+                PageNumber = safePage,
+                PageSize = safePageSize,
+                TotalPages = totalPages,
+                Items = items
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error querying SQL Server tax statement directory for connection '{ConnectionId}'", connectionId);
+            return Result.Failure<SqlTaxStatementDirectoryResultDto>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    public async Task<Result<SqlSyncFromExcelPreviewDto>> PreviewTaxStatementSqlSyncAsync(
+        Guid sqlSourceId,
+        string sqlSourceTitle,
+        Guid connectionId,
+        string queryMode,
+        string schemaName,
+        string objectName,
+        Dictionary<string, string> columnMapping,
+        string scopeMode,
+        List<TaxStatementEntryDto> parsedEntries,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (string.Equals(queryMode, "CustomSelect", StringComparison.OrdinalIgnoreCase))
+                return Result.Failure<SqlSyncFromExcelPreviewDto>("بروزرسانی جدول صرفاً برای جداول واقعی SQL Server (نه کوئری سفارشی) امکان‌پذیر است.");
+
+            if (!columnMapping.TryGetValue("nationalId", out var nidColName) || string.IsNullOrWhiteSpace(nidColName))
+                return Result.Failure<SqlSyncFromExcelPreviewDto>("منبع SQL انتخاب‌شده فاقد نگاشت ستون «شناسه ملی» است.");
+
+            var connResult = await OpenValidatedConnectionAsync(connectionId, ct);
+            if (connResult.IsFailure)
+                return Result.Failure<SqlSyncFromExcelPreviewDto>(connResult.Error);
+
+            await using var conn = connResult.Value!;
+            var objType = await ValidateObjectExistsAsync(conn, schemaName, objectName, ct);
+            if (!string.Equals(objType, "TABLE", StringComparison.OrdinalIgnoreCase))
+                return Result.Failure<SqlSyncFromExcelPreviewDto>($"هدف بروزرسانی [{schemaName}].[{objectName}] یک جدول (TABLE) قابل ویرایش نیست.");
+
+            var detailedCols = await GetDetailedTableMetadataAsync(conn, schemaName, objectName, ct);
+            var colLookup = detailedCols.ToDictionary(c => c.ColumnName, c => c, StringComparer.OrdinalIgnoreCase);
+            if (!colLookup.TryGetValue(nidColName.Trim(), out var nidMeta))
+                return Result.Failure<SqlSyncFromExcelPreviewDto>($"ستون شناسه ملی «{nidColName}» در جدول یافت نشد.");
+
+            var writableCols = new List<string>();
+            foreach (var (canonical, sqlCol) in columnMapping)
+            {
+                if (string.IsNullOrWhiteSpace(sqlCol)) continue;
+                if (colLookup.TryGetValue(sqlCol.Trim(), out var meta) && !meta.IsIdentity && !meta.IsComputed)
+                {
+                    writableCols.Add(meta.ColumnName);
+                }
+            }
+
+            var groupedByNid = parsedEntries
+                .Where(e => !string.IsNullOrWhiteSpace(e.RowNationalId))
+                .GroupBy(e => e.RowNationalId!.Trim(), StringComparer.Ordinal)
+                .ToList();
+
+            if (groupedByNid.Count == 0)
+                return Result.Failure<SqlSyncFromExcelPreviewDto>("هیچ شناسه ملی (۱۰ یا ۱۱ رقمی) در فایل اکسل بارگذاری‌شده شناسایی نشد.");
+
+            var warnings = new List<string>();
+            var unassignedCount = parsedEntries.Count(e => string.IsNullOrWhiteSpace(e.RowNationalId));
+            if (unassignedCount > 0)
+                warnings.Add($"{unassignedCount} ردیف در اکسل فاقد شناسه ملی بودند و در بروزرسانی شرکت داده نمی‌شوند.");
+
+            var tableExpr = $"{QuoteIdentifier(schemaName)}.{QuoteIdentifier(objectName)}";
+            var qNid = QuoteIdentifier(nidMeta.ColumnName);
+            var nidExpr = $"LTRIM(RTRIM(CAST({qNid} AS NVARCHAR(100))))";
+
+            colLookup.TryGetValue(columnMapping.GetValueOrDefault("amount", string.Empty) ?? string.Empty, out var amtMeta);
+            colLookup.TryGetValue(columnMapping.GetValueOrDefault("debit", string.Empty) ?? string.Empty, out var drMeta);
+            colLookup.TryGetValue(columnMapping.GetValueOrDefault("credit", string.Empty) ?? string.Empty, out var crMeta);
+            colLookup.TryGetValue(columnMapping.GetValueOrDefault("dir", string.Empty) ?? string.Empty, out var dirMeta);
+
+            string drSumSql = drMeta != null
+                ? $"SUM(COALESCE(TRY_CAST({QuoteIdentifier(drMeta.ColumnName)} AS DECIMAL(38,2)), 0))"
+                : (amtMeta != null && dirMeta != null
+                    ? $"SUM(CASE WHEN LTRIM(RTRIM(CAST({QuoteIdentifier(dirMeta.ColumnName)} AS NVARCHAR(50)))) LIKE N'%بدهکار%' THEN ABS(COALESCE(TRY_CAST({QuoteIdentifier(amtMeta.ColumnName)} AS DECIMAL(38,2)), 0)) ELSE 0 END)"
+                    : (amtMeta != null
+                        ? $"SUM(CASE WHEN COALESCE(TRY_CAST({QuoteIdentifier(amtMeta.ColumnName)} AS DECIMAL(38,2)), 0) > 0 THEN COALESCE(TRY_CAST({QuoteIdentifier(amtMeta.ColumnName)} AS DECIMAL(38,2)), 0) ELSE 0 END)"
+                        : "CAST(0 AS DECIMAL(38,2))"));
+
+            string crSumSql = crMeta != null
+                ? $"SUM(COALESCE(TRY_CAST({QuoteIdentifier(crMeta.ColumnName)} AS DECIMAL(38,2)), 0))"
+                : (amtMeta != null && dirMeta != null
+                    ? $"SUM(CASE WHEN LTRIM(RTRIM(CAST({QuoteIdentifier(dirMeta.ColumnName)} AS NVARCHAR(50)))) LIKE N'%بستانکار%' THEN ABS(COALESCE(TRY_CAST({QuoteIdentifier(amtMeta.ColumnName)} AS DECIMAL(38,2)), 0)) ELSE 0 END)"
+                    : (amtMeta != null
+                        ? $"SUM(CASE WHEN COALESCE(TRY_CAST({QuoteIdentifier(amtMeta.ColumnName)} AS DECIMAL(38,2)), 0) < 0 THEN ABS(COALESCE(TRY_CAST({QuoteIdentifier(amtMeta.ColumnName)} AS DECIMAL(38,2)), 0)) ELSE 0 END)"
+                        : "CAST(0 AS DECIMAL(38,2))"));
+
+            var incomingNids = groupedByNid.Select(g => g.Key).ToList();
+            var existingMap = new Dictionary<string, (int Count, decimal Dr, decimal Cr)>(StringComparer.Ordinal);
+            var inParams = new List<(string Name, object Value)>(incomingNids.Count);
+            var pNames = new List<string>(incomingNids.Count);
+            for (int i = 0; i < incomingNids.Count; i++)
+            {
+                var p = $"@nid_{i}";
+                pNames.Add(p);
+                inParams.Add((p, incomingNids[i]));
+            }
+
+            await using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = $@"
+                    SELECT {nidExpr} AS Nid, COUNT_BIG(1), COALESCE({drSumSql}, 0), COALESCE({crSumSql}, 0)
+                    FROM {tableExpr}
+                    WHERE {nidExpr} IN ({string.Join(", ", pNames)})
+                    GROUP BY {nidExpr};";
+                cmd.CommandTimeout = 45;
+                AddParameters(cmd, inParams);
+
+                await using var rdr = await cmd.ExecuteReaderAsync(ct);
+                while (await rdr.ReadAsync(ct))
+                {
+                    var nid = rdr.IsDBNull(0) ? string.Empty : rdr.GetString(0);
+                    existingMap[nid] = (
+                        Convert.ToInt32(rdr.GetValue(1)),
+                        Convert.ToDecimal(rdr.GetValue(2)),
+                        Convert.ToDecimal(rdr.GetValue(3)));
+                }
+            }
+
+            int unaffectedNids = 0, unaffectedRows = 0;
+            await using (var unCmd = conn.CreateCommand())
+            {
+                unCmd.CommandText = $@"
+                    SELECT COUNT(DISTINCT {nidExpr}), COUNT_BIG(1)
+                    FROM {tableExpr}
+                    WHERE ({nidExpr} IS NULL OR {nidExpr} NOT IN ({string.Join(", ", pNames)}));";
+                unCmd.CommandTimeout = 45;
+                AddParameters(unCmd, inParams);
+
+                await using var rdr = await unCmd.ExecuteReaderAsync(ct);
+                if (await rdr.ReadAsync(ct))
+                {
+                    unaffectedNids = rdr.IsDBNull(0) ? 0 : Convert.ToInt32(rdr.GetValue(0));
+                    unaffectedRows = rdr.IsDBNull(1) ? 0 : Convert.ToInt32(rdr.GetValue(1));
+                }
+            }
+
+            var previewItems = new List<SqlSyncFromExcelPreviewItemDto>(groupedByNid.Count);
+            foreach (var grp in groupedByNid)
+            {
+                existingMap.TryGetValue(grp.Key, out var exInfo);
+                var name = grp.Select(e => e.RowTaxpayerName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))
+                           ?? $"پرونده مؤدی ({grp.Key})";
+                var src = grp.Select(e => e.RowTaxSource).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+                previewItems.Add(new SqlSyncFromExcelPreviewItemDto
+                {
+                    NationalId = grp.Key,
+                    TaxpayerName = name,
+                    TaxSource = src,
+                    ExistingSqlRowCount = exInfo.Count,
+                    ExistingSqlDebit = exInfo.Dr,
+                    ExistingSqlCredit = exInfo.Cr,
+                    IncomingExcelRowCount = grp.Count(),
+                    IncomingExcelDebit = grp.Sum(e => e.Debit),
+                    IncomingExcelCredit = grp.Sum(e => e.Credit)
+                });
+            }
+
+            return Result.Success(new SqlSyncFromExcelPreviewDto
+            {
+                SqlSourceId = sqlSourceId,
+                SqlSourceTitle = sqlSourceTitle,
+                TargetTable = $"[{schemaName}].[{objectName}]",
+                ScopeMode = scopeMode,
+                TotalExcelRows = parsedEntries.Count,
+                UnaffectedSqlNationalIdsCount = unaffectedNids,
+                UnaffectedSqlRowCount = unaffectedRows,
+                WritableColumns = writableCols.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                Warnings = warnings,
+                Items = previewItems,
+                ParsedEntries = parsedEntries.Where(e => !string.IsNullOrWhiteSpace(e.RowNationalId)).ToList()
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error previewing SQL sync from Excel on [{Schema}].[{Object}]", schemaName, objectName);
+            return Result.Failure<SqlSyncFromExcelPreviewDto>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    public async Task<Result<ExecuteSqlSyncFromExcelResultDto>> ExecuteTaxStatementSqlSyncAsync(
+        Guid connectionId,
+        string schemaName,
+        string objectName,
+        Dictionary<string, string> columnMapping,
+        string scopeMode,
+        List<string> confirmedNationalIds,
+        List<TaxStatementEntryDto> entries,
+        Guid? userId,
+        string username,
+        string? ipAddress,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (!columnMapping.TryGetValue("nationalId", out var nidColName) || string.IsNullOrWhiteSpace(nidColName))
+                return Result.Failure<ExecuteSqlSyncFromExcelResultDto>("نگاشت ستون «شناسه ملی» برای بروزرسانی جدول SQL Server الزامی است.");
+
+            var connEntity = await _db.ExternalSqlConnections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == connectionId, ct);
+            if (connEntity == null || !connEntity.IsActive)
+                return Result.Failure<ExecuteSqlSyncFromExcelResultDto>("اتصال SQL Server انتخاب‌شده یافت نشد یا غیرفعال است.");
+
+            var connResult = await OpenConnectionFromEntityAsync(connEntity, ct, readOnly: false);
+            if (connResult.IsFailure)
+                return Result.Failure<ExecuteSqlSyncFromExcelResultDto>(connResult.Error);
+
+            await using var conn = connResult.Value!;
+            var objType = await ValidateObjectExistsAsync(conn, schemaName, objectName, ct);
+            if (!string.Equals(objType, "TABLE", StringComparison.OrdinalIgnoreCase))
+                return Result.Failure<ExecuteSqlSyncFromExcelResultDto>($"هدف بروزرسانی [{schemaName}].[{objectName}] یک جدول معتبر نیست.");
+
+            var detailedCols = await GetDetailedTableMetadataAsync(conn, schemaName, objectName, ct);
+            var colMetaByName = detailedCols.ToDictionary(c => c.ColumnName, c => c, StringComparer.OrdinalIgnoreCase);
+
+            if (!colMetaByName.TryGetValue(nidColName.Trim(), out var nidMeta))
+                return Result.Failure<ExecuteSqlSyncFromExcelResultDto>($"ستون «{nidColName}» در جدول یافت نشد.");
+
+            // Build deduplicated writable (CanonicalKey -> SqlDetailedColumnInfo) pairs
+            var insertColMappings = new List<(string CanonicalKey, SqlDetailedColumnInfo Meta)>();
+            var usedSqlCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (canonical, sqlCol) in columnMapping)
+            {
+                if (string.IsNullOrWhiteSpace(sqlCol)) continue;
+                if (colMetaByName.TryGetValue(sqlCol.Trim(), out var meta) &&
+                    !meta.IsIdentity && !meta.IsComputed &&
+                    usedSqlCols.Add(meta.ColumnName))
+                {
+                    insertColMappings.Add((canonical, meta));
+                }
+            }
+
+            if (insertColMappings.Count == 0)
+                return Result.Failure<ExecuteSqlSyncFromExcelResultDto>("هیچ ستون قابل نوشتنی در نگاشت جدول یافت نشد.");
+
+            var cleanNids = confirmedNationalIds
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            var targetEntries = entries
+                .Where(e => !string.IsNullOrWhiteSpace(e.RowNationalId) && cleanNids.Contains(e.RowNationalId!.Trim(), StringComparer.Ordinal))
+                .ToList();
+
+            if (targetEntries.Count == 0)
+                return Result.Failure<ExecuteSqlSyncFromExcelResultDto>("هیچ ردیفی منطبق با شناسه‌های ملی تاییدشده یافت نشد.");
+
+            var tableExpr = $"{QuoteIdentifier(schemaName)}.{QuoteIdentifier(objectName)}";
+            var nidExpr = $"LTRIM(RTRIM(CAST({QuoteIdentifier(nidMeta.ColumnName)} AS NVARCHAR(100))))";
+            int deletedCount = 0;
+            int insertedCount = 0;
+
+            await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(ct);
+            try
+            {
+                string? tsColName = null;
+                SqlDetailedColumnInfo? tsMeta = null;
+                var useTaxSourceScope = string.Equals(scopeMode, "NationalIdAndTaxSource", StringComparison.OrdinalIgnoreCase) &&
+                                        columnMapping.TryGetValue("taxSource", out tsColName) &&
+                                        !string.IsNullOrWhiteSpace(tsColName) &&
+                                        colMetaByName.TryGetValue(tsColName.Trim(), out tsMeta);
+
+                if (useTaxSourceScope && tsMeta != null)
+                {
+                    var pairs = targetEntries
+                        .Select(e => (Nid: e.RowNationalId!.Trim(), Src: e.RowTaxSource?.Trim() ?? string.Empty))
+                        .Distinct()
+                        .ToList();
+
+                    var tsExpr = $"LTRIM(RTRIM(CAST({QuoteIdentifier(tsMeta.ColumnName)} AS NVARCHAR(300))))";
+                    foreach (var pair in pairs)
+                    {
+                        await using var delCmd = conn.CreateCommand();
+                        delCmd.Transaction = tx;
+                        delCmd.CommandTimeout = 60;
+                        if (string.IsNullOrEmpty(pair.Src))
+                        {
+                            delCmd.CommandText = $"DELETE FROM {tableExpr} WHERE {nidExpr} = @nid;";
+                            delCmd.Parameters.AddWithValue("@nid", pair.Nid);
+                        }
+                        else
+                        {
+                            delCmd.CommandText = $"DELETE FROM {tableExpr} WHERE {nidExpr} = @nid AND {tsExpr} = @src;";
+                            delCmd.Parameters.AddWithValue("@nid", pair.Nid);
+                            delCmd.Parameters.AddWithValue("@src", pair.Src);
+                        }
+                        deletedCount += await delCmd.ExecuteNonQueryAsync(ct);
+                    }
+                }
+                else
+                {
+                    var pNames = new List<string>(cleanNids.Count);
+                    await using var delCmd = conn.CreateCommand();
+                    delCmd.Transaction = tx;
+                    delCmd.CommandTimeout = 60;
+                    for (int i = 0; i < cleanNids.Count; i++)
+                    {
+                        var pn = $"@dn_{i}";
+                        pNames.Add(pn);
+                        delCmd.Parameters.AddWithValue(pn, cleanNids[i]);
+                    }
+                    delCmd.CommandText = $"DELETE FROM {tableExpr} WHERE {nidExpr} IN ({string.Join(", ", pNames)});";
+                    deletedCount = await delCmd.ExecuteNonQueryAsync(ct);
+                }
+
+                var colListSql = string.Join(", ", insertColMappings.Select(m => QuoteIdentifier(m.Meta.ColumnName)));
+                var valParamPlaceholders = string.Join(", ", insertColMappings.Select((_, idx) => $"@p_{idx}"));
+                var insertSql = $"INSERT INTO {tableExpr} ({colListSql}) VALUES ({valParamPlaceholders});";
+
+                foreach (var entry in targetEntries)
+                {
+                    await using var insCmd = conn.CreateCommand();
+                    insCmd.Transaction = tx;
+                    insCmd.CommandText = insertSql;
+                    insCmd.CommandTimeout = 30;
+
+                    for (int idx = 0; idx < insertColMappings.Count; idx++)
+                    {
+                        var (canonical, meta) = insertColMappings[idx];
+                        var rawVal = ExtractCanonicalFieldForSqlInsert(entry, canonical);
+                        var typedVal = ConvertToSqlColumnParameterValue(rawVal, meta);
+                        insCmd.Parameters.AddWithValue($"@p_{idx}", typedVal ?? DBNull.Value);
+                    }
+
+                    insertedCount += await insCmd.ExecuteNonQueryAsync(ct);
+                }
+
+                await tx.CommitAsync(ct);
+            }
+            catch
+            {
+                await tx.RollbackAsync(ct);
+                throw;
+            }
+
+            try
+            {
+                var log = AuditLog.Create(
+                    userId: userId,
+                    username: username,
+                    action: "SqlStatementSyncFromExcel",
+                    entityName: "ExternalSqlConnection",
+                    entityId: connectionId.ToString(),
+                    oldValues: JsonSerializer.Serialize(new { Table = tableExpr, NationalIds = cleanNids, DeletedRows = deletedCount }, JsonOptions),
+                    newValues: JsonSerializer.Serialize(new { Table = tableExpr, NationalIds = cleanNids, InsertedRows = insertedCount, ScopeMode = scopeMode }, JsonOptions),
+                    affectedColumns: string.Join(", ", insertColMappings.Select(m => m.Meta.ColumnName)),
+                    ipAddress: ipAddress,
+                    userAgent: null);
+                await _db.AuditLogs.AddAsync(log, ct);
+                await _db.SaveChangesAsync(ct);
+            }
+            catch (Exception auditEx)
+            {
+                _logger.LogWarning(auditEx, "Failed to persist AuditLog for TaxDebt Excel->SQL sync");
+            }
+
+            return Result.Success(new ExecuteSqlSyncFromExcelResultDto
+            {
+                Success = true,
+                Message = $"جدول [{schemaName}].[{objectName}] برای {cleanNids.Count} شناسه ملی با موفقیت بروزرسانی شد ({deletedCount} ردیف قبلی حذف و {insertedCount} ردیف جدید ثبت گردید).",
+                AffectedNationalIdsCount = cleanNids.Count,
+                DeletedSqlRows = deletedCount,
+                InsertedSqlRows = insertedCount
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error executing SQL sync from Excel on [{Schema}].[{Object}]", schemaName, objectName);
+            return Result.Failure<ExecuteSqlSyncFromExcelResultDto>(TranslateSqlExceptionMessage(ex));
+        }
+    }
+
+    private static object? ExtractCanonicalFieldForSqlInsert(TaxStatementEntryDto e, string canonical) => canonical switch
+    {
+        "debtType" => e.DebtType == "-" ? null : e.DebtType,
+        "txnType" => e.TxnType == "-" ? null : e.TxnType,
+        "year" => e.Year == "-" ? null : e.Year,
+        "period" => e.Period == "-" ? null : e.Period,
+        "amount" => e.Amount,
+        "debit" => e.Debit,
+        "credit" => e.Credit,
+        "dir" => e.Dir == "credit" ? "بستانکاری" : "بدهکاری",
+        "valueDate" => e.ValueDate == "-" ? null : e.ValueDate,
+        "applyDate" => e.ApplyDate == "-" ? null : e.ApplyDate,
+        "settleMark" => e.SettleMark == "-" ? null : e.SettleMark,
+        "settleDate" => e.SettleDate == "-" ? null : e.SettleDate,
+        "desc" => e.Desc == "-" ? null : e.Desc,
+        "entity" => e.Entity == "-" ? null : e.Entity,
+        "txnId" => e.TxnId == "-" ? null : e.TxnId,
+        "nationalId" => e.RowNationalId,
+        "taxpayerName" => e.RowTaxpayerName,
+        "taxSource" => e.RowTaxSource,
+        _ => null
+    };
+
+    private static object? ConvertToSqlColumnParameterValue(object? rawVal, SqlDetailedColumnInfo meta)
+    {
+        if (rawVal == null) return meta.IsNullable ? null : string.Empty;
+
+        var sqlType = meta.DataType.ToLowerInvariant();
+        if (sqlType is "decimal" or "numeric" or "money" or "smallmoney")
+        {
+            return rawVal is decimal d ? d : TaxDebtCalculationEngine.ParseNum(rawVal);
+        }
+        if (sqlType is "float" or "real")
+        {
+            return rawVal is decimal d ? Convert.ToDouble(d) : Convert.ToDouble(TaxDebtCalculationEngine.ParseNum(rawVal));
+        }
+        if (sqlType is "bigint")
+        {
+            return rawVal is decimal d ? Convert.ToInt64(d) : Convert.ToInt64(TaxDebtCalculationEngine.ParseNum(rawVal));
+        }
+        if (sqlType is "int" or "smallint" or "tinyint")
+        {
+            return rawVal is decimal d ? Convert.ToInt32(d) : Convert.ToInt32(TaxDebtCalculationEngine.ParseNum(rawVal));
+        }
+        if (sqlType is "date" or "datetime" or "datetime2" or "smalldatetime")
+        {
+            if (rawVal is DateTime dt) return dt;
+            if (TryParseShamsiToGregorian(rawVal.ToString(), out var parsedDt)) return parsedDt;
+            return meta.IsNullable ? null : DateTime.UtcNow;
+        }
+        if (sqlType == "bit")
+        {
+            var s = TaxDebtCalculationEngine.Norm(rawVal.ToString());
+            return s is "1" or "true" or "بلی" or "بله";
+        }
+
+        var str = rawVal.ToString() ?? string.Empty;
+        if (meta.MaxLength.HasValue && meta.MaxLength.Value > 0 && str.Length > meta.MaxLength.Value)
+            str = str[..meta.MaxLength.Value];
+        return str;
     }
 
     public static SqlRowEditCapabilitiesDto EvaluateRowEditPermissions(

@@ -88,7 +88,7 @@ if ($UpdateOnly) {
             -o $tempBackendPublish
 
         $deployBackend = Join-Path $PSScriptRoot "deployment\backend"
-        $appFiles = Get-ChildItem -Path "$tempBackendPublish\*" -Include "TaxSummary*.dll", "TaxSummary*.exe", "TaxSummary*.deps.json", "TaxSummary*.runtimeconfig.json", "Microsoft.AspNetCore.Authentication.JwtBearer.dll", "Microsoft.IdentityModel*.dll", "appsettings*.json" -File
+        $appFiles = Get-ChildItem -Path "$tempBackendPublish\*" -Include "TaxSummary*.dll", "TaxSummary*.exe", "TaxSummary*.deps.json", "TaxSummary*.runtimeconfig.json", "Microsoft.AspNetCore.Authentication.JwtBearer.dll", "Microsoft.IdentityModel*.dll", "UglyToad.PdfPig*.dll", "appsettings*.json" -File
         foreach ($f in $appFiles) {
             Copy-Item $f.FullName -Destination $backendOut -Force
             if (Test-Path $deployBackend) {

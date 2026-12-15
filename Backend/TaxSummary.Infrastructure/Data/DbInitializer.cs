@@ -1529,6 +1529,74 @@ public static class DbInitializer
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ExternalSqlConnections_Name"" ON ""ExternalSqlConnections"" (""Name"");
                 CREATE INDEX IF NOT EXISTS ""IX_ExternalSqlConnections_CreatedByUserId"" ON ""ExternalSqlConnections"" (""CreatedByUserId"");
+
+                CREATE TABLE IF NOT EXISTS ""TaxStatementDossiers"" (
+                    ""Id"" TEXT NOT NULL CONSTRAINT ""PK_TaxStatementDossiers"" PRIMARY KEY,
+                    ""Title"" TEXT NOT NULL,
+                    ""TaxpayerName"" TEXT NOT NULL,
+                    ""NationalId"" TEXT NULL,
+                    ""EconomicCode"" TEXT NULL,
+                    ""TaxSource"" TEXT NULL,
+                    ""TaxOffice"" TEXT NULL,
+                    ""YearsSpan"" TEXT NULL,
+                    ""SourceType"" INTEGER NOT NULL,
+                    ""SourceFileName"" TEXT NULL,
+                    ""SqlConnectionId"" TEXT NULL,
+                    ""SqlSourceConfigJson"" TEXT NULL,
+                    ""TotalRowCount"" INTEGER NOT NULL DEFAULT 0,
+                    ""TotalDebit"" TEXT NOT NULL DEFAULT '0',
+                    ""TotalCredit"" TEXT NOT NULL DEFAULT '0',
+                    ""NetBalance"" TEXT NOT NULL DEFAULT '0',
+                    ""CalculatedPenaltyTotal"" TEXT NOT NULL DEFAULT '0',
+                    ""CreatedByUserId"" TEXT NULL,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NULL,
+                    CONSTRAINT ""FK_TaxStatementDossiers_Users_CreatedByUserId"" FOREIGN KEY (""CreatedByUserId"") REFERENCES ""Users"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE INDEX IF NOT EXISTS ""IX_TaxStatementDossiers_NationalId"" ON ""TaxStatementDossiers"" (""NationalId"");
+                CREATE INDEX IF NOT EXISTS ""IX_TaxStatementDossiers_CreatedAt"" ON ""TaxStatementDossiers"" (""CreatedAt"");
+
+                CREATE TABLE IF NOT EXISTS ""TaxStatementEntries"" (
+                    ""Id"" TEXT NOT NULL CONSTRAINT ""PK_TaxStatementEntries"" PRIMARY KEY,
+                    ""DossierId"" TEXT NOT NULL,
+                    ""RowOrder"" INTEGER NOT NULL,
+                    ""DebtType"" TEXT NOT NULL,
+                    ""TxnType"" TEXT NOT NULL,
+                    ""TaxYear"" TEXT NOT NULL,
+                    ""Period"" TEXT NOT NULL,
+                    ""Description"" TEXT NOT NULL,
+                    ""Entity"" TEXT NOT NULL,
+                    ""TxnId"" TEXT NOT NULL,
+                    ""ValueDate"" TEXT NOT NULL,
+                    ""ApplyDate"" TEXT NOT NULL,
+                    ""SettleMark"" TEXT NOT NULL,
+                    ""SettleDate"" TEXT NOT NULL,
+                    ""Direction"" TEXT NOT NULL,
+                    ""Amount"" TEXT NOT NULL DEFAULT '0',
+                    ""Debit"" TEXT NOT NULL DEFAULT '0',
+                    ""Credit"" TEXT NOT NULL DEFAULT '0',
+                    CONSTRAINT ""FK_TaxStatementEntries_TaxStatementDossiers_DossierId"" FOREIGN KEY (""DossierId"") REFERENCES ""TaxStatementDossiers"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS ""IX_TaxStatementEntries_DossierId_RowOrder"" ON ""TaxStatementEntries"" (""DossierId"", ""RowOrder"");
+
+                CREATE TABLE IF NOT EXISTS ""TaxSqlStatementSources"" (
+                    ""Id"" TEXT NOT NULL CONSTRAINT ""PK_TaxSqlStatementSources"" PRIMARY KEY,
+                    ""Title"" TEXT NOT NULL,
+                    ""ConnectionId"" TEXT NOT NULL,
+                    ""QueryMode"" TEXT NOT NULL,
+                    ""SchemaName"" TEXT NOT NULL,
+                    ""ObjectName"" TEXT NOT NULL,
+                    ""CustomSqlQuery"" TEXT NULL,
+                    ""ColumnMappingJson"" TEXT NOT NULL,
+                    ""CreatedByUserId"" TEXT NULL,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UpdatedAt"" TEXT NULL,
+                    CONSTRAINT ""FK_TaxSqlStatementSources_Users_CreatedByUserId"" FOREIGN KEY (""CreatedByUserId"") REFERENCES ""Users"" (""Id"") ON DELETE SET NULL
+                );
+                CREATE INDEX IF NOT EXISTS ""IX_TaxSqlStatementSources_ConnectionId"" ON ""TaxSqlStatementSources"" (""ConnectionId"");
+                CREATE INDEX IF NOT EXISTS ""IX_TaxSqlStatementSources_CreatedAt"" ON ""TaxSqlStatementSources"" (""CreatedAt"");
+
+                UPDATE ""MenuSettings"" SET ""Route"" = '/tax-debt/delete' WHERE ""MenuKey"" = 'action_tax_debt_delete' AND ""Route"" = '/tax-debt';
             ";
             await command.ExecuteNonQueryAsync();
 

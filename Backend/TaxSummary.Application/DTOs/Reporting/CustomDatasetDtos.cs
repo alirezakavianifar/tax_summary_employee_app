@@ -119,6 +119,16 @@ public class ReportViewSettingsDto
     public bool? ShowSqlSummaryTab { get; set; }
 
     /// <summary>
+    /// نمایش تب سلسله‌مراتبی تفکیک مودیان (نمای سه‌مرحله‌ای سنیم مشابه main5): true = فعال، false/null = غیرفعال
+    /// </summary>
+    public bool? ShowTaxpayerDrilldownTab { get; set; }
+
+    /// <summary>
+    /// پیکربندی نگاشت ستون‌ها و قوانین تفکیک برای نمای سه‌مرحله‌ای مودیان
+    /// </summary>
+    public TaxpayerDrilldownConfigDto? TaxpayerDrilldownConfig { get; set; }
+
+    /// <summary>
     /// نوع کارنامه ارزیابی عملکرد: "auto" | "auditor" | "decree" | "office" | "none"
     /// </summary>
     public string ActorMode { get; set; } = "auto";
@@ -127,6 +137,27 @@ public class ReportViewSettingsDto
     /// تنظیمات اختیاری ظاهر و جلوه‌های بصری کارت و جدول گزارش
     /// </summary>
     public ReportVisualSettingsDto? VisualSettings { get; set; }
+}
+
+public class TaxpayerDrilldownConfigDto
+{
+    public string? TinField { get; set; }
+    public string? TaxpayerNameField { get; set; }
+    public string? OfficeField { get; set; }
+    public string? TaxSourceField { get; set; }
+    public string? FiscalYearField { get; set; }
+    public string? PeriodField { get; set; }
+    public string? StatusField { get; set; }
+    public string? PrincipalBalanceField { get; set; }
+    public string? TotalBalanceField { get; set; }
+
+    public string GroupALabel { get; set; } = "قطعی صادر / ابلاغ شده";
+    public string GroupBLabel { get; set; } = "سایر وضعیت‌ها (دادرسی)";
+    public List<string> GroupAStatusKeywords { get; set; } = new() { "قطعی صادر شده", "قطعی ابلاغ شده" };
+
+    public List<string> SummaryColumns { get; set; } = new();
+    public List<string> GroupAColumns { get; set; } = new();
+    public List<string> GroupBColumns { get; set; } = new();
 }
 
 public class ReportVisualSettingsDto

@@ -122,6 +122,7 @@ public static class DependencyInjection
         services.AddScoped<TaxSummary.Application.Services.Reporting.IReportCategoryService, TaxSummary.Infrastructure.Services.Reporting.ReportCategoryService>();
         services.AddScoped<TaxSummary.Application.Services.Reporting.ICustomDatasetService, TaxSummary.Infrastructure.Services.Reporting.CustomDatasetService>();
         services.AddScoped<TaxSummary.Application.Services.Reporting.IPivotReportingService, TaxSummary.Infrastructure.Services.Reporting.PivotReportingService>();
+        services.AddScoped<TaxSummary.Application.Services.Reporting.ITaxpayerDrilldownService, TaxSummary.Infrastructure.Services.Reporting.TaxpayerDrilldownService>();
 
         // Persist Data Protection keys alongside the SQLite database so updates preserve encrypted credentials
         var keysDir = Path.Combine(Directory.GetCurrentDirectory(), "dataprotection-keys");
@@ -154,6 +155,14 @@ public static class DependencyInjection
 
         services.AddSingleton<TaxSummary.Infrastructure.Services.Reporting.SqlConnectionCredentialProtector>();
         services.AddScoped<TaxSummary.Application.Services.Reporting.ISqlServerReportService, TaxSummary.Infrastructure.Services.Reporting.SqlServerReportService>();
+
+        // Register Tax Debt & Statement Analysis Subsystem
+        services.AddScoped<ITaxDebtRepository, TaxDebtRepository>();
+        services.AddScoped<TaxSummary.Application.Services.TaxDebt.TaxDebtCalculationEngine>();
+        services.AddScoped<TaxSummary.Infrastructure.Services.TaxDebt.TaxStatementExcelParser>();
+        services.AddScoped<TaxSummary.Infrastructure.Services.TaxDebt.TaxStatementPdfParser>();
+        services.AddScoped<TaxSummary.Infrastructure.Services.TaxDebt.TaxDebtExcelExportService>();
+        services.AddScoped<TaxSummary.Application.Services.TaxDebt.ITaxDebtAnalysisService, TaxSummary.Infrastructure.Services.TaxDebt.TaxDebtAnalysisService>();
 
         return services;
     }

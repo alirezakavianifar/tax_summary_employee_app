@@ -127,6 +127,7 @@ export function ReportViewSettingsModal({
             onChange={setViewSettings}
             sourceKind={report.sourceKind || 'System'}
             accentColor="amber"
+            columns={report.columns || []}
           />
 
           {isAdmin && (

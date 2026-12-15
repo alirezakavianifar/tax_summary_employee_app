@@ -721,6 +721,7 @@ export function ReportTweakDrawer({
                 onChange={setViewSettings}
                 sourceKind={config?.sourceType === 'SqlServer' ? 'SqlServer' : 'Excel'}
                 accentColor="purple"
+                columns={columns}
               />
 
               {/* Quick Filters */}

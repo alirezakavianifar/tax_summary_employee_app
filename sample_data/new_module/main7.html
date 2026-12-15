@@ -1,0 +1,2721 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>داشبورد جامع مدیریت و تحلیل بدهی مالیاتی</title>
+<style>
+:root {
+  --bg: #f1f5f9;
+  --bg-mesh-1: rgba(30, 58, 138, 0.05);
+  --bg-mesh-2: rgba(13, 148, 136, 0.04);
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --surface-3: #f1f5f9;
+  --sidebar-hover: rgba(255, 255, 255, 0.07);
+  --sidebar-active: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --border-row: #e6ecf2;
+  --text: #0f172a;
+  --text-secondary: #334155;
+  --muted: #64748b;
+  --dim: #94a3b8;
+  --primary: #1d4ed8;
+  --primary-light: #3b82f6;
+  --primary-hover: #1e40af;
+  --primary-soft: #eff6ff;
+  --primary-border: #bfdbfe;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --danger-border: #fecaca;
+  --success: #059669;
+  --success-soft: #ecfdf5;
+  --success-border: #a7f3d0;
+  --amber: #d97706;
+  --amber-soft: #fffbeb;
+  --amber-border: #fde68a;
+  --teal: #0d9488;
+  --teal-soft: #f0fdfa;
+  --teal-border: #99f6e4;
+  --radius-xs: 8px;
+  --radius-sm: 11px;
+  --radius: 16px;
+  --radius-lg: 20px;
+  --shadow-xs: 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 4px 14px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 12px 30px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 22px 48px rgba(15, 23, 42, 0.16);
+  --font: 'Vazirmatn', 'IRANSans', 'Sahel', 'Samim', 'B Nazanin', 'Segoe UI', Tahoma, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: var(--font);
+  background: var(--bg);
+  background-image:
+    radial-gradient(circle at 12% 8%, var(--bg-mesh-1) 0%, transparent 45%),
+    radial-gradient(circle at 88% 12%, var(--bg-mesh-2) 0%, transparent 45%);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.75;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* App Shell Layout */
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+/* Executive Sidebar */
+.sidebar {
+  width: 272px;
+  background: linear-gradient(180deg, #090d16 0%, #0f172a 55%, #172554 100%);
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  flex-shrink: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: -8px 0 30px rgba(15, 23, 42, 0.14);
+  z-index: 50;
+}
+
+.sidebar-brand {
+  padding: 24px 22px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.brand-emblem {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.35);
+  color: #fff;
+  flex-shrink: 0;
+}
+.brand-title {
+  font-size: 15.5px;
+  font-weight: 800;
+  margin: 0;
+  line-height: 1.35;
+  color: #fff;
+}
+.brand-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.sidebar-section-label {
+  padding: 18px 22px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.3px;
+}
+
+.nav-menu {
+  padding: 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nav-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  padding: 12px 14px;
+  border-radius: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  text-align: right;
+}
+.nav-item:hover {
+  background: var(--sidebar-hover);
+  color: #fff;
+  transform: translateX(-2px);
+}
+.nav-item.active {
+  background: var(--sidebar-active);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(29, 78, 216, 0.35);
+}
+.nav-item-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.nav-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+.nav-item.active .nav-icon {
+  background: rgba(255, 255, 255, 0.2);
+}
+.nav-badge {
+  background: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+.nav-item.active .nav-badge {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+
+/* Sidebar Quick Summary Box */
+.sidebar-summary {
+  margin: auto 16px 16px;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sidebar-summary-title {
+  font-size: 11.5px;
+  color: #94a3b8;
+  font-weight: 600;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.offline-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #34d399;
+  font-size: 11px;
+  font-weight: 700;
+}
+.offline-dot::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+}
+.sidebar-stat {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  padding: 5px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+}
+.sidebar-stat:last-child { border-bottom: none; padding-bottom: 0; }
+.sidebar-stat span:first-child { color: #94a3b8; }
+.sidebar-stat span:last-child { font-weight: 800; color: #f8fafc; font-variant-numeric: tabular-nums; }
+
+.sidebar-footer {
+  padding: 14px 16px 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.btn-sidebar {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all 0.18s;
+}
+.btn-sidebar:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.btn-sidebar.accent {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  border-color: rgba(147, 197, 253, 0.4);
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+}
+.btn-sidebar.accent:hover {
+  filter: brightness(1.08);
+}
+
+/* Main Workspace */
+.main-area {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Top Glass Header */
+.topbar {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  padding: 15px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+.topbar-title-group {
+  display: flex;
+  flex-direction: column;
+}
+.topbar-breadcrumb {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.topbar-heading {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text);
+  margin: 0;
+}
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Content Stage */
+.stage {
+  padding: 24px 32px 64px;
+  max-width: 1480px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* Taxpayer Dossier Card */
+.dossier-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 22px;
+  overflow: hidden;
+  position: relative;
+}
+.dossier-top-strip {
+  height: 4px;
+  background: linear-gradient(90deg, #0f172a 0%, #1d4ed8 45%, #0d9488 80%, #d97706 100%);
+}
+.dossier-body {
+  padding: 18px 26px;
+  display: grid;
+  grid-template-columns: 2.1fr 1.2fr 1.7fr 1.1fr auto;
+  gap: 20px;
+  align-items: center;
+}
+.dossier-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border-right: 1px solid var(--border);
+  padding-right: 18px;
+}
+.dossier-field:first-child {
+  border-right: none;
+  padding-right: 0;
+}
+.dossier-lbl {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.dossier-val {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+.dossier-val[contenteditable="true"] {
+  background: var(--amber-soft);
+  outline: 1.5px dashed var(--amber);
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+
+/* Panel Container */
+.panel-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.panel-header {
+  padding: 18px 24px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.panel-header-title {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--text);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.panel-header-sub {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+/* Toolbar & Filters */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: flex-end;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 170px;
+}
+.field label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.field input,
+.field select {
+  width: 100%;
+  padding: 9px 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 13px;
+  background: var(--surface-2);
+  outline: none;
+  transition: all 0.18s;
+  color: var(--text);
+}
+.field input:hover,
+.field select:hover { border-color: #94a3b8; background: #fff; }
+.field input:focus,
+.field select:focus {
+  background: #fff;
+  border-color: var(--primary-light);
+  box-shadow: 0 0 0 3.5px rgba(59, 130, 246, 0.14);
+}
+.toolbar .spacer { flex: 1; }
+.toolbar .btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+.btn:active { transform: scale(0.98); }
+.btn-primary {
+  background: linear-gradient(135deg, #1e40af 0%, #2563eb 100%);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.24);
+}
+.btn-primary:hover {
+  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.32);
+}
+.btn-ghost {
+  background: var(--surface);
+  color: var(--text-secondary);
+  border-color: var(--border-strong);
+}
+.btn-ghost:hover {
+  background: var(--surface-2);
+  border-color: #94a3b8;
+  color: var(--text);
+}
+
+/* Legend Bar */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 11px 24px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  align-items: center;
+}
+.legend .item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.legend .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* Enhanced High-Readability Tables */
+.tbl-wrap {
+  overflow: auto;
+  max-height: 72vh;
+}
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+}
+thead th {
+  background: #e8eef6;
+  color: #1e293b;
+  font-weight: 800;
+  font-size: 12.5px;
+  padding: 15px 14px;
+  text-align: center;
+  border-bottom: 2px solid #cbd5e1;
+  border-left: 1px solid #dbe4ef;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  white-space: nowrap;
+}
+thead th:last-child { border-left: none; }
+
+tbody td {
+  padding: 14px 14px;
+  border-bottom: 1px solid var(--border-row);
+  border-left: 1px solid #f1f5f9;
+  text-align: center;
+  background: #ffffff;
+  color: var(--text);
+  transition: background 0.14s ease;
+  vertical-align: middle;
+}
+tbody td:last-child { border-left: none; }
+
+/* Subtle Zebra Striping for effortless row scanning */
+tbody tr.group-row:nth-of-type(even) td,
+tbody tr.data-row:nth-child(even) td {
+  background: #fafbfd;
+}
+
+tbody tr.group-row { cursor: pointer; }
+tbody tr.group-row:hover td,
+tbody tr.data-row:hover td {
+  background: #f1f6fd !important;
+}
+tbody tr.group-row.expanded td {
+  background: #eff6ff !important;
+  border-bottom: 1px solid #bfdbfe;
+}
+tbody tr.group-row.selected td {
+  background: #f5fbf7;
+}
+tbody tr.group-row.selected:nth-of-type(even) td {
+  background: #eef9f2;
+}
+tbody tr.group-row.selected:hover td {
+  background: #e3f5ea !important;
+}
+
+td.num {
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  padding-left: 18px;
+}
+td.name {
+  text-align: right;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.65;
+}
+td .sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 600;
+  margin-top: 6px;
+  direction: rtl;
+}
+td .sub .chip-off {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #dbeafe;
+  padding: 1px 8px;
+  border-radius: 6px;
+}
+td .sub .chip-pay {
+  background: #f0fdfa;
+  color: #0f766e;
+  border: 1px solid #ccfbf1;
+  padding: 1px 8px;
+  border-radius: 6px;
+}
+
+.expand-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  transition: all 0.2s ease;
+  color: #475569;
+  font-size: 10px;
+}
+.group-row:hover .expand-icon {
+  border-color: #93c5fd;
+  color: var(--primary);
+}
+.group-row.expanded .expand-icon {
+  transform: rotate(90deg);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+tfoot td {
+  background: #e8eef6;
+  font-weight: 800;
+  font-size: 14px;
+  padding: 16px 14px;
+  border-top: 2px solid #94a3b8;
+  border-left: 1px solid #dbe4ef;
+  text-align: center;
+  color: var(--text);
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+}
+tfoot td:last-child { border-left: none; }
+
+input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+/* Nested Detail Sub-Table */
+.detail-row td {
+  padding: 16px 22px;
+  background: #f4f7fb !important;
+  border-bottom: 2px solid #cbd5e1;
+}
+.detail-tbl {
+  width: 100%;
+  font-size: 13px;
+  margin: 0;
+  border-collapse: collapse;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  border: 1px solid #cbd5e1;
+}
+.detail-tbl thead th {
+  background: #dce5f0;
+  color: #1e293b;
+  padding: 11px 10px;
+  font-size: 12px;
+  border-bottom: 1.5px solid #cbd5e1;
+  border-left: 1px solid #cbd5e1;
+  position: static;
+}
+.detail-tbl tbody td {
+  padding: 10px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  border-left: 1px solid #f1f5f9;
+  text-align: center;
+  background: #ffffff !important;
+}
+.detail-tbl tbody tr:nth-child(even) td {
+  background: #f9fbfd !important;
+}
+.detail-tbl tbody tr:hover td {
+  background: #eff6ff !important;
+}
+.detail-tbl .amt {
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 700;
+  padding-left: 14px;
+}
+.detail-tbl .desc {
+  text-align: right;
+  max-width: 360px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+/* Badges / Tags */
+.tag {
+  display: inline-block;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tag.dr { background: var(--danger-soft); color: #b91c1c; border: 1px solid var(--danger-border); }
+.tag.cr { background: var(--success-soft); color: #047857; border: 1px solid var(--success-border); }
+.tag.off { background: var(--primary-soft); color: #1d4ed8; border: 1px solid var(--primary-border); }
+.tag.pay { background: var(--teal-soft); color: #0f766e; border: 1px solid var(--teal-border); }
+.tag.pen { background: var(--amber-soft); color: #92400e; border: 1px solid var(--amber-border); }
+
+/* Year Summary Cards Grid */
+.year-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 18px;
+  padding: 24px;
+}
+.year-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  box-shadow: var(--shadow-xs);
+  transition: all 0.2s ease;
+  position: relative;
+  overflow: hidden;
+}
+.year-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3.5px;
+  background: linear-gradient(90deg, var(--primary), var(--teal));
+  opacity: 0.8;
+}
+.year-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--primary-border);
+  box-shadow: var(--shadow-md);
+}
+.year-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.year-card-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+}
+.year-card-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  padding: 6px 0;
+}
+.year-card-row span:first-child { color: var(--muted); font-weight: 600; }
+.year-card-row span:last-child { font-weight: 800; font-variant-numeric: tabular-nums; direction: ltr; }
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(9, 13, 22, 0.6);
+  backdrop-filter: blur(5px);
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.modal-box {
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  max-width: 560px;
+  width: 100%;
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  animation: popIn 0.2s ease-out;
+}
+@keyframes popIn {
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.modal-head {
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.modal-head h3 { margin: 0; font-size: 16px; font-weight: 800; }
+.modal-body { padding: 24px; }
+.drop-zone {
+  border: 2px dashed #94a3b8;
+  border-radius: var(--radius);
+  padding: 40px 20px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: var(--surface-2);
+  display: block;
+}
+.drop-zone:hover, .drop-zone.hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.drop-zone .icon-wrap {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 12px;
+  border-radius: 15px;
+  background: #fff;
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary);
+  box-shadow: var(--shadow-xs);
+}
+.status-bar {
+  padding: 12px 16px;
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+  border-radius: 10px;
+  color: #065f46;
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 14px;
+}
+.status-bar.error {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: #991b1b;
+}
+
+.empty {
+  padding: 54px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.empty .icon { font-size: 40px; margin-bottom: 8px; opacity: 0.6; }
+.hidden { display: none !important; }
+
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%) translateY(20px);
+  background: #0f172a;
+  color: #fff;
+  padding: 12px 24px;
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  z-index: 1000;
+  opacity: 0;
+  transition: all 0.25s ease;
+  font-weight: 600;
+  font-size: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.warn { background: #b45309; }
+
+/* Print Styles */
+@media print {
+  .sidebar, .topbar, .toolbar, .btn, input[type="checkbox"], .toast { display: none !important; }
+  body { background: #fff; }
+  .stage { padding: 0; max-width: 100%; }
+  .panel-card, .dossier-card { box-shadow: none; border: 1px solid #cbd5e1; }
+  .tbl-wrap { max-height: none; overflow: visible; }
+}
+
+/* Responsive */
+@media (max-width: 1220px) {
+  .dossier-body { grid-template-columns: 1fr 1fr; }
+  .dossier-field:nth-child(3) { border-right: none; padding-right: 0; }
+}
+@media (max-width: 920px) {
+  .app-shell { flex-direction: column; }
+  .sidebar {
+    width: 100%;
+    height: auto;
+    position: static;
+    border-left: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .sidebar-summary { display: none; }
+  .nav-menu { flex-direction: row; overflow-x: auto; padding-bottom: 12px; }
+  .nav-item { width: auto; white-space: nowrap; }
+  .sidebar-footer { flex-direction: row; }
+  .stage { padding: 18px; }
+  .topbar { padding: 14px 18px; }
+}
+@media (max-width: 600px) {
+  .dossier-body { grid-template-columns: 1fr; }
+  .dossier-field { border-right: none; padding-right: 0; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+  .dossier-field:last-of-type { border-bottom: none; padding-bottom: 0; }
+}
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+  <!-- Right Executive Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-emblem">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+      </div>
+      <div>
+        <h1 class="brand-title">میزکار صورت وضعیت مالیاتی</h1>
+        <div class="brand-sub">تحلیل، تجمیع و محاسبه جرایم</div>
+      </div>
+    </div>
+
+    <div class="sidebar-section-label">بخش‌های گزارش</div>
+    <nav class="nav-menu">
+      <button class="nav-item active" data-tab="groups">
+        <span class="nav-item-left"><span class="nav-icon">📋</span><span>گزارش تجمیعی و گروه‌بندی</span></span>
+        <span class="nav-badge" id="tabCountGroups">۰</span>
+      </button>
+      <button class="nav-item" data-tab="years">
+        <span class="nav-item-left"><span class="nav-icon">📅</span><span>تفکیک عملکرد سنوات</span></span>
+        <span class="nav-badge" id="tabCountYears">۰</span>
+      </button>
+      <button class="nav-item" data-tab="penalty">
+        <span class="nav-item-left"><span class="nav-icon">⏱</span><span>محاسبه جریمه دیرکرد</span></span>
+        <span class="nav-badge" id="tabCountPen">۰</span>
+      </button>
+      <button class="nav-item" data-tab="allrows">
+        <span class="nav-item-left"><span class="nav-icon">📑</span><span>ریز کل تراکنش‌ها</span></span>
+        <span class="nav-badge" id="tabCountAll">۰</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-summary">
+      <div class="sidebar-summary-title">
+        <span>وضعیت پرونده</span>
+        <span class="offline-dot">آفلاین</span>
+      </div>
+      <div class="sidebar-stat"><span>کل ردیف‌های پرونده:</span><span id="sideTotalRows">۰</span></div>
+      <div class="sidebar-stat"><span>تعداد سنوات:</span><span id="sideTotalYears">۰</span></div>
+      <div class="sidebar-stat"><span>ردیف‌های مشمول جریمه:</span><span id="sideTotalPen">۰</span></div>
+    </div>
+
+    <div class="sidebar-footer">
+      <button class="btn-sidebar accent" id="openUploadModalBtn">📂 بارگذاری فایل جدید</button>
+      <button class="btn-sidebar" onclick="window.print()">🖨 چاپ رسمی گزارش</button>
+    </div>
+  </aside>
+
+  <!-- Fluid Main Workspace -->
+  <div class="main-area">
+    <header class="topbar">
+      <div class="topbar-title-group">
+        <span class="topbar-breadcrumb" id="viewBreadcrumb">داشبورد مالیاتی / گزارش تجمیعی و گروه‌بندی</span>
+        <h2 class="topbar-heading" id="viewHeading">صورت وضعیت جامع بدهی‌ها و بستانکاری‌های مالیاتی</h2>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-ghost" id="editIdentityBtn">✏️ ویرایش مشخصات پرونده</button>
+        <button class="btn btn-primary" id="quickExportTopBtn">⬇ خروجی اکسل کامل</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <!-- Taxpayer Dossier Card -->
+      <section class="dossier-card">
+        <div class="dossier-top-strip"></div>
+        <div class="dossier-body">
+          <div class="dossier-field">
+            <span class="dossier-lbl">🏢 نام شرکت / مؤدی مالیاتی</span>
+            <span class="dossier-val" id="idNameVal">— (بدون فایل) —</span>
+          </div>
+          <div class="dossier-field">
+            <span class="dossier-lbl">🆔 شناسه / شماره ملی</span>
+            <span class="dossier-val" id="idCodeVal">—</span>
+          </div>
+          <div class="dossier-field">
+            <span class="dossier-lbl">📂 منبع مالیاتی</span>
+            <span class="dossier-val" id="idSourceVal">—</span>
+          </div>
+          <div class="dossier-field">
+            <span class="dossier-lbl">🗓 بازه سنوات پرونده</span>
+            <span class="dossier-val" id="idYearsSpan">—</span>
+          </div>
+          <div style="display:flex;justify-content:flex-end">
+            <span class="tag pen" id="fileStatusBadge" style="padding:5px 12px;font-size:11.5px">در انتظار بارگذاری فایل اکسل</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Empty State Onboarding Card -->
+      <section class="panel-card" id="emptyOnboardingCard" style="margin-bottom:24px;border:2px dashed var(--primary-border);background:linear-gradient(180deg,#ffffff 0%,#f8fafc 100%)">
+        <div style="padding:54px 28px;text-align:center;max-width:640px;margin:0 auto">
+          <div style="width:74px;height:74px;margin:0 auto 18px;border-radius:20px;background:var(--primary-soft);border:1px solid var(--primary-border);display:flex;align-items:center;justify-content:center;color:var(--primary);box-shadow:var(--shadow-sm)">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </div>
+          <h3 style="margin:0 0 10px;font-size:19px;font-weight:800;color:var(--text)">لطفاً فایل اکسل صورت وضعیت مالیاتی را بارگذاری کنید</h3>
+          <p style="margin:0 0 22px;font-size:13.5px;color:var(--muted);line-height:1.8">
+            در حال حاضر هیچ داده‌ای بارگذاری نشده است. برای مشاهده تراز بدهی‌ها، تهاترها، تفکیک سنوات و محاسبه خودکار جریمه دیرکرد، فایل اکسل (<b>.xlsx</b>) یا <b>.csv</b> خود را انتخاب کنید.
+          </p>
+          <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+            <label for="file" class="btn btn-primary" style="padding:12px 26px;font-size:14px;border-radius:12px;cursor:pointer">
+              📂 انتخاب و بارگذاری فایل اکسل
+            </label>
+          </div>
+          <div style="margin-top:16px;font-size:12px;color:var(--dim)">
+            پردازش ۱۰۰٪ آفلاین در مرورگر انجام می‌شود و هیچ اطلاعاتی به اینترنت ارسال نمی‌گردد.
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 1: Grouped Report -->
+      <section class="panel-card hidden" id="tab-groups">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-header-title">📋 گزارش تجمیعی و گروه‌بندی بدهی‌ها</h3>
+            <div class="panel-header-sub">امکان تجمیع بر اساس نوع بدهی، نوع تراکنش، سال مالیاتی و مشاهده ریز اسناد هر گروه</div>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="field">
+            <label>گروه‌بندی بر اساس</label>
+            <select id="groupBy">
+              <option value="debtType">نوع بدهی</option>
+              <option value="debtType+txnType">نوع بدهی + نوع تراکنش</option>
+              <option value="year+debtType">سال مالیاتی + نوع بدهی</option>
+              <option value="txnType">نوع تراکنش</option>
+              <option value="desc">شرح پرداخت</option>
+              <option value="period">دوره زمانی</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>فیلتر سال مالیاتی</label>
+            <select id="yearFilter"><option value="">همه سنوات</option></select>
+          </div>
+          <div class="field">
+            <label>جست‌وجو در گروه‌ها</label>
+            <input type="text" id="search" placeholder="بخشی از عنوان را بنویسید..." />
+          </div>
+          <div class="field">
+            <label>مرتب‌سازی</label>
+            <select id="sortBy">
+              <option value="customOrder">ترتیب استاندارد (مالیات، عوارض، هزینه رسیدگی...)</option>
+              <option value="netDesc">مانده خالص (بیشترین بدهی)</option>
+              <option value="netAsc">مانده خالص (کمترین / بستانکار)</option>
+              <option value="debitDesc">جمع بدهکاری (نزولی)</option>
+              <option value="creditDesc">جمع بستانکاری (نزولی)</option>
+              <option value="name">عنوان (الفبایی)</option>
+            </select>
+          </div>
+          <div class="spacer"></div>
+          <div class="btns">
+            <button class="btn btn-ghost" id="selAll">☑ انتخاب همه</button>
+            <button class="btn btn-ghost" id="selNone">☐ حذف انتخاب</button>
+            <button class="btn btn-primary" id="export">⬇ خروجی اکسل</button>
+          </div>
+        </div>
+
+        <div class="legend">
+          <div class="item"><span class="dot" style="background:var(--danger)"></span><span>بدهکاری (اصل مالیات و جرایم)</span></div>
+          <div class="item"><span class="dot" style="background:#2563eb"></span><span>تهاتر شده (تخصیص مجدد / تعدیلات)</span></div>
+          <div class="item"><span class="dot" style="background:var(--teal)"></span><span>پرداختی تسویه‌شده (انتقال بانکی / پرداخت خارجی)</span></div>
+          <div class="item" style="margin-right:auto;color:var(--text);font-weight:700">💡 برای مشاهده ریز تراکنش‌های هر گروه، روی ردیف آن کلیک کنید</div>
+        </div>
+
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:46px"></th>
+                <th style="width:54px">ردیف</th>
+                <th id="grpHead">نوع بدهی</th>
+                <th style="width:95px">تعداد سند</th>
+                <th style="width:190px">جمع بدهکاری (ریال)</th>
+                <th style="width:230px">جمع بستانکاری (ریال)</th>
+                <th style="width:190px">مانده خالص (ریال)</th>
+                <th style="width:140px">آخرین پرداخت/اعمال</th>
+                <th style="width:48px"><input type="checkbox" id="chkAll" /></th>
+              </tr>
+            </thead>
+            <tbody id="tbody"></tbody>
+            <tfoot id="tfoot"></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 2: Yearly Summary -->
+      <section class="panel-card hidden" id="tab-years">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-header-title">📅 تفکیک عملکرد سنوات مالیاتی</h3>
+            <div class="panel-header-sub">مقایسه جمع بدهکاری، تهاتر، پرداختی و مانده خالص به تفکیک هر سال مالیاتی</div>
+          </div>
+        </div>
+        <div class="year-cards" id="yearCardsGrid"></div>
+      </section>
+
+      <!-- VIEW 3: Penalty Calculator -->
+      <section class="panel-card hidden" id="tab-penalty">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-header-title">⏱ محاسبه خودکار جریمه دیرکرد پرداخت</h3>
+            <div class="panel-header-sub">محاسبه روزشمار از تاریخ ارزش ارزیابی تا تاریخ اولین بستانکاری با تفکیک ماه‌به‌ماه</div>
+          </div>
+          <button class="btn btn-primary" id="penExport">⬇ خروجی اکسل جریمه</button>
+        </div>
+        <div class="toolbar">
+          <div class="field"><label>سال مالیاتی</label><select id="penYearFilter"><option value="">همه سنوات</option></select></div>
+          <div class="field"><label>دوره مالیاتی</label><select id="penPeriodFilter"><option value="">همه دوره‌ها</option></select></div>
+          <div class="spacer"></div>
+          <div style="font-size:12.5px;color:var(--muted);font-weight:600">
+            نرخ: ماده ۱۹۰ ق.م.م <b>۲/۵٪ ماهانه</b> · ارزش افزوده <b>۲٪ ماهانه</b>
+          </div>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:54px">ردیف</th>
+                <th style="width:85px">سال مالیاتی</th>
+                <th style="width:70px">دوره</th>
+                <th>نوع بدهی</th>
+                <th style="width:185px">مبلغ ارزیابی (ریال)</th>
+                <th style="width:125px">تاریخ ارزش ارزیابی</th>
+                <th style="width:130px">تاریخ اولین بستانکاری</th>
+                <th style="width:125px">مدت تأخیر</th>
+                <th style="width:170px">نرخ ماهانه</th>
+                <th style="width:185px">جریمه محاسبه‌شده (ریال)</th>
+                <th style="width:105px">جزئیات ماه‌ها</th>
+              </tr>
+            </thead>
+            <tbody id="penTbody"></tbody>
+            <tfoot id="penTfoot"></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 4: All Transactions -->
+      <section class="panel-card hidden" id="tab-allrows">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-header-title">📑 جدول کامل ریز تراکنش‌های پرونده</h3>
+            <div class="panel-header-sub">جستجو و فیلتر پیشرفته روی تک‌تک ردیف‌های صورت وضعیت</div>
+          </div>
+          <button class="btn btn-primary" id="exportAllBtn">⬇ خروجی اکسل کل ردیف‌ها</button>
+        </div>
+        <div class="toolbar">
+          <div class="field"><label>سال مالیاتی</label><select id="allYearFilter"><option value="">همه سنوات</option></select></div>
+          <div class="field"><label>نوع تراکنش</label><select id="allTxnFilter"><option value="">همه انواع</option></select></div>
+          <div class="field"><label>ماهیت</label>
+            <select id="allDirFilter">
+              <option value="">همه (بدهکاری و بستانکاری)</option>
+              <option value="debit">فقط بدهکاری</option>
+              <option value="credit">فقط بستانکاری</option>
+            </select>
+          </div>
+          <div class="field" style="min-width:230px"><label>جستجو در شرح یا نوع بدهی</label><input type="text" id="allSearch" placeholder="عبارت مورد نظر..." /></div>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:52px">ردیف</th>
+                <th style="width:75px">سال</th>
+                <th style="width:65px">دوره</th>
+                <th>نوع بدهی</th>
+                <th style="width:135px">نوع تراکنش</th>
+                <th style="width:95px">ماهیت</th>
+                <th style="width:90px">دسته</th>
+                <th style="width:175px">مبلغ (ریال)</th>
+                <th style="width:115px">تاریخ ارزش</th>
+                <th style="width:115px">تاریخ اعمال</th>
+                <th style="width:115px">تاریخ تسویه</th>
+                <th>شرح پرداخت</th>
+              </tr>
+            </thead>
+            <tbody id="allTbody"></tbody>
+            <tfoot id="allTfoot"></tfoot>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Upload Modal -->
+<div class="modal-backdrop hidden" id="uploadModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3>📂 بارگذاری فایل اکسل / CSV جدید</h3>
+      <button class="btn btn-ghost" id="closeUploadModalBtn" style="padding:6px 12px">✕ بستن</button>
+    </div>
+    <div class="modal-body">
+      <label class="drop-zone" id="drop" for="file">
+        <div class="icon-wrap">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        </div>
+        <div style="font-weight:800;font-size:15px;margin-bottom:5px">فایل صورت وضعیت را اینجا رها کنید یا کلیک کنید</div>
+        <div style="color:var(--muted);font-size:12.5px">فرمت‌های پشتیبانی‌شده: xlsx ، csv</div>
+        <input type="file" id="file" accept=".xlsx,.csv" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;z-index:-1" />
+      </label>
+      <div id="status"></div>
+      <div style="margin-top:16px;display:flex;justify-content:space-between;align-items:center">
+        <button class="btn btn-ghost" id="clearAllDataBtn" style="font-size:12px">🗑 پاک‌سازی کامل داده‌ها</button>
+        <span style="font-size:11.5px;color:var(--muted)">پردازش ۱۰۰٪ آفلاین در مرورگر</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+
+const INITIAL_DATA = [];
+
+/* ============================================================
+   ابزارهای کمکی و فرمت‌دهی
+   ============================================================ */
+const FA = '۰۱۲۳۴۵۶۷۸۹';
+const toFa = s => String(s ?? '').replace(/[0-9]/g, d => FA[d]);
+const toEn = s => String(s ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+const ceilNum = n => Math.ceil(Number(n) || 0);
+const fmtNum = n => toFa(ceilNum(n).toLocaleString('en-US', { maximumFractionDigits: 0 }));
+const fmtDate = d => { if (!d || d === '-' || d === '') return '—'; return toFa(String(d).trim().replace(/-/g, '/')); };
+const norm = s => String(s ?? '').replace(/[\u200c\u200e\u200f\u202a-\u202e]/g, '').replace(/\s+/g, ' ').trim().replace(/ي/g, 'ی').replace(/ك/g, 'ک');
+const escHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const escXml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+const $ = id => document.getElementById(id);
+
+function parseNum(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : 0;
+  if (v === null || v === undefined || v === '') return 0;
+  let s = String(v).trim();
+  s = s.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+  s = s.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  s = s.replace(/[,٬،\s\u00a0]/g, '');
+  const n = parseFloat(s);
+  return isNaN(n) ? 0 : n;
+}
+
+function toast(msg, warn) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (warn ? ' warn' : '');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { t.className = 'toast' + (warn ? ' warn' : ''); }, 2400);
+}
+
+/* ============================================================
+   محاسبات تاریخ شمسی
+   ============================================================ */
+const PERSIAN_MONTH_DAYS = [31, 31, 31, 31, 31, 31, 30, 30, 30, 30, 30, 29];
+
+function parseJalali(str) {
+  if (!str || str === '-' || str === '—') return null;
+  const s = toEn(String(str)).replace(/\//g, '-').replace(/[^\d-]/g, '');
+  const parts = s.split('-').filter(x => x).map(Number);
+  if (parts.length < 3 || parts.some(isNaN)) return null;
+  if (parts[0] < 1200 || parts[0] > 1600) return null;
+  if (parts[1] < 1 || parts[1] > 12) return null;
+  if (parts[2] < 1 || parts[2] > 31) return null;
+  return { y: parts[0], m: parts[1], d: parts[2] };
+}
+
+function formatJalali(jd) {
+  return `${jd.y}/${String(jd.m).padStart(2, '0')}/${String(jd.d).padStart(2, '0')}`;
+}
+
+function addDays(jd, days) {
+  let { y, m, d } = jd;
+  let remaining = days;
+  while (remaining > 0) {
+    const monthLen = PERSIAN_MONTH_DAYS[m - 1];
+    if (d + remaining <= monthLen) { d += remaining; remaining = 0; }
+    else {
+      remaining -= (monthLen - d + 1);
+      d = 1;
+      m++;
+      if (m > 12) { m = 1; y++; }
+    }
+  }
+  return { y, m, d };
+}
+
+function diffDaysJalali(a, b) {
+  let days = 0;
+  let cur = { ...a };
+  while (cur.y < b.y || (cur.y === b.y && cur.m < b.m) || (cur.y === b.y && cur.m === b.m && cur.d < b.d)) {
+    const step = 30;
+    const next = addDays(cur, step);
+    if (next.y > b.y || (next.y === b.y && next.m > b.m) || (next.y === b.y && next.m === b.m && next.d > b.d)) {
+      cur = addDays(cur, 1);
+      days++;
+    } else {
+      cur = next;
+      days += step;
+    }
+    if (days > 100000) break;
+  }
+  return Math.max(0, days);
+}
+
+function getTodayJalali() {
+  try {
+    const fmt = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit' });
+    const parts = fmt.formatToParts(new Date());
+    const y = parseInt(parts.find(p => p.type === 'year').value, 10);
+    const m = parseInt(parts.find(p => p.type === 'month').value, 10);
+    const d = parseInt(parts.find(p => p.type === 'day').value, 10);
+    if (y && m && d) return { y, m, d };
+  } catch (e) {}
+  return { y: 1405, m: 9, d: 23 };
+}
+
+/* ============================================================
+   ساخت فایل اکسل XLSX حرفه‌ای و استایل‌دار (OOXML + styles.xml)
+   ============================================================ */
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[i] = c; } return t; })();
+function crc32(bytes) { let crc = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) crc = CRC_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8); return (crc ^ 0xFFFFFFFF) >>> 0; }
+function buildZip(files) {
+  const enc = new TextEncoder(); const locals = [], centrals = []; let offset = 0;
+  files.forEach(f => {
+    const name = enc.encode(f.name); const data = f.data; const crc = crc32(data); const size = data.length;
+    const lh = new Uint8Array(30 + name.length); const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(6, 0x0800, true); lv.setUint16(8, 0, true); lv.setUint16(10, 0, true); lv.setUint16(12, 0, true);
+    lv.setUint32(14, crc, true); lv.setUint32(18, size, true); lv.setUint32(22, size, true); lv.setUint16(26, name.length, true); lv.setUint16(28, 0, true);
+    lh.set(name, 30); locals.push(lh, data);
+    const cd = new Uint8Array(46 + name.length); const cv = new DataView(cd.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true); cv.setUint16(12, 0, true); cv.setUint16(14, 0, true);
+    cv.setUint32(16, crc, true); cv.setUint32(20, size, true); cv.setUint32(24, size, true); cv.setUint16(28, name.length, true);
+    cv.setUint16(30, 0, true); cv.setUint16(32, 0, true); cv.setUint16(34, 0, true); cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true); cv.setUint32(42, offset, true);
+    cd.set(name, 46); centrals.push(cd);
+    offset += lh.length + size;
+  });
+  const centralSize = centrals.reduce((a, b) => a + b.length, 0);
+  const eocd = new Uint8Array(22); const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true);
+  ev.setUint32(12, centralSize, true); ev.setUint32(16, offset, true);
+  const total = offset + centralSize + 22; const out = new Uint8Array(total);
+  let p = 0; locals.forEach(b => { out.set(b, p); p += b.length; }); centrals.forEach(b => { out.set(b, p); p += b.length; }); out.set(eocd, p);
+  return out;
+}
+function colRef(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+function safeSheetName(name) { return String(name || 'Sheet').replace(/[:\\\/\?\*\[\]]/g, '_').slice(0, 31); }
+
+/*
+  Style Indices in xl/styles.xml:
+  0: Default text (Tahoma 10, right/center)
+  1: Title Banner (Dark Navy #0F172A fill, White bold 13pt, right-aligned)
+  2: Meta Label (Soft slate #F1F5F9 fill, Bold #1E293B, thin border, right-aligned)
+  3: Meta Value (White fill, #0F172A, thin border, right-aligned)
+  4: Table Header (Navy-Blue #1E3A8A fill, White bold 10pt, centered, wrapText, borders)
+  5: Data Cell Text (White fill, #0F172A, thin border, right-aligned, wrapText)
+  6: Data Cell Center (White fill, #334155, thin border, center-aligned)
+  7: Data Cell Number #,##0 (White fill, #0F172A, thin border, left-aligned, #,##0)
+  8: Zebra Data Cell Text (#F8FAFC fill, #0F172A, thin border, right-aligned, wrapText)
+  9: Zebra Data Cell Center (#F8FAFC fill, #334155, thin border, center-aligned)
+  10: Zebra Data Cell Number #,##0 (#F8FAFC fill, #0F172A, thin border, left-aligned, #,##0)
+  11: Total Row Text (#E2E8F0 fill, Bold #0F172A, medium top/bottom border, right-aligned)
+  12: Total Row Center (#E2E8F0 fill, Bold #0F172A, medium top/bottom border, center-aligned)
+  13: Total Row Number #,##0 (#E2E8F0 fill, Bold #0F172A, medium top/bottom border, left-aligned, #,##0)
+  14: Debit Number (#FFF1F2 fill, Bold #BE123C, thin border, #,##0)
+  15: Credit/Teal Number (#F0FDFA fill, Bold #0F766E, thin border, #,##0)
+*/
+function stylesXml() {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <numFmts count="1">
+    <numFmt numFmtId="164" formatCode="#,##0"/>
+  </numFmts>
+  <fonts count="6">
+    <font><sz val="10"/><color rgb="FF0F172A"/><name val="Tahoma"/></font>
+    <font><b/><sz val="13"/><color rgb="FFFFFFFF"/><name val="Tahoma"/></font>
+    <font><b/><sz val="10"/><color rgb="FF1E293B"/><name val="Tahoma"/></font>
+    <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Tahoma"/></font>
+    <font><b/><sz val="10"/><color rgb="FFBE123C"/><name val="Tahoma"/></font>
+    <font><b/><sz val="10"/><color rgb="FF0F766E"/><name val="Tahoma"/></font>
+  </fonts>
+  <fills count="8">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF0F172A"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF1E3A8A"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFFF1F2"/></patternFill></fill>
+  </fills>
+  <borders count="4">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border>
+      <left style="thin"><color rgb="FFCBD5E1"/></left>
+      <right style="thin"><color rgb="FFCBD5E1"/></right>
+      <top style="thin"><color rgb="FFCBD5E1"/></top>
+      <bottom style="thin"><color rgb="FFCBD5E1"/></bottom>
+    </border>
+    <border>
+      <left style="thin"><color rgb="FF94A3B8"/></left>
+      <right style="thin"><color rgb="FF94A3B8"/></right>
+      <top style="medium"><color rgb="FF475569"/></top>
+      <bottom style="double"><color rgb="FF0F172A"/></bottom>
+    </border>
+    <border>
+      <left style="thin"><color rgb="FF1E3A8A"/></left>
+      <right style="thin"><color rgb="FF1E3A8A"/></right>
+      <top style="thin"><color rgb="FF1E3A8A"/></top>
+      <bottom style="medium"><color rgb="FF0F172A"/></bottom>
+    </border>
+  </borders>
+  <cellStyleXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+  </cellStyleXfs>
+  <cellXfs count="16">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"><alignment horizontal="right" vertical="center" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="right" vertical="center" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="4" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
+    <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="5" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="5" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
+    <xf numFmtId="164" fontId="0" fillId="5" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="6" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="6" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
+    <xf numFmtId="164" fontId="2" fillId="6" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="164" fontId="4" fillId="7" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="164" fontId="5" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+  </cellXfs>
+</styleSheet>`;
+}
+
+/*
+  Structured Sheet Definition:
+  {
+    name: string,
+    title?: string,
+    meta?: Array<[label, value]>,
+    headers: string[],
+    colAligns?: Array<'text'|'center'|'num'>,
+    rows: Array<Array<string|number>>,
+    totalRow?: Array<string|number>,
+    cols: number[]
+  }
+*/
+function styledSheetXml(s) {
+  let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  x += '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">';
+  x += '<sheetViews><sheetView rightToLeft="1" showGridLines="1" workbookViewId="0"/></sheetViews>';
+  if (s.cols && s.cols.length) {
+    x += '<cols>';
+    s.cols.forEach((w, i) => { x += `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`; });
+    x += '</cols>';
+  }
+  x += '<sheetData>';
+  let rIdx = 1;
+  const merges = [];
+  const totalCols = Math.max(s.headers.length, (s.cols || []).length, 1);
+
+  // Title banner
+  if (s.title) {
+    x += `<row r="${rIdx}" ht="30" customHeight="1">`;
+    for (let c = 0; c < totalCols; c++) {
+      const addr = colRef(c + 1) + rIdx;
+      if (c === 0) x += `<c r="${addr}" s="1" t="inlineStr"><is><t xml:space="preserve">${escXml(s.title)}</t></is></c>`;
+      else x += `<c r="${addr}" s="1"/>`;
+    }
+    x += '</row>';
+    if (totalCols > 1) merges.push(`A${rIdx}:${colRef(totalCols)}${rIdx}`);
+    rIdx++;
+  }
+
+  // Metadata rows
+  if (s.meta && s.meta.length) {
+    s.meta.forEach(([k, v]) => {
+      x += `<row r="${rIdx}" ht="22" customHeight="1">`;
+      x += `<c r="A${rIdx}" s="2" t="inlineStr"><is><t xml:space="preserve">${escXml(k)}</t></is></c>`;
+      const endCol = Math.min(totalCols, 4);
+      for (let c = 1; c < endCol; c++) {
+        const addr = colRef(c + 1) + rIdx;
+        if (c === 1) x += `<c r="${addr}" s="3" t="inlineStr"><is><t xml:space="preserve">${escXml(v)}</t></is></c>`;
+        else x += `<c r="${addr}" s="3"/>`;
+      }
+      if (endCol > 2) merges.push(`B${rIdx}:${colRef(endCol)}${rIdx}`);
+      x += '</row>';
+      rIdx++;
+    });
+    // Blank spacer row
+    x += `<row r="${rIdx}" ht="10" customHeight="1"/>`;
+    rIdx++;
+  }
+
+  // Table Headers
+  x += `<row r="${rIdx}" ht="28" customHeight="1">`;
+  s.headers.forEach((h, ci) => {
+    const addr = colRef(ci + 1) + rIdx;
+    x += `<c r="${addr}" s="4" t="inlineStr"><is><t xml:space="preserve">${escXml(h)}</t></is></c>`;
+  });
+  x += '</row>';
+  rIdx++;
+
+  // Data Rows
+  s.rows.forEach((row, ri) => {
+    const isEven = ri % 2 === 1;
+    x += `<row r="${rIdx}" ht="22" customHeight="1">`;
+    row.forEach((cell, ci) => {
+      const addr = colRef(ci + 1) + rIdx;
+      const align = (s.colAligns && s.colAligns[ci]) || (typeof cell === 'number' ? 'num' : 'center');
+      let styleId = isEven ? 9 : 6;
+      if (align === 'text') styleId = isEven ? 8 : 5;
+      else if (align === 'num') styleId = isEven ? 10 : 7;
+
+      if (cell === null || cell === undefined || cell === '') {
+        x += `<c r="${addr}" s="${styleId}"/>`;
+      } else if (typeof cell === 'number' && isFinite(cell)) {
+        x += `<c r="${addr}" s="${styleId}" t="n"><v>${Math.round(cell)}</v></c>`;
+      } else {
+        x += `<c r="${addr}" s="${styleId}" t="inlineStr"><is><t xml:space="preserve">${escXml(cell)}</t></is></c>`;
+      }
+    });
+    x += '</row>';
+    rIdx++;
+  });
+
+  // Total Row
+  if (s.totalRow && s.totalRow.length) {
+    x += `<row r="${rIdx}" ht="26" customHeight="1">`;
+    s.totalRow.forEach((cell, ci) => {
+      const addr = colRef(ci + 1) + rIdx;
+      const align = (s.colAligns && s.colAligns[ci]) || (typeof cell === 'number' ? 'num' : 'center');
+      let styleId = 12;
+      if (align === 'text') styleId = 11;
+      else if (align === 'num') styleId = 13;
+
+      if (cell === null || cell === undefined || cell === '') {
+        x += `<c r="${addr}" s="${styleId}"/>`;
+      } else if (typeof cell === 'number' && isFinite(cell)) {
+        x += `<c r="${addr}" s="${styleId}" t="n"><v>${Math.round(cell)}</v></c>`;
+      } else {
+        x += `<c r="${addr}" s="${styleId}" t="inlineStr"><is><t xml:space="preserve">${escXml(cell)}</t></is></c>`;
+      }
+    });
+    x += '</row>';
+  }
+
+  x += '</sheetData>';
+  if (merges.length) {
+    x += `<mergeCells count="${merges.length}">`;
+    merges.forEach(m => { x += `<mergeCell ref="${m}"/>`; });
+    x += '</mergeCells>';
+  }
+  x += '</worksheet>';
+  return x;
+}
+
+function buildXlsx(sheets) {
+  const enc = new TextEncoder(); const files = [];
+  let ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">';
+  ct += '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>';
+  ct += '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>';
+  ct += '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
+  sheets.forEach((s, i) => { ct += `<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`; });
+  ct += '</Types>';
+  files.push({ name: '[Content_Types].xml', data: enc.encode(ct) });
+  files.push({ name: '_rels/.rels', data: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>') });
+  let wb = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>';
+  sheets.forEach((s, i) => { wb += `<sheet name="${escXml(safeSheetName(s.name))}" sheetId="${i+1}" r:id="rId${i+1}"/>`; });
+  wb += '</sheets></workbook>';
+  files.push({ name: 'xl/workbook.xml', data: enc.encode(wb) });
+  let wbr = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+  sheets.forEach((s, i) => { wbr += `<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`; });
+  wbr += `<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`;
+  wbr += '</Relationships>';
+  files.push({ name: 'xl/_rels/workbook.xml.rels', data: enc.encode(wbr) });
+  files.push({ name: 'xl/styles.xml', data: enc.encode(stylesXml()) });
+  sheets.forEach((s, i) => { files.push({ name: `xl/worksheets/sheet${i+1}.xml`, data: enc.encode(styledSheetXml(s)) }); });
+  return buildZip(files);
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob); const a = document.createElement('a');
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 200);
+}
+
+/* ============================================================
+   وضعیت برنامه و منطق دسته‌بندی
+   ============================================================ */
+let rows = [], groups = [], penaltyGroups = [], selected = new Set(), expanded = new Set(), needReset = true;
+let identityEdit = false;
+
+const VIEW_META = {
+  groups: { crumb: 'داشبورد مالیاتی / گزارش تجمیعی و گروه‌بندی', title: 'صورت وضعیت جامع بدهی‌ها و بستانکاری‌های مالیاتی' },
+  years: { crumb: 'داشبورد مالیاتی / تفکیک عملکرد سنوات', title: 'خلاصه تراز مالیاتی به تفکیک هر سال عملکرد' },
+  penalty: { crumb: 'داشبورد مالیاتی / محاسبه جریمه دیرکرد', title: 'محاسبه روزشمار و ماه‌به‌ماه جرایم تأخیر پرداخت' },
+  allrows: { crumb: 'داشبورد مالیاتی / ریز کل تراکنش‌ها', title: 'جدول کامل اسناد و تراکنش‌های ثبت‌شده پرونده' }
+};
+
+const FIELD_LABELS = { debtType: 'نوع بدهی', txnType: 'نوع تراکنش', year: 'سال مالیاتی', period: 'دوره زمانی', desc: 'شرح پرداخت', entity: 'موجودیت' };
+const DEBT_TYPE_RENAME = {
+  'جریمه / خوش حسابی': 'جریمه دیر کرد پرداخت',
+  'جریمه/خوش حسابی': 'جریمه دیر کرد پرداخت',
+  'جریمه / خوش‌حسابی': 'جریمه دیر کرد پرداخت',
+  'جریمه دیرکرد پرداخت': 'جریمه دیر کرد پرداخت',
+  'جریمه دیرکرد عوارض': 'جریمه دیر کرد پرداخت',
+  'جریمه دیر کرد عوارض': 'جریمه دیر کرد پرداخت',
+  'هزینه رسیدگی موضوع تبصره 6 ماده 247': 'هزینه رسیدگی موضوع تبصره 6 ماده 247',
+  'هزینه رسیدگی موضوع تبصره ۶ ماده ۲۴۷': 'هزینه رسیدگی موضوع تبصره 6 ماده 247',
+  'هزینه رسیدگی موضوع تبصره 6 ماده 247 در ارتباط با عوارض': 'هزینه رسیدگی موضوع تبصره 6 ماده 247',
+  'هزینه رسیدگی موضوع تبصره ۶ ماده ۲۴۷ در ارتباط با عوارض': 'هزینه رسیدگی موضوع تبصره 6 ماده 247',
+  'جریمه دیرکرد تسلیم': 'جریمه دیرکرد تسلیم اظهارنامه',
+  'جریمه دیرکرد تسلیم اظهارنامه': 'جریمه دیرکرد تسلیم اظهارنامه',
+  'جریمه دیرکرد تسلیم اظهارنامه -عوارض': 'جریمه دیرکرد تسلیم اظهارنامه',
+  'جریمه دیرکرد تسلیم اظهارنامه - عوارض': 'جریمه دیرکرد تسلیم اظهارنامه',
+  'جریمه دیرکرد تسلیم اظهارنامه-عوارض': 'جریمه دیرکرد تسلیم اظهارنامه',
+  'جریمه دیرکرد تسلیم اظهارنامه- عوارض': 'جریمه دیرکرد تسلیم اظهارنامه'
+};
+function displayDebtType(t) {
+  const n = norm(t);
+  if (DEBT_TYPE_RENAME[n]) return DEBT_TYPE_RENAME[n];
+  const nDigits = n.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+  if (DEBT_TYPE_RENAME[nDigits]) return DEBT_TYPE_RENAME[nDigits];
+  if (/^هزینه رسیدگی موضوع تبصره\s*[6۶]\s*ماده\s*[2۲][4۴][7۷]/.test(nDigits)) {
+    return 'هزینه رسیدگی موضوع تبصره 6 ماده 247';
+  }
+  if (/^جریمه دیر\s*کرد (پرداخت|عوارض)$/.test(nDigits)) {
+    return 'جریمه دیر کرد پرداخت';
+  }
+  if (/^جریمه دیر\s*کرد تسلیم(\s*اظهارنامه)?(\s*-\s*عوارض)?$/.test(nDigits)) {
+    return 'جریمه دیرکرد تسلیم اظهارنامه';
+  }
+  return n;
+}
+
+function hasSettlement(v) {
+  const s = norm(v);
+  if (!s) return false;
+  if (['-', '—', 'ندارد', 'خیر', '0', 'false', 'نه'].includes(s)) return false;
+  return true;
+}
+
+function classifyCredit(r) {
+  const t = norm(r.txnType) + ' ' + norm(r.desc);
+  if (/تخصیص\s*مجدد/.test(t)) return 'offset';
+  if (/تعدیلات/.test(t)) return 'offset';
+  const isCheck = /چک|چکی/.test(t);
+  const isBank = /بارگذاری|انتقال\s*بانکی|واریز|پرداخت\s*نقدی|پرداخت\s*الکترونیکی|پرداخت\s*خارجی/.test(t);
+  if (isCheck) return (hasSettlement(r.settleMark) || (r.settleDate && r.settleDate !== '-')) ? 'payment' : 'offset';
+  if (isBank) return 'payment';
+  return 'offset';
+}
+const CREDIT_LABELS = { offset: 'تهاتر', payment: 'پرداختی' };
+
+function bestDate(r) {
+  if (r.settleDate && r.settleDate !== '-') return norm(r.settleDate);
+  if (r.applyDate && r.applyDate !== '-') return norm(r.applyDate);
+  if (r.valueDate && r.valueDate !== '-') return norm(r.valueDate);
+  return '';
+}
+
+function penaltyBaseDate(r) {
+  if (r.valueDate && r.valueDate !== '-') return r.valueDate;
+  if (r.applyDate && r.applyDate !== '-') return r.applyDate;
+  return '-';
+}
+
+/* ============================================================
+   محاسبه جریمه دیرکرد
+   ============================================================ */
+function penaltyRateFor(r) {
+  const t = norm(r.debtType) + ' ' + norm(r.txnType);
+  if (/ارزش\s*افزوده/.test(t)) return { rate: 0.02, label: '۲٪ (ماده ۲۳/۳۷ ارزش افزوده)' };
+  return { rate: 0.025, label: '۲/۵٪ (ماده ۱۹۰ ق.م.م)' };
+}
+
+function isExistingPenalty(r) {
+  return /جریمه/.test(norm(r.txnType));
+}
+
+function computePenalties() {
+  const result = [];
+  const buckets = new Map();
+  for (const r of rows) {
+    const dt = displayDebtType(r.debtType);
+    const key = [r.year, r.period, dt].join(' ⟂ ');
+    if (!buckets.has(key)) buckets.set(key, { year: r.year, period: r.period, debtType: dt, debits: [], credits: [] });
+    const b = buckets.get(key);
+    if (r.debit > 0 && !isExistingPenalty(r)) b.debits.push(r);
+    if (r.credit > 0) b.credits.push(r);
+  }
+  const today = getTodayJalali();
+  for (const [, b] of buckets) {
+    if (!b.debits.length) continue;
+    const debitDates = b.debits.map(r => parseJalali(penaltyBaseDate(r))).filter(Boolean);
+    if (!debitDates.length) continue;
+    debitDates.sort((a, c) => (a.y - c.y) || (a.m - c.m) || (a.d - c.d));
+    const startDate = debitDates[0];
+
+    const creditDates = b.credits.map(r => parseJalali(penaltyBaseDate(r))).filter(Boolean);
+    creditDates.sort((a, c) => (a.y - c.y) || (a.m - c.m) || (a.d - c.d));
+    const endDate = creditDates.length ? creditDates[0] : today;
+
+    const delayDays = diffDaysJalali(startDate, endDate);
+    if (delayDays <= 0) continue;
+
+    const baseAmount = b.debits.reduce((s, r) => s + r.debit, 0);
+    const { rate, label } = penaltyRateFor(b.debits[0]);
+    const dailyRate = rate / 30;
+
+    const monthlyRows = [];
+    let cur = { ...startDate };
+    let remaining = delayDays;
+    let idx = 0;
+    while (remaining > 0) {
+      const step = Math.min(30, remaining);
+      const next = addDays(cur, step);
+      const monthPenalty = Math.ceil(baseAmount * dailyRate * step);
+      monthlyRows.push({
+        idx: idx + 1,
+        from: formatJalali(cur),
+        to: formatJalali(next),
+        days: step,
+        penalty: monthPenalty
+      });
+      cur = next;
+      remaining -= step;
+      idx++;
+    }
+
+    const penalty = Math.ceil(baseAmount * dailyRate * delayDays);
+    const delayMonths = Math.floor(delayDays / 30);
+    const remainingDays = delayDays % 30;
+
+    result.push({
+      year: b.year, period: b.period, debtType: b.debtType,
+      baseAmount, startDate: formatJalali(startDate), endDate: formatJalali(endDate),
+      endDateIsToday: !creditDates.length,
+      delayDays, delayMonths, remainingDays, rate, rateLabel: label,
+      penalty, monthlyRows
+    });
+  }
+  result.sort((a, b) => (debtPriority(a.debtType) - debtPriority(b.debtType)) || (Number(b.year) - Number(a.year)) || (b.penalty - a.penalty));
+  return result;
+}
+
+/* ============================================================
+   بارگذاری داده‌های فایل کاربر
+   ============================================================ */
+function loadNormalizedRecords(rawList) {
+  rows = [];
+  for (const item of rawList) {
+    const amt = parseNum(item.amount);
+    if (!amt) continue;
+    let dir = null;
+    const d = norm(item.dirRaw);
+    if (/بدهکار/.test(d)) dir = 'debit';
+    else if (/بستانکار/.test(d)) dir = 'credit';
+    if (!dir) dir = amt >= 0 ? 'debit' : 'credit';
+    const eff = amt < 0 ? (dir === 'debit' ? 'credit' : 'debit') : dir;
+    const a = Math.abs(amt);
+    rows.push({
+      debtType: item.debtType && item.debtType !== 'nan' ? String(item.debtType).trim() : '-',
+      txnType: item.txnType && item.txnType !== 'nan' ? String(item.txnType).trim() : '-',
+      year: item.year && item.year !== 'nan' ? String(item.year).trim() : '-',
+      period: item.period && item.period !== 'nan' ? String(item.period).trim() : '-',
+      desc: item.desc && item.desc !== 'nan' ? String(item.desc).trim() : '-',
+      entity: item.entity && item.entity !== 'nan' ? String(item.entity).trim() : '-',
+      txnId: item.txnId && item.txnId !== 'nan' ? String(item.txnId).trim() : '-',
+      valueDate: item.valueDate && item.valueDate !== 'nan' ? String(item.valueDate).trim() : '-',
+      applyDate: item.applyDate && item.applyDate !== 'nan' ? String(item.applyDate).trim() : '-',
+      settleMark: item.settleMark && item.settleMark !== 'nan' ? String(item.settleMark).trim() : '-',
+      settleDate: item.settleDate && item.settleDate !== 'nan' ? String(item.settleDate).trim() : '-',
+      dir,
+      amount: amt,
+      debit: eff === 'debit' ? a : 0,
+      credit: eff === 'credit' ? a : 0
+    });
+  }
+  const hasData = rows.length > 0;
+  $('emptyOnboardingCard').classList.toggle('hidden', hasData);
+  if (!hasData) {
+    ['groups', 'years', 'penalty', 'allrows'].forEach(id => $('tab-' + id).classList.add('hidden'));
+    $('fileStatusBadge').textContent = 'در انتظار بارگذاری فایل اکسل';
+    $('fileStatusBadge').className = 'tag pen';
+  } else {
+    const activeNav = document.querySelector('.nav-item.active');
+    switchTab(activeNav ? activeNav.dataset.tab : 'groups');
+    $('fileStatusBadge').textContent = `پرونده فعال (${toFa(rows.length)} سند)`;
+    $('fileStatusBadge').className = 'tag cr';
+    if ($('idCodeVal').textContent.trim() === '—') {
+      const sampleDesc = rows.map(r => r.desc).find(d => /\d{10,11}/.test(d));
+      if (sampleDesc) {
+        const m = sampleDesc.match(/(\d{10,11})/);
+        if (m) $('idCodeVal').textContent = toFa(m[1]);
+      }
+    }
+    if ($('idNameVal').textContent.trim() === '— (بدون فایل) —') {
+      $('idNameVal').textContent = 'پرونده مالیاتی بارگذاری‌شده';
+    }
+  }
+  fillFilters();
+  penaltyGroups = computePenalties();
+  needReset = true;
+  expanded.clear();
+  render();
+}
+
+function fillFilters() {
+  const ys = [...new Set(rows.map(r => r.year).filter(y => y && y !== '-'))].sort((a, b) => String(a).localeCompare(String(b), 'fa', { numeric: true }));
+  const yOpts = '<option value="">همه سنوات</option>' + ys.map(y => `<option value="${escHtml(y)}">${escHtml(toFa(y))}</option>`).join('');
+  $('yearFilter').innerHTML = yOpts;
+  $('allYearFilter').innerHTML = yOpts;
+  $('sideTotalYears').textContent = toFa(ys.length);
+  $('sideTotalRows').textContent = toFa(rows.length);
+  $('idYearsSpan').textContent = ys.length ? (ys.length > 1 ? `${toFa(ys[0])} تا ${toFa(ys[ys.length - 1])}` : toFa(ys[0])) : '—';
+  const txns = [...new Set(rows.map(r => r.txnType).filter(t => t && t !== '-'))].sort((a, b) => a.localeCompare(b, 'fa'));
+  $('allTxnFilter').innerHTML = '<option value="">همه انواع</option>' + txns.map(t => `<option value="${escHtml(t)}">${escHtml(t)}</option>`).join('');
+}
+
+function activeRows() {
+  const y = $('yearFilter').value;
+  return y ? rows.filter(r => r.year === y) : rows;
+}
+
+/* ============================================================
+   گروه‌بندی و مرتب‌سازی
+   ============================================================ */
+function buildGroups() {
+  const fields = $('groupBy').value.split('+');
+  const map = new Map();
+  for (const r of activeRows()) {
+    const keyParts = fields.map(f => { const v = norm(String(r[f] ?? '')); return f === 'debtType' ? displayDebtType(v) : v; });
+    const key = keyParts.join(' ⟂ ');
+    let g = map.get(key);
+    if (!g) {
+      g = {
+        key,
+        name: fields.map(f => { const v = String(r[f] ?? '-'); return f === 'debtType' ? displayDebtType(v) : v; }).join(' / '),
+        count: 0, debit: 0, credit: 0, creditOffset: 0, creditPayment: 0, lastPaymentDate: '', items: []
+      };
+      map.set(key, g);
+    }
+    g.count++;
+    if (r.debit > 0) g.debit += r.debit;
+    if (r.credit > 0) {
+      g.credit += r.credit;
+      const cat = classifyCredit(r);
+      if (cat === 'offset') g.creditOffset += r.credit;
+      else {
+        g.creditPayment += r.credit;
+        const d = bestDate(r);
+        if (d && d > g.lastPaymentDate) g.lastPaymentDate = d;
+      }
+    }
+    g.items.push(r);
+  }
+  const arr = [...map.values()];
+  arr.forEach(g => { g.net = g.debit - g.credit; g.displayName = g.name; });
+  return arr;
+}
+
+function debtPriority(label) {
+  const n = norm(label).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+  const firstPart = norm(n.split('/')[0]);
+  // 1. مالیات (اصل مالیات و نه جریمه یا هزینه)
+  if (firstPart === 'مالیات' || (/^مالیات(\s|$)/.test(firstPart) && !/جریمه|هزینه|عوارض/.test(firstPart))) return 1;
+  // 2. عوارض (هر عنوانی که عوارض باشد و جریمه یا هزینه نباشد)
+  if ((firstPart === 'عوارض' || /عوارض/.test(firstPart)) && !/جریمه|هزینه/.test(firstPart)) return 2;
+  // 3. هزینه رسیدگی موضوع تبصره 6 ماده 247
+  if (/هزینه رسیدگی موضوع تبصره\s*6\s*ماده\s*247/.test(n)) return 3;
+  // 4. بقیه موارد
+  return 4;
+}
+
+function currentVisible() {
+  let v = groups.slice();
+  const q = norm($('search').value);
+  if (q) v = v.filter(g => norm(g.displayName).includes(q));
+  const s = $('sortBy').value;
+  v.sort((a, b) => {
+    if (s === 'customOrder') {
+      const pa = debtPriority(a.displayName);
+      const pb = debtPriority(b.displayName);
+      if (pa !== pb) return pa - pb;
+      if (b.net !== a.net) return b.net - a.net;
+      return a.displayName.localeCompare(b.displayName, 'fa');
+    }
+    if (s === 'netAsc') return a.net - b.net;
+    if (s === 'debitDesc') return b.debit - a.debit;
+    if (s === 'creditDesc') return b.credit - a.credit;
+    if (s === 'name') return a.displayName.localeCompare(b.displayName, 'fa');
+    return b.net - a.net;
+  });
+  return v;
+}
+
+/* ============================================================
+   رندر جداول و کارت‌های سنوات
+   ============================================================ */
+function detailRowHTML(g) {
+  const rowsHtml = g.items.map((it, i) => {
+    const isCredit = it.credit > 0;
+    const cat = isCredit ? classifyCredit(it) : null;
+    const catLabel = cat ? CREDIT_LABELS[cat] : null;
+    const catCls = cat ? cat : '';
+    return `<tr>
+      <td>${toFa(i + 1)}</td>
+      <td>${escHtml(toFa(it.year))}</td>
+      <td>${escHtml(it.txnType)}</td>
+      <td>${isCredit ? '<span class="tag cr">بستانکاری</span>' : '<span class="tag dr">بدهکاری</span>'}</td>
+      <td>${catLabel ? `<span class="tag ${catCls}">${catLabel}</span>` : '—'}</td>
+      <td class="amt">${fmtNum(it.amount)}</td>
+      <td>${fmtDate(it.valueDate)}</td>
+      <td>${fmtDate(it.applyDate)}</td>
+      <td>${fmtDate(it.settleDate)}</td>
+      <td class="desc">${escHtml(it.desc)}</td>
+    </tr>`;
+  }).join('');
+  return `<tr class="detail-row" data-parent="${escHtml(g.key)}"><td colspan="9">
+    <table class="detail-tbl">
+      <thead><tr><th>ردیف</th><th>سال</th><th>نوع تراکنش</th><th>ماهیت</th><th>دسته</th><th>مبلغ (ریال)</th><th>تاریخ ارزش</th><th>تاریخ اعمال</th><th>تاریخ تسویه</th><th>شرح پرداخت</th></tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  </td></tr>`;
+}
+
+function renderYearCards() {
+  const yearMap = new Map();
+  for (const r of rows) {
+    const y = r.year || '-';
+    if (!yearMap.has(y)) yearMap.set(y, { year: y, count: 0, debit: 0, offset: 0, payment: 0 });
+    const item = yearMap.get(y);
+    item.count++;
+    if (r.debit > 0) item.debit += r.debit;
+    if (r.credit > 0) {
+      if (classifyCredit(r) === 'offset') item.offset += r.credit;
+      else item.payment += r.credit;
+    }
+  }
+  const list = [...yearMap.values()].sort((a, b) => String(a.year).localeCompare(String(b.year), 'fa', { numeric: true }));
+  $('tabCountYears').textContent = toFa(list.length);
+
+  $('yearCardsGrid').innerHTML = list.map(y => {
+    const net = y.debit - (y.offset + y.payment);
+    const netColor = net > 0 ? 'var(--danger)' : net < 0 ? 'var(--teal)' : 'var(--text)';
+    return `<div class="year-card">
+      <div class="year-card-head">
+        <span class="year-card-title">سال مالیاتی ${escHtml(toFa(y.year))}</span>
+        <span class="tag off">${toFa(y.count)} تراکنش</span>
+      </div>
+      <div class="year-card-row"><span>جمع بدهکاری:</span><span style="color:var(--danger)">${fmtNum(y.debit)}</span></div>
+      <div class="year-card-row"><span>تهاتر و تعدیلات:</span><span style="color:#2563eb">${fmtNum(y.offset)}</span></div>
+      <div class="year-card-row"><span>پرداختی تسویه‌شده:</span><span style="color:var(--teal)">${fmtNum(y.payment)}</span></div>
+      <div class="year-card-row" style="border-top:1px dashed var(--border-strong);margin-top:8px;padding-top:9px">
+        <span>مانده خالص:</span><span style="color:${netColor};font-size:14px">${fmtNum(net)}</span>
+      </div>
+      <div style="margin-top:14px">
+        <button class="btn btn-ghost" style="padding:7px 12px;font-size:12.5px;width:100%" onclick="filterByYear('${escHtml(y.year)}')">🔍 مشاهده جزئیات سال ${escHtml(toFa(y.year))}</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function switchTab(target) {
+  document.querySelectorAll('.nav-item').forEach(t => t.classList.toggle('active', t.dataset.tab === target));
+  ['groups', 'years', 'penalty', 'allrows'].forEach(id => {
+    $('tab-' + id).classList.toggle('hidden', id !== target);
+  });
+  if (VIEW_META[target]) {
+    $('viewBreadcrumb').textContent = VIEW_META[target].crumb;
+    $('viewHeading').textContent = VIEW_META[target].title;
+  }
+}
+
+function filterByYear(yr) {
+  $('yearFilter').value = yr;
+  needReset = true;
+  expanded.clear();
+  switchTab('groups');
+  render();
+}
+
+function renderPenaltyTab() {
+  const years = [...new Set(penaltyGroups.map(p => p.year))].sort((a, b) => Number(b) - Number(a));
+  const periods = [...new Set(penaltyGroups.map(p => p.period))].sort();
+  const curY = $('penYearFilter').value;
+  const curP = $('penPeriodFilter').value;
+  $('penYearFilter').innerHTML = '<option value="">همه سنوات</option>' + years.map(y => `<option value="${escHtml(y)}" ${y === curY ? 'selected' : ''}>${escHtml(toFa(y))}</option>`).join('');
+  $('penPeriodFilter').innerHTML = '<option value="">همه دوره‌ها</option>' + periods.map(p => `<option value="${escHtml(p)}" ${p === curP ? 'selected' : ''}>${escHtml(toFa(p))}</option>`).join('');
+
+  const fy = $('penYearFilter').value, fp = $('penPeriodFilter').value;
+  let filtered = penaltyGroups;
+  if (fy) filtered = filtered.filter(p => p.year === fy);
+  if (fp) filtered = filtered.filter(p => p.period === fp);
+  $('tabCountPen').textContent = toFa(filtered.length);
+  $('sideTotalPen').textContent = toFa(penaltyGroups.length);
+
+  if (!filtered.length) {
+    $('penTbody').innerHTML = `<tr><td colspan="11" class="empty"><div class="icon">📭</div>ردیفی برای محاسبه جریمه یافت نشد.</td></tr>`;
+    $('penTfoot').innerHTML = ''; return;
+  }
+
+  let totalBase = 0, totalPenalty = 0, totalDays = 0;
+  $('penTbody').innerHTML = filtered.map((p, i) => {
+    totalBase += p.baseAmount; totalPenalty += p.penalty; totalDays += p.delayDays;
+    const delayStr = p.delayMonths > 0 ? `${toFa(p.delayMonths)} ماه${p.remainingDays > 0 ? ' و ' + toFa(p.remainingDays) + ' روز' : ''}` : `${toFa(p.remainingDays)} روز`;
+    return `<tr class="group-row" data-pen-idx="${i}">
+      <td>${toFa(i + 1)}</td>
+      <td>${escHtml(toFa(p.year))}</td>
+      <td>${escHtml(toFa(p.period))}</td>
+      <td class="name">${escHtml(p.debtType)}</td>
+      <td class="num">${fmtNum(p.baseAmount)}</td>
+      <td>${escHtml(toFa(p.startDate))}</td>
+      <td>${escHtml(toFa(p.endDate))}${p.endDateIsToday ? ' <span style="color:var(--amber);font-size:11px;font-weight:700">(تا امروز)</span>' : ''}</td>
+      <td>${delayStr}</td>
+      <td><span class="tag pen">${escHtml(p.rateLabel)}</span></td>
+      <td class="num" style="color:var(--amber);font-weight:800">${fmtNum(p.penalty)}</td>
+      <td><button class="btn btn-ghost" style="padding:5px 11px;font-size:12px" onclick="togglePenDetail(event,${i})">👁 ماه‌ها</button></td>
+    </tr>
+    <tr class="detail-row hidden" id="pen-detail-row-${i}">
+      <td colspan="11">
+        <table class="detail-tbl">
+          <thead><tr><th>ماه</th><th>از تاریخ</th><th>تا تاریخ</th><th>تعداد روز</th><th>جریمه ماه (ریال)</th></tr></thead>
+          <tbody>${p.monthlyRows.map(m => `<tr><td>${toFa(m.idx)}</td><td>${escHtml(toFa(m.from))}</td><td>${escHtml(toFa(m.to))}</td><td>${toFa(m.days)}</td><td class="amt">${fmtNum(m.penalty)}</td></tr>`).join('')}</tbody>
+        </table>
+      </td>
+    </tr>`;
+  }).join('');
+
+  $('penTfoot').innerHTML = `<tr>
+    <td>—</td><td>—</td><td>—</td><td class="name">جمع کل (${toFa(filtered.length)} ردیف)</td>
+    <td class="num">${fmtNum(totalBase)}</td><td>—</td><td>—</td>
+    <td>${toFa(Math.floor(totalDays / 30))} ماه</td><td>—</td>
+    <td class="num" style="color:var(--amber)">${fmtNum(totalPenalty)}</td><td></td>
+  </tr>`;
+}
+
+function togglePenDetail(ev, idx) {
+  if (ev) ev.stopPropagation();
+  const row = $('pen-detail-row-' + idx);
+  if (row) row.classList.toggle('hidden');
+}
+
+function renderAllRowsTab() {
+  const fy = $('allYearFilter').value;
+  const ft = $('allTxnFilter').value;
+  const fd = $('allDirFilter').value;
+  const fq = norm($('allSearch').value);
+
+  let list = rows;
+  if (fy) list = list.filter(r => r.year === fy);
+  if (ft) list = list.filter(r => r.txnType === ft);
+  if (fd === 'debit') list = list.filter(r => r.debit > 0);
+  if (fd === 'credit') list = list.filter(r => r.credit > 0);
+  if (fq) list = list.filter(r => norm(displayDebtType(r.debtType) + ' ' + r.desc + ' ' + r.txnType).includes(fq));
+
+  $('tabCountAll').textContent = toFa(list.length);
+  if (!list.length) {
+    $('allTbody').innerHTML = `<tr><td colspan="12" class="empty"><div class="icon">📭</div>تراکنشی با این فیلتر یافت نشد.</td></tr>`;
+    $('allTfoot').innerHTML = '';
+    return;
+  }
+
+  let sumDr = 0, sumCr = 0;
+  $('allTbody').innerHTML = list.map((r, i) => {
+    sumDr += r.debit; sumCr += r.credit;
+    const isCr = r.credit > 0;
+    const cat = isCr ? classifyCredit(r) : null;
+    return `<tr class="data-row">
+      <td>${toFa(i + 1)}</td>
+      <td>${escHtml(toFa(r.year))}</td>
+      <td>${escHtml(toFa(r.period))}</td>
+      <td class="name">${escHtml(displayDebtType(r.debtType))}</td>
+      <td>${escHtml(r.txnType)}</td>
+      <td>${isCr ? '<span class="tag cr">بستانکاری</span>' : '<span class="tag dr">بدهکاری</span>'}</td>
+      <td>${cat ? `<span class="tag ${cat}">${CREDIT_LABELS[cat]}</span>` : '—'}</td>
+      <td class="num" style="color:${isCr ? 'var(--teal)' : 'var(--danger)'}">${fmtNum(r.amount)}</td>
+      <td>${fmtDate(r.valueDate)}</td>
+      <td>${fmtDate(r.applyDate)}</td>
+      <td>${fmtDate(r.settleDate)}</td>
+      <td style="text-align:right;max-width:320px;font-size:12.5px;color:var(--text-secondary)">${escHtml(r.desc)}</td>
+    </tr>`;
+  }).join('');
+
+  $('allTfoot').innerHTML = `<tr>
+    <td>—</td><td>—</td><td>—</td><td class="name">جمع کل (${toFa(list.length)} سند)</td>
+    <td>—</td><td>—</td><td>—</td>
+    <td class="num" style="direction:rtl;text-align:right">بدهکاری: <span style="color:var(--danger)">${fmtNum(sumDr)}</span> | بستانکاری: <span style="color:var(--teal)">${fmtNum(sumCr)}</span></td>
+    <td>—</td><td>—</td><td>—</td><td>—</td>
+  </tr>`;
+}
+
+function render() {
+  groups = buildGroups();
+  if (needReset) { selected = new Set(groups.map(g => g.key)); needReset = false; }
+  const labels = $('groupBy').value.split('+').map(f => FIELD_LABELS[f]);
+  $('grpHead').textContent = labels.join(' + ');
+  const visible = currentVisible();
+  $('tabCountGroups').textContent = toFa(visible.length);
+
+  renderYearCards();
+  renderPenaltyTab();
+  renderAllRowsTab();
+
+  if (!visible.length) {
+    $('tbody').innerHTML = `<tr><td colspan="9" class="empty"><div class="icon">📭</div>موردی برای نمایش یافت نشد.</td></tr>`;
+    $('tfoot').innerHTML = '';
+    $('chkAll').checked = false;
+    return;
+  }
+
+  let html = '';
+  visible.forEach((g, i) => {
+    const isSel = selected.has(g.key), isExp = expanded.has(g.key);
+    const cparts = [];
+    if (g.creditOffset > 0) cparts.push(`<span class="chip-off">تهاتر: ${fmtNum(g.creditOffset)}</span>`);
+    if (g.creditPayment > 0) cparts.push(`<span class="chip-pay">پرداخت: ${fmtNum(g.creditPayment)}</span>`);
+    const creditSub = cparts.length ? `<div class="sub">${cparts.join('')}</div>` : '';
+    html += `<tr class="group-row ${isExp ? 'expanded' : ''} ${isSel ? 'selected' : ''}" data-key="${escHtml(g.key)}">
+      <td><span class="expand-icon">▶</span></td>
+      <td>${toFa(i + 1)}</td>
+      <td class="name">${escHtml(g.displayName)}</td>
+      <td>${toFa(g.count)}</td>
+      <td class="num" style="color:${g.debit > 0 ? 'var(--danger)' : 'var(--muted)'}">${fmtNum(g.debit)}</td>
+      <td class="num" style="color:${g.credit > 0 ? 'var(--teal)' : 'var(--muted)'}">${fmtNum(g.credit)}${creditSub}</td>
+      <td class="num" style="color:${g.net > 0 ? 'var(--danger)' : g.net < 0 ? 'var(--teal)' : 'var(--text)'}">${fmtNum(g.net)}</td>
+      <td>${g.lastPaymentDate ? fmtDate(g.lastPaymentDate) : '<span style="color:var(--dim)">—</span>'}</td>
+      <td><input type="checkbox" class="rowchk" data-key="${escHtml(g.key)}" ${isSel ? 'checked' : ''}></td>
+    </tr>`;
+    if (isExp) html += detailRowHTML(g);
+  });
+  $('tbody').innerHTML = html;
+
+  let tD = 0, tC = 0, tN = 0, tCnt = 0, tOff = 0, tPay = 0, tLast = '';
+  visible.forEach(g => {
+    tD += g.debit; tC += g.credit; tN += g.net; tCnt += g.count;
+    tOff += g.creditOffset; tPay += g.creditPayment;
+    if (g.lastPaymentDate > tLast) tLast = g.lastPaymentDate;
+  });
+  $('tfoot').innerHTML = `<tr>
+    <td></td><td>—</td>
+    <td class="name">جمع کل (${toFa(visible.length)} گروه)</td>
+    <td>${toFa(tCnt)}</td>
+    <td class="num" style="color:var(--danger)">${fmtNum(tD)}</td>
+    <td class="num" style="color:var(--teal)">${fmtNum(tC)}<div class="sub"><span class="chip-off">تهاتر: ${fmtNum(tOff)}</span><span class="chip-pay">پرداخت: ${fmtNum(tPay)}</span></div></td>
+    <td class="num" style="color:${tN > 0 ? 'var(--danger)' : 'var(--teal)'}">${fmtNum(tN)}</td>
+    <td>${tLast ? fmtDate(tLast) : '—'}</td>
+    <td></td>
+  </tr>`;
+  $('chkAll').checked = visible.length > 0 && visible.every(g => selected.has(g.key));
+}
+
+/* ============================================================
+   رویدادهای کاربری و ناوبری
+   ============================================================ */
+$('groupBy').addEventListener('change', () => { needReset = true; expanded.clear(); render(); });
+$('yearFilter').addEventListener('change', () => { needReset = true; expanded.clear(); render(); });
+$('search').addEventListener('input', render);
+$('sortBy').addEventListener('change', render);
+
+$('allYearFilter').addEventListener('change', renderAllRowsTab);
+$('allTxnFilter').addEventListener('change', renderAllRowsTab);
+$('allDirFilter').addEventListener('change', renderAllRowsTab);
+$('allSearch').addEventListener('input', renderAllRowsTab);
+
+$('penYearFilter').addEventListener('change', renderPenaltyTab);
+$('penPeriodFilter').addEventListener('change', renderPenaltyTab);
+
+$('editIdentityBtn').addEventListener('click', () => {
+  identityEdit = !identityEdit;
+  ['idNameVal', 'idCodeVal', 'idSourceVal'].forEach(id => {
+    $(id).setAttribute('contenteditable', identityEdit ? 'true' : 'false');
+  });
+  $('editIdentityBtn').textContent = identityEdit ? '✓ ذخیره مشخصات پرونده' : '✏️ ویرایش مشخصات پرونده';
+  if (identityEdit) {
+    $('idNameVal').focus();
+    toast('روی نام، شناسه یا منبع مالیاتی کلیک کرده و ویرایش کنید');
+  } else {
+    toast('مشخصات پرونده ذخیره شد');
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.target.isContentEditable && e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+});
+
+$('tbody').addEventListener('click', e => {
+  if (e.target.closest('input[type=checkbox]')) return;
+  if (e.target.closest('.detail-row')) return;
+  const row = e.target.closest('tr.group-row');
+  if (!row) return;
+  const key = row.dataset.key;
+  if (expanded.has(key)) expanded.delete(key); else expanded.add(key);
+  render();
+});
+$('tbody').addEventListener('change', e => {
+  const cb = e.target.closest('.rowchk');
+  if (!cb) return;
+  const k = cb.dataset.key;
+  if (cb.checked) selected.add(k); else selected.delete(k);
+  cb.closest('tr').classList.toggle('selected', cb.checked);
+  const visible = currentVisible();
+  $('chkAll').checked = visible.length > 0 && visible.every(g => selected.has(g.key));
+});
+$('chkAll').addEventListener('change', e => {
+  const visible = currentVisible();
+  if (e.target.checked) visible.forEach(g => selected.add(g.key));
+  else visible.forEach(g => selected.delete(g.key));
+  render();
+});
+$('selAll').addEventListener('click', () => { currentVisible().forEach(g => selected.add(g.key)); render(); });
+$('selNone').addEventListener('click', () => { currentVisible().forEach(g => selected.delete(g.key)); render(); });
+
+document.querySelectorAll('.nav-item').forEach(btn => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+/* ============================================================
+   مودال بارگذاری فایل جدید (XLSX / CSV)
+   ============================================================ */
+$('openUploadModalBtn').addEventListener('click', () => $('uploadModal').classList.remove('hidden'));
+$('closeUploadModalBtn').addEventListener('click', () => $('uploadModal').classList.add('hidden'));
+$('uploadModal').addEventListener('click', e => { if (e.target === $('uploadModal')) $('uploadModal').classList.add('hidden'); });
+$('clearAllDataBtn').addEventListener('click', () => {
+  loadNormalizedRecords([]);
+  $('idNameVal').textContent = '— (بدون فایل) —';
+  $('idCodeVal').textContent = '—';
+  $('idSourceVal').textContent = '—';
+  $('idYearsSpan').textContent = '—';
+  $('uploadModal').classList.add('hidden');
+  toast('داده‌ها پاک شدند');
+});
+
+const drop = $('drop'), fileInput = $('file');
+['dragenter', 'dragover'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('hover'); }));
+['dragleave', 'drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('hover'); }));
+drop.addEventListener('drop', ev => { const f = ev.dataTransfer.files[0]; if (f) handleFile(f); });
+fileInput.addEventListener('change', ev => { const f = ev.target.files[0]; if (f) handleFile(f); });
+
+function setStatus(msg, isErr) { $('status').innerHTML = `<div class="status-bar ${isErr ? 'error' : ''}">${msg}</div>`; }
+
+async function handleFile(file) {
+  setStatus('در حال خواندن و پردازش فایل...', false);
+  try {
+    const name = (file.name || '').toLowerCase();
+    let aoa;
+    if (name.endsWith('.csv')) {
+      const text = await readTextFile(file);
+      aoa = parseCsv(text);
+    } else if (name.endsWith('.xlsx')) {
+      const buf = await readArrayBuffer(file);
+      aoa = await parseXlsx(buf);
+    } else {
+      throw new Error('فقط فایل‌های xlsx و csv پشتیبانی می‌شوند.');
+    }
+    const parsed = aoaToRawRecords(aoa);
+    if (!parsed.length) throw new Error('هیچ ردیف معتبری در فایل یافت نشد.');
+    loadNormalizedRecords(parsed);
+    setStatus(`✅ فایل «<b>${escHtml(file.name)}</b>» با موفقیت بارگذاری شد (${toFa(parsed.length)} سند).`, false);
+    setTimeout(() => { $('uploadModal').classList.add('hidden'); toast('گزارش با فایل جدید به‌روزرسانی شد'); }, 450);
+  } catch (err) {
+    setStatus('⛔ خطا: ' + escHtml(err.message || String(err)), true);
+  }
+}
+
+function readTextFile(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = e => res(e.target.result); r.onerror = () => rej(new Error('خطا در خواندن فایل')); r.readAsText(file, 'utf-8'); }); }
+function readArrayBuffer(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = e => res(e.target.result); r.onerror = () => rej(new Error('خطا در خواندن فایل')); r.readAsArrayBuffer(file); }); }
+function parseCsv(text) {
+  const aoa = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else { if (c === '"') q = true; else if (c === ',' || c === '\t' || c === ';') { row.push(cell); cell = ''; } else if (c === '\n') { row.push(cell); aoa.push(row); row = []; cell = ''; } else if (c === '\r') {} else cell += c; }
+  }
+  if (cell.length || row.length) { row.push(cell); aoa.push(row); }
+  return aoa;
+}
+
+async function parseXlsx(buf) {
+  const bytes = new Uint8Array(buf);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65558); i--) {
+    if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 0x05 && bytes[i + 3] === 0x06) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('فایل xlsx معتبر نیست.');
+  const ev = new DataView(bytes.buffer, eocd);
+  const count = ev.getUint16(10, true);
+  const cdOff = ev.getUint32(16, true);
+  const files = {};
+  let p = cdOff;
+  for (let i = 0; i < count; i++) {
+    const cv = new DataView(bytes.buffer, p);
+    if (cv.getUint32(0, true) !== 0x02014b50) break;
+    const method = cv.getUint16(10, true);
+    const compSize = cv.getUint32(20, true);
+    const nameLen = cv.getUint16(28, true);
+    const extLen = cv.getUint16(30, true);
+    const cmtLen = cv.getUint16(32, true);
+    const lhOff = cv.getUint32(42, true);
+    const name = new TextDecoder('utf-8').decode(bytes.subarray(p + 46, p + 46 + nameLen));
+    const lh = new DataView(bytes.buffer, lhOff);
+    const lhNameLen = lh.getUint16(26, true);
+    const lhExtLen = lh.getUint16(28, true);
+    const dataStart = lhOff + 30 + lhNameLen + lhExtLen;
+    files[name] = { data: bytes.subarray(dataStart, dataStart + compSize), method };
+    p += 46 + nameLen + extLen + cmtLen;
+  }
+  async function getFile(name) {
+    const f = files[name];
+    if (!f) return null;
+    if (f.method === 0) return new TextDecoder('utf-8').decode(f.data);
+    if (f.method === 8) {
+      const ds = new DecompressionStream('deflate-raw');
+      const stream = new Blob([f.data]).stream().pipeThrough(ds);
+      const arr = await new Response(stream).arrayBuffer();
+      return new TextDecoder('utf-8').decode(arr);
+    }
+    throw new Error('روش فشرده‌سازی فایل پشتیبانی نمی‌شود.');
+  }
+  let sharedStrings = [];
+  const ssXml = await getFile('xl/sharedStrings.xml');
+  if (ssXml) {
+    const regex = /<si>([\s\S]*?)<\/si>/g;
+    let m;
+    while ((m = regex.exec(ssXml)) !== null) {
+      const texts = [];
+      const tRegex = /<t[^>]*>([\s\S]*?)<\/t>/g;
+      let tm;
+      while ((tm = tRegex.exec(m[1])) !== null) {
+        texts.push(tm[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'"));
+      }
+      sharedStrings.push(texts.join(''));
+    }
+  }
+  const sheetXml = await getFile('xl/worksheets/sheet1.xml');
+  if (!sheetXml) throw new Error('شیت اول در فایل اکسل یافت نشد.');
+  const aoa = [];
+  const rowRe = /<row[^>]*>([\s\S]*?)<\/row>/g;
+  let rm;
+  while ((rm = rowRe.exec(sheetXml)) !== null) {
+    const rowContent = rm[1];
+    const rowArr = [];
+    const cellRe = /<c\b([^>]*)>([\s\S]*?)<\/c>/g;
+    let cm;
+    while ((cm = cellRe.exec(rowContent)) !== null) {
+      const attrs = cm[1];
+      const content = cm[2];
+      const refM = attrs.match(/r="([A-Z]+)\d+"/);
+      let colIdx = rowArr.length;
+      if (refM) {
+        let col = 0;
+        for (const ch of refM[1]) col = col * 26 + (ch.charCodeAt(0) - 64);
+        colIdx = col - 1;
+      }
+      while (rowArr.length < colIdx) rowArr.push('');
+      const typeM = attrs.match(/t="([^"]+)"/);
+      const type = typeM ? typeM[1] : 'n';
+      let val = '';
+      if (type === 'inlineStr') {
+        const tM = content.match(/<t[^>]*>([\s\S]*?)<\/t>/);
+        if (tM) val = tM[1];
+      } else if (type === 's') {
+        const vM = content.match(/<v>([\s\S]*?)<\/v>/);
+        if (vM) val = sharedStrings[parseInt(vM[1], 10)] || '';
+      } else {
+        const vM = content.match(/<v>([\s\S]*?)<\/v>/);
+        if (vM) val = vM[1];
+      }
+      rowArr[colIdx] = val;
+    }
+    aoa.push(rowArr);
+  }
+  return aoa;
+}
+
+function aoaToRawRecords(aoa) {
+  let hIdx = 0;
+  for (let i = 0; i < Math.min(aoa.length, 25); i++) {
+    const r = (aoa[i] || []).map(norm);
+    if (r.includes('نوع بدهی') && r.includes('مبلغ')) { hIdx = i; break; }
+  }
+  const hdr = (aoa[hIdx] || []).map(norm);
+  const fc = (...names) => {
+    for (const n of names) { const i = hdr.indexOf(norm(n)); if (i >= 0) return i; }
+    return -1;
+  };
+  const c = {
+    debtType: fc('نوع بدهی'),
+    txnType: fc('نوع تراکنش'),
+    year: fc('سال مالیاتی'),
+    period: fc('دوره زمانی'),
+    desc: fc('شرح پرداخت'),
+    entity: fc('موجودیت'),
+    txnId: fc('شناسه تراکنش'),
+    dir: fc('شاخص بدهکاری/بستانکاری', 'شاخص بدهکاری / بستانکاری'),
+    amount: fc('مبلغ'),
+    valueDate: fc('تاریخ ارزش'),
+    applyDate: fc('تاریخ اعمال'),
+    settleMark: fc('نشان تسویه'),
+    settleDate: fc('تاریخ تسویه')
+  };
+  if (c.amount < 0) throw new Error('ستون «مبلغ» در فایل پیدا نشد.');
+  const out = [];
+  for (let i = hIdx + 1; i < aoa.length; i++) {
+    const r = aoa[i] || [];
+    if (!parseNum(r[c.amount])) continue;
+    out.push({
+      debtType: c.debtType >= 0 ? r[c.debtType] : '-',
+      txnType: c.txnType >= 0 ? r[c.txnType] : '-',
+      year: c.year >= 0 ? r[c.year] : '-',
+      period: c.period >= 0 ? r[c.period] : '-',
+      desc: c.desc >= 0 ? r[c.desc] : '-',
+      entity: c.entity >= 0 ? r[c.entity] : '-',
+      txnId: c.txnId >= 0 ? r[c.txnId] : '-',
+      dirRaw: c.dir >= 0 ? r[c.dir] : '',
+      amount: r[c.amount],
+      valueDate: c.valueDate >= 0 ? r[c.valueDate] : '-',
+      applyDate: c.applyDate >= 0 ? r[c.applyDate] : '-',
+      settleMark: c.settleMark >= 0 ? r[c.settleMark] : '-',
+      settleDate: c.settleDate >= 0 ? r[c.settleDate] : '-'
+    });
+  }
+  return out;
+}
+
+/* ============================================================
+   تولید شیت‌های اکسل شکیل با فرمت‌بندی کامل مالیاتی
+   ============================================================ */
+function buildMetaBlock(extraLabel, extraVal) {
+  const m = [
+    ['نام شرکت / مؤدی:', $('idNameVal').textContent.trim()],
+    ['شناسه / شماره ملی:', $('idCodeVal').textContent.trim()],
+    ['منبع مالیاتی:', $('idSourceVal').textContent.trim()],
+    ['بازه سنوات پرونده:', $('idYearsSpan').textContent.trim()],
+    ['تاریخ تهیه گزارش:', new Date().toLocaleDateString('fa-IR')]
+  ];
+  if (extraLabel) m.push([extraLabel, extraVal]);
+  return m;
+}
+
+function exportSummarySheet(chosen) {
+  const fields = $('groupBy').value.split('+');
+  const labels = fields.map(f => FIELD_LABELS[f]);
+  const headers = ['ردیف', ...labels, 'تعداد سند', 'جمع بدهکاری (ریال)', 'جمع بستانکاری (ریال)', 'تهاتر شده (ریال)', 'پرداختی تسویه‌شده (ریال)', 'مانده خالص (ریال)', 'آخرین پرداخت/اعمال'];
+  const colAligns = ['center', ...fields.map(() => 'text'), 'center', 'num', 'num', 'num', 'num', 'num', 'center'];
+  const cols = [8, ...fields.map(() => 38), 13, 22, 22, 22, 22, 22, 18];
+
+  let sD = 0, sC = 0, sN = 0, sCnt = 0, sOff = 0, sPay = 0, sLast = '';
+  const dataRows = chosen.map((g, idx) => {
+    sD += g.debit; sC += g.credit; sN += g.net; sCnt += g.count; sOff += g.creditOffset; sPay += g.creditPayment;
+    if (g.lastPaymentDate > sLast) sLast = g.lastPaymentDate;
+    const cells = fields.length === 1 ? [g.displayName] : g.displayName.split(' / ');
+    while (cells.length < fields.length) cells.push('');
+    return [
+      idx + 1,
+      ...cells.slice(0, fields.length),
+      g.count,
+      ceilNum(g.debit),
+      ceilNum(g.credit),
+      ceilNum(g.creditOffset),
+      ceilNum(g.creditPayment),
+      ceilNum(g.net),
+      g.lastPaymentDate || '—'
+    ];
+  });
+
+  const totalRow = [
+    '',
+    'جمع کل',
+    ...fields.slice(1).map(() => ''),
+    sCnt,
+    ceilNum(sD),
+    ceilNum(sC),
+    ceilNum(sOff),
+    ceilNum(sPay),
+    ceilNum(sN),
+    sLast || '—'
+  ];
+
+  return {
+    name: 'خلاصه تجمیعی',
+    title: 'گزارش تجمیعی صورت وضعیت بدهی مالیاتی',
+    meta: buildMetaBlock('مبنای گروه‌بندی:', labels.join(' + ')),
+    headers,
+    colAligns,
+    rows: dataRows,
+    totalRow,
+    cols
+  };
+}
+
+function exportDetailSheet(chosen) {
+  const headers = ['ردیف', 'گروه تجمیعی', 'سال مالیاتی', 'دوره', 'نوع بدهی', 'نوع تراکنش', 'ماهیت', 'دسته', 'مبلغ (ریال)', 'بدهکاری (ریال)', 'بستانکاری (ریال)', 'تاریخ ارزش', 'تاریخ اعمال', 'تاریخ تسویه', 'شرح پرداخت'];
+  const colAligns = ['center', 'text', 'center', 'center', 'text', 'center', 'center', 'center', 'num', 'num', 'num', 'center', 'center', 'center', 'text'];
+  const cols = [8, 34, 12, 9, 36, 18, 12, 12, 21, 21, 21, 14, 14, 14, 46];
+
+  const dataRows = [];
+  let i = 1, tAmt = 0, tDr = 0, tCr = 0;
+  chosen.forEach(g => g.items.forEach(it => {
+    const isCredit = it.credit > 0;
+    const cat = isCredit ? classifyCredit(it) : '';
+    tAmt += ceilNum(it.amount);
+    tDr += ceilNum(it.debit);
+    tCr += ceilNum(it.credit);
+    dataRows.push([
+      i++,
+      g.displayName,
+      it.year,
+      it.period,
+      displayDebtType(it.debtType),
+      it.txnType,
+      it.dir === 'debit' ? 'بدهکاری' : 'بستانکاری',
+      cat ? CREDIT_LABELS[cat] : '—',
+      ceilNum(it.amount),
+      ceilNum(it.debit),
+      ceilNum(it.credit),
+      it.valueDate,
+      it.applyDate,
+      it.settleDate,
+      it.desc
+    ]);
+  }));
+
+  const totalRow = ['', 'جمع کل اسناد', '', '', '', '', '', '', tAmt, tDr, tCr, '', '', '', ''];
+
+  return {
+    name: 'ریز تراکنش‌ها',
+    title: 'ریز اسناد و تراکنش‌های صورت وضعیت مالیاتی',
+    meta: buildMetaBlock(),
+    headers,
+    colAligns,
+    rows: dataRows,
+    totalRow,
+    cols
+  };
+}
+
+function buildPenSheets() {
+  const penHeaders = ['ردیف', 'سال مالیاتی', 'دوره', 'نوع بدهی', 'مبلغ ارزیابی (ریال)', 'تاریخ ارزش ارزیابی', 'تاریخ اولین بستانکاری', 'مدت تأخیر (روز)', 'مدت تأخیر (ماه)', 'نرخ ماهانه', 'جریمه محاسبه‌شده (ریال)'];
+  const penAligns = ['center', 'center', 'center', 'text', 'num', 'center', 'center', 'center', 'center', 'center', 'num'];
+  const penCols = [8, 13, 10, 36, 22, 16, 16, 15, 14, 24, 22];
+
+  let tBase = 0, tPen = 0, tDays = 0;
+  const penRows = penaltyGroups.map((p, idx) => {
+    tBase += ceilNum(p.baseAmount);
+    tPen += ceilNum(p.penalty);
+    tDays += p.delayDays;
+    return [idx + 1, p.year, p.period, p.debtType, ceilNum(p.baseAmount), p.startDate, p.endDate, p.delayDays, p.delayMonths, p.rateLabel, ceilNum(p.penalty)];
+  });
+  const penTotal = ['', '', '', 'جمع کل جرایم دیرکرد', tBase, '', '', tDays, Math.floor(tDays / 30), '', tPen];
+
+  const mHeaders = ['ردیف', 'سال مالیاتی', 'دوره', 'نوع بدهی', 'شماره ماه', 'از تاریخ', 'تا تاریخ', 'تعداد روز', 'جریمه ماه (ریال)'];
+  const mAligns = ['center', 'center', 'center', 'text', 'center', 'center', 'center', 'center', 'num'];
+  const mCols = [8, 13, 10, 36, 11, 15, 15, 12, 22];
+
+  let mIdx = 1, mSum = 0;
+  const monthlyRows = [];
+  penaltyGroups.forEach(p => p.monthlyRows.forEach(m => {
+    mSum += ceilNum(m.penalty);
+    monthlyRows.push([mIdx++, p.year, p.period, p.debtType, m.idx, m.from, m.to, m.days, ceilNum(m.penalty)]);
+  }));
+  const mTotal = ['', '', '', 'جمع کل جرایم ماهانه', '', '', '', '', mSum];
+
+  return {
+    pen: {
+      name: 'جریمه دیرکرد',
+      title: 'گزارش محاسبه خودکار جریمه دیرکرد پرداخت',
+      meta: buildMetaBlock(),
+      headers: penHeaders,
+      colAligns: penAligns,
+      rows: penRows,
+      totalRow: penTotal,
+      cols: penCols
+    },
+    monthly: {
+      name: 'جریمه ماه‌به‌ماه',
+      title: 'جدول تفکیکی جریمه دیرکرد به صورت ماه‌به‌ماه',
+      meta: buildMetaBlock(),
+      headers: mHeaders,
+      colAligns: mAligns,
+      rows: monthlyRows,
+      totalRow: mTotal,
+      cols: mCols
+    }
+  };
+}
+
+function triggerFullExcelExport() {
+  if (!rows.length) { toast('ابتدا فایل اکسل را بارگذاری کنید', true); return; }
+  const visible = currentVisible();
+  const chosen = visible.filter(g => selected.has(g.key));
+  if (!chosen.length) { toast('هیچ گروهی انتخاب نشده است', true); return; }
+  const sum = exportSummarySheet(chosen);
+  const det = exportDetailSheet(chosen);
+  const ps = buildPenSheets();
+  const sheets = [sum, det];
+  if (ps.pen.rows.length) {
+    sheets.push(ps.pen, ps.monthly);
+  }
+  const xlsx = buildXlsx(sheets);
+  const blob = new Blob([xlsx], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const code = $('idCodeVal').textContent.trim().replace(/[—\s\/\\:*?"<>|]/g, '') || 'گزارش';
+  downloadBlob(blob, `صورت-وضعیت-بدهی-${code}.xlsx`);
+  toast('فایل اکسل با فرمت‌بندی مرتب دانلود شد');
+}
+
+$('export').addEventListener('click', triggerFullExcelExport);
+$('quickExportTopBtn').addEventListener('click', triggerFullExcelExport);
+
+$('penExport').addEventListener('click', () => {
+  if (!penaltyGroups.length) { toast('داده‌ای برای جریمه وجود ندارد', true); return; }
+  const ps = buildPenSheets();
+  const xlsx = buildXlsx([ps.pen, ps.monthly]);
+  const blob = new Blob([xlsx], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const code = $('idCodeVal').textContent.trim().replace(/[—\s\/\\:*?"<>|]/g, '') || 'گزارش';
+  downloadBlob(blob, `جریمه-دیرکرد-${code}.xlsx`);
+  toast('خروجی اکسل جریمه دانلود شد');
+});
+
+$('exportAllBtn').addEventListener('click', () => {
+  if (!rows.length) { toast('ابتدا فایل اکسل را بارگذاری کنید', true); return; }
+  const headers = ['ردیف', 'سال مالیاتی', 'دوره', 'نوع بدهی', 'نوع تراکنش', 'ماهیت', 'دسته', 'مبلغ (ریال)', 'تاریخ ارزش', 'تاریخ اعمال', 'تاریخ تسویه', 'شرح پرداخت'];
+  const colAligns = ['center', 'center', 'center', 'text', 'center', 'center', 'center', 'num', 'center', 'center', 'center', 'text'];
+  const cols = [8, 13, 10, 38, 18, 13, 13, 22, 15, 15, 15, 48];
+
+  let tAmt = 0;
+  const dataRows = rows.map((it, idx) => {
+    const isCredit = it.credit > 0;
+    const cat = isCredit ? classifyCredit(it) : '';
+    tAmt += ceilNum(it.amount);
+    return [
+      idx + 1,
+      it.year,
+      it.period,
+      displayDebtType(it.debtType),
+      it.txnType,
+      isCredit ? 'بستانکاری' : 'بدهکاری',
+      cat ? CREDIT_LABELS[cat] : '—',
+      ceilNum(it.amount),
+      it.valueDate,
+      it.applyDate,
+      it.settleDate,
+      it.desc
+    ];
+  });
+  const totalRow = ['', '', '', 'جمع کل ردیف‌ها', '', '', '', tAmt, '', '', '', ''];
+
+  const xlsx = buildXlsx([{
+    name: 'کل تراکنش‌ها',
+    title: 'ریز کامل تراکنش‌های صورت وضعیت مالیاتی',
+    meta: buildMetaBlock(),
+    headers,
+    colAligns,
+    rows: dataRows,
+    totalRow,
+    cols
+  }]);
+  const blob = new Blob([xlsx], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const code = $('idCodeVal').textContent.trim().replace(/[—\s\/\\:*?"<>|]/g, '') || 'گزارش';
+  downloadBlob(blob, `ریز-کل-تراکنش‌ها-${code}.xlsx`);
+  toast('فایل اکسل کل تراکنش‌ها دانلود شد');
+});
+
+/* شروع در حالت خالی */
+loadNormalizedRecords(INITIAL_DATA);
+</script>
+</body>
+</html>

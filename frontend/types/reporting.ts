@@ -111,11 +111,31 @@ export interface ReportVisualSettings {
   rowHighlightMode?: ReportRowHighlightMode | null
 }
 
+export interface TaxpayerDrilldownConfig {
+  tinField?: string | null
+  taxpayerNameField?: string | null
+  officeField?: string | null
+  taxSourceField?: string | null
+  fiscalYearField?: string | null
+  periodField?: string | null
+  statusField?: string | null
+  principalBalanceField?: string | null
+  totalBalanceField?: string | null
+  groupALabel: string
+  groupBLabel: string
+  groupAStatusKeywords: string[]
+  summaryColumns: string[]
+  groupAColumns: string[]
+  groupBColumns: string[]
+}
+
 export interface ReportViewSettings {
   showPivotTab?: boolean | null
   showPerformanceTab?: boolean | null
   showExecutiveKpiTab?: boolean | null
   showSqlSummaryTab?: boolean | null
+  showTaxpayerDrilldownTab?: boolean | null
+  taxpayerDrilldownConfig?: TaxpayerDrilldownConfig | null
   actorMode: ReportActorMode
   visualSettings?: ReportVisualSettings | null
 }
@@ -125,6 +145,7 @@ export interface ResolvedReportCapabilities {
   showPerformanceTab: boolean
   showExecutiveKpiTab: boolean
   showSqlSummaryTab: boolean
+  showTaxpayerDrilldownTab: boolean
   actorType?: ReportActorType | null
 }
 
@@ -543,4 +564,128 @@ export interface UpdateReportFreshnessSettingsRequest {
   clearRefreshInterval?: boolean
   snoozeDays?: number | null
   clearSnooze?: boolean
+}
+
+export interface TaxpayerDrilldownStats {
+  totalCases: number
+  uniqueTaxpayers: number
+  groupACount: number
+  groupBCount: number
+  totalPrincipalBalance: number
+  totalBalanceWithOrder: number
+  groupALabel: string
+  groupBLabel: string
+}
+
+export interface TaxpayerDirectoryQueryRequest {
+  searchTerm?: string
+  officeFilter?: string
+  pageNumber: number
+  pageSize: number
+  sortBy?: string
+  sortDescending?: boolean
+}
+
+export interface TaxpayerDirectoryItem {
+  office: string
+  taxpayerName: string
+  tin: string
+  totalCount: number
+  groupACount: number
+  groupBCount: number
+  principalBalanceSum: number
+  totalBalanceSum: number
+}
+
+export interface TaxpayerDirectoryResult {
+  stats: TaxpayerDrilldownStats
+  items: TaxpayerDirectoryItem[]
+  totalCount: number
+  pageNumber: number
+  pageSize: number
+  totalPages: number
+  availableOffices: string[]
+  resolvedConfig: TaxpayerDrilldownConfig
+}
+
+export interface TaxpayerSummaryQueryRequest {
+  selectedTin?: string
+  selectedOffice?: string
+  searchTerm?: string
+  officeFilter?: string
+  taxSourceFilter?: string
+  fiscalYearFilter?: string
+  statusFilter?: string
+  pageNumber: number
+  pageSize: number
+  sortBy?: string
+  sortDescending?: boolean
+}
+
+export interface TaxpayerBanner {
+  tin: string
+  taxpayerName: string
+  office: string
+  totalCount: number
+  groupACount: number
+  groupBCount: number
+}
+
+export interface TaxpayerSummaryFilterOptions {
+  offices: string[]
+  taxSources: string[]
+  fiscalYears: string[]
+  statuses: string[]
+}
+
+export interface TaxpayerSummaryResult {
+  stats: TaxpayerDrilldownStats
+  taxpayerBanner?: TaxpayerBanner | null
+  columns: ReportColumnMetadata[]
+  rows: Record<string, any>[]
+  totalCount: number
+  pageNumber: number
+  pageSize: number
+  totalPages: number
+  filterOptions: TaxpayerSummaryFilterOptions
+  resolvedConfig: TaxpayerDrilldownConfig
+}
+
+export interface TaxpayerDetailQueryRequest {
+  tin: string
+  office?: string
+  taxSource?: string
+  fiscalYear?: string
+  pageNumber?: number
+  pageSize?: number
+}
+
+export interface TaxpayerDetailCriteria {
+  tin: string
+  office: string
+  taxSource: string
+  fiscalYear: string
+  taxpayerName: string
+  totalMatched: number
+  groupACount: number
+  groupBCount: number
+}
+
+export interface TaxpayerDetailResult {
+  stats: TaxpayerDrilldownStats
+  criteria: TaxpayerDetailCriteria
+  groupALabel: string
+  groupBLabel: string
+  groupAColumns: ReportColumnMetadata[]
+  groupBColumns: ReportColumnMetadata[]
+  groupARows: Record<string, any>[]
+  groupBRows: Record<string, any>[]
+  resolvedConfig: TaxpayerDrilldownConfig
+}
+
+export interface TaxpayerDrilldownExportRequest {
+  viewType: 'directory' | 'summary' | 'groupA' | 'groupB'
+  directoryQuery?: TaxpayerDirectoryQueryRequest
+  summaryQuery?: TaxpayerSummaryQueryRequest
+  detailQuery?: TaxpayerDetailQueryRequest
 }

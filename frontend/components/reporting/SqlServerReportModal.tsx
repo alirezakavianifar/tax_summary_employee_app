@@ -1329,6 +1329,7 @@ export function SqlServerReportModal({
                     onChange={setViewSettings}
                     sourceKind="SqlServer"
                     accentColor="blue"
+                    columns={columns}
                   />
 
                   {/* Base Pre-Filters (WHERE) */}

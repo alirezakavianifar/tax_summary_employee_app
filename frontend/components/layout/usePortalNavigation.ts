@@ -68,6 +68,7 @@ const REGISTRY_TO_SETTING_KEY: Record<string, string> = {
   'collaborative-payroll': 'module_payroll',
   'tax-refund': 'module_tax_refund',
   'executive-reporting': 'module_reporting',
+  'tax-debt-analysis': 'module_tax_debt',
   admin: 'module_admin',
 }
 
@@ -77,6 +78,7 @@ const BUILT_IN_ROOT_KEYS = new Set([
   'module_payroll',
   'module_tax_refund',
   'module_reporting',
+  'module_tax_debt',
   'module_admin',
 ])
 

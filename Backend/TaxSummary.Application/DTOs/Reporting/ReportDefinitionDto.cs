@@ -93,6 +93,7 @@ public class ResolvedReportCapabilitiesDto
     public bool ShowPerformanceTab { get; set; }
     public bool ShowExecutiveKpiTab { get; set; }
     public bool ShowSqlSummaryTab { get; set; }
+    public bool ShowTaxpayerDrilldownTab { get; set; }
 
     /// <summary>
     /// نوع موجودیت ارزیابی‌شده در گزارش: "auditor" | "decree" | "office" | null

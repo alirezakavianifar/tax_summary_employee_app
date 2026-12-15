@@ -1,0 +1,2246 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>سامانه هوشمند گزارش‌گیری و پایش پرونده‌های مالیاتی سنیم (آفلاین)</title>
+<style>
+  :root {
+    --primary: #1d4ed8;
+    --primary-dark: #1e3a8a;
+    --primary-hover: #1e40af;
+    --primary-soft: #eff6ff;
+    --primary-border: #bfdbfe;
+    --teal: #0f766e;
+    --teal-soft: #f0fdfa;
+    --teal-border: #99f6e4;
+    --amber: #b45309;
+    --amber-soft: #fffbeb;
+    --amber-border: #fde68a;
+    --indigo: #4338ca;
+    --emerald: #059669;
+    --bg: #f4f7fb;
+    --surface: #ffffff;
+    --surface-alt: #f8fafc;
+    --text: #0f172a;
+    --text-secondary: #334155;
+    --text-muted: #64748b;
+    --border: #cbd5e1;
+    --border-light: #e2e8f0;
+    --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-md: 0 8px 20px -4px rgba(15, 23, 42, 0.08), 0 4px 8px -4px rgba(15, 23, 42, 0.04);
+    --shadow-lg: 0 16px 32px -8px rgba(30, 58, 138, 0.14);
+    --radius: 14px;
+    --radius-sm: 9px;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: 'Vazirmatn', 'IRANSansX', 'IRANSans', 'Tahoma', 'Segoe UI', sans-serif;
+    background-color: var(--bg);
+    background-image: radial-gradient(at 100% 0%, rgba(29, 78, 216, 0.05) 0px, transparent 50%),
+                      radial-gradient(at 0% 100%, rgba(15, 118, 110, 0.05) 0px, transparent 50%);
+    background-attachment: fixed;
+    color: var(--text);
+    line-height: 1.65;
+    font-size: 13.5px;
+  }
+
+  /* Custom Scrollbar */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 8px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+  }
+
+  /* Header */
+  .app-header {
+    background: linear-gradient(125deg, #0f172a 0%, #1e3a8a 52%, #1d4ed8 100%);
+    color: #fff;
+    padding: 20px 32px;
+    box-shadow: var(--shadow-lg);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .app-header::after {
+    content: "";
+    position: absolute;
+    top: -60px;
+    left: -60px;
+    width: 220px;
+    height: 220px;
+    background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .brand-wrap {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .brand-logo {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    backdrop-filter: blur(6px);
+    flex-shrink: 0;
+  }
+
+  .app-title h1 {
+    font-size: 18.5px;
+    font-weight: 800;
+    letter-spacing: -0.2px;
+    margin-bottom: 3px;
+  }
+
+  .app-title p {
+    font-size: 12.5px;
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .badge-offline {
+    background: rgba(16, 185, 129, 0.18);
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    color: #ecfdf5;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    backdrop-filter: blur(4px);
+  }
+
+  .dot-green {
+    width: 8px;
+    height: 8px;
+    background: #34d399;
+    border-radius: 50%;
+    box-shadow: 0 0 8px #34d399;
+    display: inline-block;
+  }
+
+  /* Container */
+  .container {
+    max-width: 1620px;
+    margin: 24px auto;
+    padding: 0 24px;
+  }
+
+  /* Upload Box */
+  .upload-card {
+    background: var(--surface);
+    border: 2px dashed #93c5fd;
+    border-radius: var(--radius);
+    padding: 46px 24px;
+    text-align: center;
+    box-shadow: var(--shadow-md);
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    cursor: pointer;
+    margin-bottom: 24px;
+    position: relative;
+  }
+
+  .upload-card:hover, .upload-card.dragover {
+    border-color: var(--primary);
+    background: linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lg);
+  }
+
+  .upload-card.compact {
+    padding: 13px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    text-align: right;
+    border: 1px solid var(--border-light);
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(8px);
+    transform: none;
+  }
+
+  .upload-icon-circle {
+    width: 68px;
+    height: 68px;
+    margin: 0 auto 14px;
+    border-radius: 20px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 32px;
+    border: 1px solid var(--primary-border);
+  }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 18px;
+    border-radius: var(--radius-sm);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.18s ease;
+    white-space: nowrap;
+  }
+
+  .btn:active {
+    transform: scale(0.98);
+  }
+
+  .btn-primary {
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+    color: #fff;
+    box-shadow: 0 2px 6px rgba(29, 78, 216, 0.28);
+  }
+  .btn-primary:hover {
+    background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
+    box-shadow: 0 4px 12px rgba(29, 78, 216, 0.35);
+  }
+
+  .btn-outline {
+    background-color: #fff;
+    color: var(--text-secondary);
+    border-color: var(--border);
+  }
+  .btn-outline:hover {
+    background-color: #f8fafc;
+    border-color: #94a3b8;
+    color: var(--text);
+  }
+
+  .btn-ghost-danger {
+    background-color: #fef2f2;
+    color: #b91c1c;
+    border-color: #fecaca;
+  }
+  .btn-ghost-danger:hover {
+    background-color: #fee2e2;
+  }
+
+  .btn-success {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    color: #fff;
+    box-shadow: 0 2px 6px rgba(5, 150, 105, 0.25);
+  }
+  .btn-success:hover {
+    background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  }
+
+  .btn-sm {
+    padding: 7px 13px;
+    font-size: 12.5px;
+  }
+
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* Stats KPI Cards */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 16px;
+    margin-bottom: 22px;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    padding: 18px 20px;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    border: 1px solid var(--border-light);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .stat-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+  }
+
+  .stat-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .stat-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+  }
+
+  .stat-value {
+    font-size: 18.5px;
+    font-weight: 800;
+    color: var(--text);
+    direction: ltr;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stat-sub {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .stat-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    flex-shrink: 0;
+  }
+
+  .stat-icon.blue { background: #eff6ff; color: #1d4ed8; }
+  .stat-icon.teal { background: #f0fdfa; color: #0f766e; }
+  .stat-icon.amber { background: #fffbeb; color: #b45309; }
+  .stat-icon.indigo { background: #eef2ff; color: #4338ca; }
+  .stat-icon.emerald { background: #ecfdf5; color: #059669; }
+
+  /* Step Breadcrumb / Flow Indicator */
+  .flow-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-sm);
+    padding: 8px 16px;
+    margin-bottom: 14px;
+    font-size: 12.5px;
+    color: var(--text-muted);
+  }
+
+  .flow-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .flow-step:hover {
+    background: #e2e8f0;
+    color: var(--text);
+  }
+
+  .flow-step.current {
+    background: var(--primary-soft);
+    color: var(--primary);
+    border: 1px solid var(--primary-border);
+  }
+
+  .flow-step.disabled {
+    opacity: 0.45;
+    cursor: default;
+    pointer-events: none;
+  }
+
+  /* Navigation Bar */
+  .view-nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    background: var(--surface);
+    padding: 12px 16px;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    border: 1px solid var(--border-light);
+    margin-bottom: 18px;
+  }
+
+  .nav-tabs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .tab-btn {
+    padding: 9px 16px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-light);
+    background: var(--surface-alt);
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .tab-btn:hover {
+    background: #eef2f6;
+  }
+
+  .tab-btn.active {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+    box-shadow: 0 3px 10px rgba(29, 78, 216, 0.25);
+  }
+
+  .tab-btn.active-indigo {
+    background: var(--indigo);
+    color: #fff;
+    border-color: var(--indigo);
+    box-shadow: 0 3px 10px rgba(67, 56, 202, 0.25);
+  }
+
+  .tab-btn.active-teal {
+    background: var(--teal);
+    color: #fff;
+    border-color: var(--teal);
+    box-shadow: 0 3px 10px rgba(15, 118, 110, 0.25);
+  }
+
+  .tab-btn.active-amber {
+    background: var(--amber);
+    color: #fff;
+    border-color: var(--amber);
+    box-shadow: 0 3px 10px rgba(180, 83, 9, 0.25);
+  }
+
+  .count-pill {
+    background: rgba(0, 0, 0, 0.14);
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+
+  .tab-btn:not(.active):not(.active-indigo):not(.active-teal):not(.active-amber) .count-pill {
+    background: #e2e8f0;
+    color: var(--text-secondary);
+  }
+
+  /* Filter Panel */
+  .filter-panel {
+    background: var(--surface);
+    padding: 16px 18px;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    border: 1px solid var(--border-light);
+    margin-bottom: 18px;
+  }
+
+  .filter-panel-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .filter-panel-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .filter-grid {
+    display: grid;
+    grid-template-columns: 2fr repeat(4, minmax(165px, 1fr));
+    gap: 10px;
+    align-items: end;
+  }
+
+  .filter-grid-directory {
+    display: grid;
+    grid-template-columns: 2.2fr 1.2fr;
+    gap: 12px;
+    align-items: end;
+  }
+
+  @media (max-width: 1150px) {
+    .filter-grid, .filter-grid-directory {
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    }
+  }
+
+  .filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .filter-field label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .filter-input, .filter-select {
+    width: 100%;
+    padding: 8.5px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-family: inherit;
+    font-size: 13px;
+    background-color: #fff;
+    color: var(--text);
+    transition: all 0.15s ease;
+  }
+
+  .filter-input:focus, .filter-select:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+  }
+
+  .active-filter-highlight {
+    border-color: var(--primary) !important;
+    background-color: #f8fbff !important;
+  }
+
+  /* Table Container */
+  .card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-md);
+    border: 1px solid var(--border-light);
+    overflow: hidden;
+    margin-bottom: 26px;
+  }
+
+  .card-header {
+    padding: 15px 20px;
+    border-bottom: 1px solid var(--border-light);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    background: #ffffff;
+  }
+
+  .card-header h2 {
+    font-size: 15px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+    max-height: 66vh;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background-color: #f1f5f9;
+    color: #1e293b;
+    font-weight: 700;
+    font-size: 12.5px;
+    padding: 12px 15px;
+    border-bottom: 2px solid var(--border);
+    border-left: 1px solid var(--border-light);
+    user-select: none;
+  }
+
+  thead.indigo-head th {
+    background-color: #eef2ff;
+    color: #312e81;
+    border-bottom-color: #a5b4fc;
+  }
+
+  thead.teal-head th {
+    background-color: #e6fffa;
+    color: #115e59;
+    border-bottom-color: #5eead4;
+  }
+
+  thead.amber-head th {
+    background-color: #fef3c7;
+    color: #92400e;
+    border-bottom-color: #fcd34d;
+  }
+
+  tbody tr {
+    transition: background-color 0.12s ease;
+  }
+
+  tbody tr:nth-child(even) {
+    background-color: #fafcff;
+  }
+
+  tbody tr.clickable-summary-row {
+    cursor: pointer;
+  }
+
+  tbody td {
+    padding: 10.5px 15px;
+    border-bottom: 1px solid var(--border-light);
+    border-left: 1px solid #f1f5f9;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  tbody tr:hover {
+    background-color: #eff6ff;
+  }
+
+  .num-cell {
+    direction: ltr;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-family: 'Segoe UI', 'Tahoma', monospace;
+  }
+
+  /* Clickable TIN */
+  .tin-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--primary);
+    background: var(--primary-soft);
+    border: 1px solid var(--primary-border);
+    padding: 4px 11px;
+    border-radius: 7px;
+    font-weight: 700;
+    font-size: 12.5px;
+    cursor: pointer;
+    direction: ltr;
+    transition: all 0.16s ease;
+  }
+
+  .tin-link:hover {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+    box-shadow: 0 2px 6px rgba(29, 78, 216, 0.25);
+    transform: translateY(-1px);
+  }
+
+  .tin-link.dir-tin {
+    color: var(--indigo);
+    background: #eef2ff;
+    border-color: #c7d2fe;
+  }
+
+  .tin-link.dir-tin:hover {
+    background: var(--indigo);
+    color: #fff;
+    border-color: var(--indigo);
+    box-shadow: 0 2px 6px rgba(67, 56, 202, 0.28);
+  }
+
+  /* Badges */
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3.5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .status-qati {
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #bbf7d0;
+  }
+
+  .status-other {
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fde68a;
+  }
+
+  .manba-chip {
+    display: inline-block;
+    background: #f1f5f9;
+    color: #334155;
+    border: 1px solid #e2e8f0;
+    padding: 2px 9px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .count-chip {
+    display: inline-block;
+    background: #f1f5f9;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  /* Taxpayer Context Banner */
+  .taxpayer-banner {
+    background: linear-gradient(135deg, #ffffff 0%, #eff6ff 100%);
+    border: 1px solid var(--primary-border);
+    border-right: 5px solid var(--primary);
+    border-radius: var(--radius);
+    padding: 18px 22px;
+    margin-bottom: 18px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .taxpayer-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 8px;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  .taxpayer-meta span {
+    background: rgba(255, 255, 255, 0.88);
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-light);
+  }
+
+  .taxpayer-meta strong {
+    color: var(--text);
+  }
+
+  /* Pagination */
+  .pagination {
+    padding: 13px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    border-top: 1px solid var(--border-light);
+    background: var(--surface-alt);
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+
+  .hidden { display: none !important; }
+
+  .empty-state {
+    padding: 48px 20px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  .alert-box {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #991b1b;
+    padding: 14px 18px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 18px;
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+
+  @media print {
+    .app-header, .upload-card, .filter-panel, .no-print { display: none !important; }
+    .container { max-width: 100%; margin: 0; padding: 0; }
+    .card { box-shadow: none; border: 1px solid #ccc; }
+    .table-wrapper { max-height: none; overflow: visible; }
+  }
+</style>
+</head>
+<body>
+
+<header class="app-header">
+  <div class="brand-wrap">
+    <div class="brand-logo">📊</div>
+    <div class="app-title">
+      <h1>سامانه هوشمند گزارش‌گیری و تفکیک پرونده‌های مالیاتی سنیم</h1>
+      <p>فهرست مودیان ← گزارش خلاصه پرونده‌ها ← تفکیک جزئیات ردیف انتخاب‌شده (قطعی / دادرسی)</p>
+    </div>
+  </div>
+  <div class="header-actions">
+    <span class="badge-offline"><span class="dot-green"></span> اجرای کاملاً آفلاین (بدون نیاز به اینترنت)</span>
+  </div>
+</header>
+
+<div class="container">
+  <!-- Error Box -->
+  <div id="errorBox" class="alert-box hidden"></div>
+
+  <!-- Upload Area -->
+  <div id="uploadCard" class="upload-card" onclick="document.getElementById('fileInput').click()">
+    <div class="upload-icon-circle">📂</div>
+    <h3 style="margin-bottom: 6px; font-size: 16.5px; font-weight: 800;">فایل اکسل خام (Book3.xlsx یا خروجی سنیم) را انتخاب کنید یا اینجا رها کنید</h3>
+    <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 18px;">
+      پشتیبانی کامل از فرمت‌های <strong>.xlsx</strong> و <strong>.csv</strong> — تمام پردازش‌ها مستقیماً در مرورگر شما انجام می‌شود.
+    </p>
+    <button type="button" class="btn btn-primary" onclick="event.stopPropagation(); document.getElementById('fileInput').click()">
+      ➕ انتخاب فایل از سیستم
+    </button>
+    <input type="file" id="fileInput" accept=".xlsx,.csv" class="hidden">
+  </div>
+
+  <!-- Main Workspace -->
+  <div id="workspace" class="hidden">
+
+    <!-- Summary KPIs -->
+    <div class="stats-grid" id="statsGrid"></div>
+
+    <!-- Step Breadcrumb Flow -->
+    <div class="flow-bar no-print">
+      <span style="font-weight:700; color:var(--text-secondary);">مسیر بررسی:</span>
+      <span id="crumbDirectory" class="flow-step current" onclick="switchView('directory')">۱. فهرست مودیان</span>
+      <span>◀</span>
+      <span id="crumbSummary" class="flow-step" onclick="switchView('summary')">۲. گزارش خلاصه پرونده‌ها</span>
+      <span>◀</span>
+      <span id="crumbDetail" class="flow-step disabled" onclick="switchView(selectedDetailQatiRows.length > 0 ? 'qati' : 'other')">۳. جزئیات ردیف انتخاب‌شده (قطعی / دادرسی)</span>
+    </div>
+
+    <!-- Navigation Bar -->
+    <div class="view-nav no-print">
+      <div class="nav-tabs">
+        <button id="tabDirectory" class="tab-btn active-indigo" onclick="switchView('directory')">
+          👥 ۱. فهرست مودیان <span id="badgeDirectoryCount" class="count-pill">0</span>
+        </button>
+        <button id="tabSummary" class="tab-btn" onclick="switchView('summary')">
+          📋 ۲. گزارش خلاصه پرونده‌ها <span id="badgeSummaryCount" class="count-pill">0</span>
+        </button>
+        <button id="tabQati" class="tab-btn hidden" onclick="switchView('qati')">
+          ✅ ۳-الف. قطعی صادر / ابلاغ شده <span id="badgeQatiCount" class="count-pill">0</span>
+        </button>
+        <button id="tabOther" class="tab-btn hidden" onclick="switchView('other')">
+          ⚖️ ۳-ب. سایر وضعیت‌ها (دادرسی) <span id="badgeOtherCount" class="count-pill">0</span>
+        </button>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button id="btnShowAllSummary" class="btn btn-outline btn-sm hidden" onclick="showAllSummaryRecords()">
+          🌐 نمایش کل پرونده‌ها در خلاصه
+        </button>
+        <button id="btnBackToSummary" class="btn btn-outline btn-sm hidden" onclick="switchView('summary')">
+          ↩ بازگشت به صفحه خلاصه
+        </button>
+        <button id="btnBackToDirectory" class="btn btn-outline btn-sm hidden" onclick="switchView('directory')">
+          👥 بازگشت به فهرست مودیان
+        </button>
+        <button class="btn btn-outline btn-sm" onclick="window.print()">🖨️ چاپ گزارش</button>
+      </div>
+    </div>
+
+    <!-- Selected Context Banner (Shown in Filtered Summary & Detail Pages) -->
+    <div id="taxpayerBanner" class="taxpayer-banner hidden">
+      <div>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span id="bannerBadge" style="background:var(--primary); color:#fff; padding:3px 11px; border-radius:7px; font-size:12px; font-weight:700;">مودی انتخاب‌شده</span>
+          <h3 id="tpName" style="font-size:16.5px; font-weight:800;">-</h3>
+        </div>
+        <div class="taxpayer-meta" id="bannerMeta"></div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;" id="bannerActions"></div>
+    </div>
+
+    <!-- ======================================================================
+         VIEW 0 (FIRST PAGE): TAXPAYER DIRECTORY LIST
+         ====================================================================== -->
+    <div id="viewDirectory">
+      <div class="filter-panel no-print">
+        <div class="filter-panel-top">
+          <div class="filter-panel-title">🔍 جستجو و فیلتر در فهرست مودیان</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="btnResetDirFilters" class="btn btn-ghost-danger btn-sm hidden" onclick="resetDirectoryFilters()">
+              ✖ پاک کردن فیلترها
+            </button>
+            <button class="btn btn-success btn-sm" onclick="exportCurrentTableCSV('directory')">
+              📥 خروجی CSV فهرست مودیان
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-grid-directory">
+          <div class="filter-field">
+            <label for="dirSearchInput">جستجو بر اساس نام مودی، تین سنیم یا نام اداره</label>
+            <input type="text" id="dirSearchInput" class="filter-input" placeholder="🔍 نام مودی یا تین سنیم را وارد کنید..." oninput="applyDirectoryFilters()">
+          </div>
+
+          <div class="filter-field">
+            <label for="dirFilterOffice">فیلتر بر اساس نام اداره سنیم</label>
+            <select id="dirFilterOffice" class="filter-select" onchange="applyDirectoryFilters()">
+              <option value="">همه ادارات سنیم</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>👥 فهرست مودیان <span style="font-size:12px; font-weight:500; color:var(--text-muted);">(برای ورود به صفحه خلاصه پرونده‌های هر مودی، روی «تین سنیم مودی» کلیک کنید)</span></h2>
+          <span id="dirShowingInfo" style="font-size:12.5px; color:var(--text-muted); font-weight:600;"></span>
+        </div>
+        <div class="table-wrapper">
+          <table>
+            <thead class="indigo-head">
+              <tr>
+                <th style="width:65px;">ردیف</th>
+                <th>نام اداره سنیم</th>
+                <th>نام مودی</th>
+                <th>تین سنیم مودی (کلیک کنید)</th>
+                <th>تعداد کل پرونده‌ها</th>
+                <th>پرونده‌های قطعی</th>
+                <th>سایر وضعیت‌ها</th>
+              </tr>
+            </thead>
+            <tbody id="directoryTbody"></tbody>
+          </table>
+        </div>
+        <div class="pagination no-print" id="directoryPagination"></div>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         VIEW 1 (SECOND PAGE): SUMMARY TABLE
+         ====================================================================== -->
+    <div id="viewSummary" class="hidden">
+      <div class="filter-panel no-print">
+        <div class="filter-panel-top">
+          <div class="filter-panel-title">🎛️ فیلترها و جستجوی پیشرفته در صفحه خلاصه</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="btnResetFilters" class="btn btn-ghost-danger btn-sm hidden" onclick="resetSummaryFilters()">
+              ✖ پاک کردن فیلترها
+            </button>
+            <button class="btn btn-success btn-sm" onclick="exportCurrentTableCSV('summary')">
+              📥 خروجی CSV (مطابق فیلتر)
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-grid">
+          <div class="filter-field">
+            <label for="searchInput">جستجوی سریع</label>
+            <input type="text" id="searchInput" class="filter-input" placeholder="🔍 تین مودی، نام مودی، اداره، منبع..." oninput="applySummaryFilters()">
+          </div>
+
+          <div class="filter-field">
+            <label for="filterOffice">نام اداره سنیم</label>
+            <select id="filterOffice" class="filter-select" onchange="applySummaryFilters()">
+              <option value="">همه ادارات سنیم</option>
+            </select>
+          </div>
+
+          <div class="filter-field">
+            <label for="filterSource">منبع مالیاتی</label>
+            <select id="filterSource" class="filter-select" onchange="applySummaryFilters()">
+              <option value="">همه منابع مالیاتی</option>
+            </select>
+          </div>
+
+          <div class="filter-field">
+            <label for="filterYear">سال عملکرد</label>
+            <select id="filterYear" class="filter-select" onchange="applySummaryFilters()">
+              <option value="">همه سال‌های عملکرد</option>
+            </select>
+          </div>
+
+          <div class="filter-field">
+            <label for="filterStatus">وضعیت فعلی</label>
+            <select id="filterStatus" class="filter-select" onchange="applySummaryFilters()">
+              <option value="">همه وضعیت‌های فعلی</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>📋 جدول خلاصه پرونده‌ها <span style="font-size:12px; font-weight:500; color:var(--text-muted);">(برای نمایش جزئیات دقیق همان ردیف بر اساس تین سنیم، منبع و سال عملکرد، روی ردیف یا تین کلیک کنید)</span></h2>
+          <span id="summaryShowingInfo" style="font-size:12.5px; color:var(--text-muted); font-weight:600;"></span>
+        </div>
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:55px;">ردیف</th>
+                <th>نام اداره سنیم</th>
+                <th>تین سنیم مودی (کلیک کنید)</th>
+                <th>نام مودی</th>
+                <th>سال عملکرد</th>
+                <th>منبع</th>
+                <th>دوره</th>
+                <th>وضعیت فعلی</th>
+                <th>مانده از اصل</th>
+                <th>کل مانده با ترتیب پرداخت</th>
+              </tr>
+            </thead>
+            <tbody id="summaryTbody"></tbody>
+          </table>
+        </div>
+        <div class="pagination no-print" id="summaryPagination"></div>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         VIEW 2 (THIRD PAGE A): DETAIL PAGE 1 (قطعی صادر شده / قطعی ابلاغ شده)
+         ====================================================================== -->
+    <div id="viewQati" class="hidden">
+      <div class="card">
+        <div class="card-header" style="background:linear-gradient(to left, #f0fdfa, #ffffff);">
+          <h2 style="color:#115e59;">✅ صفحه اول جزئیات: پرونده‌های دارای وضعیت «قطعی صادر شده» یا «قطعی ابلاغ شده»</h2>
+          <button class="btn btn-success btn-sm" onclick="exportCurrentTableCSV('qati')">📥 خروجی CSV این صفحه</button>
+        </div>
+        <div class="table-wrapper">
+          <table>
+            <thead class="teal-head" id="qatiThead"></thead>
+            <tbody id="qatiTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         VIEW 3 (THIRD PAGE B): DETAIL PAGE 2 (سایر وضعیت‌ها)
+         ====================================================================== -->
+    <div id="viewOther" class="hidden">
+      <div class="card">
+        <div class="card-header" style="background:linear-gradient(to left, #fffbeb, #ffffff);">
+          <h2 style="color:#92400e;">⚖️ صفحه دوم جزئیات: پرونده‌های دارای سایر وضعیت‌های فعلی (مراحل تشخیص، اعتراض و دادرسی)</h2>
+          <button class="btn btn-success btn-sm" onclick="exportCurrentTableCSV('other')">📥 خروجی CSV این صفحه</button>
+        </div>
+        <div class="table-wrapper">
+          <table>
+            <thead class="amber-head" id="otherThead"></thead>
+            <tbody id="otherTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ============================================================================
+// 1. COLUMN DEFINITIONS (EXACT MATCH WITH BOOK3.XLSX HEADERS)
+// ============================================================================
+const SUMMARY_COLS = [
+  "نام اداره سنیم",
+  "تین سنیم مودی",
+  "نام مودی",
+  "سال عملکرد",
+  "منبع",
+  "دوره",
+  "وضعیت فعلی",
+  "مانده از اصل",
+  "کل مانده با ترتیب پرداخت"
+];
+
+const QATI_COLS = [
+  "نام اداره سنیم",
+  "وضعیت فعلی",
+  "تین سنیم مودی",
+  "نام مودی",
+  "سال عملکرد",
+  "منبع",
+  "دوره",
+  "مالیات ابرازی",
+  "مالیات تشخیصی",
+  "مالیات قطعی",
+  "نام حسابرس",
+  "شماره برگ تشخیص",
+  "تاریخ صدور برگ تشخیص",
+  "تاریخ صدور قطعی",
+  "مانده از اصل",
+  "کل مانده با ترتیب پرداخت",
+  "شماره تلفن همراه"
+];
+
+const OTHER_COLS = [
+  "وضعیت فعلی",
+  "وضعیت بعدی",
+  "تین سنیم مودی",
+  "نام مودی",
+  "سال عملکرد",
+  "منبع",
+  "دوره",
+  "نام حسابرس",
+  "شماره برگ تشخیص",
+  "تاریخ صدور برگ تشخیص",
+  "تاریخ ابلاغ برگ تشخیص",
+  "اعتراض بدوی-نتیجه رای",
+  "اعتراض بدوی-تاریخ ابلاغ رای بدوی",
+  "اعتراض بدوی-نام نماینده سازمان در هیئت بدوی",
+  "اعتراض تجدیدنظر-تاریخ دریافت مورد اعتراض و شکایت",
+  "اعتراض تجدیدنظر-نتیجه رای",
+  "اعتراض تجدیدنظر-تاریخ ابلاغ رای تجدید نظر",
+  "اعتراض تجدیدنظر-نام نماینده سازمان",
+  "سامانه دادرسی-تاریخ برگزاری جلسه",
+  "سامانه دادرسی-تاریخ ثبت تعیین نوبت",
+  "سامانه دادرسی-نتیجه جلسه",
+  "سامانه دادرسی-وضعیت جلسه",
+  "سامانه دادرسی-نام سرپرست مجری قرار",
+  "سامانه دادرسی-تاریخ ثبت نتیجه جلسه",
+  "سامانه دادرسی-تاریخ ثبت گزارش قرار",
+  "سامانه دادرسی-تاریخ تخصیص قرار",
+  "سامانه دادرسی-تاریخ تایید گزارش قرار",
+  "سامانه دادرسی-مهلت ارسال گزارش",
+  "سامانه دادرسی-عنوان نوع نتیجه جلسه"
+];
+
+const NUMERIC_COLS = new Set([
+  "مالیات ابرازی",
+  "مالیات تشخیصی",
+  "مالیات قطعی",
+  "مانده از اصل",
+  "کل مانده با ترتیب پرداخت"
+]);
+
+// ============================================================================
+// 2. APPLICATION STATE
+// ============================================================================
+let allRows = [];
+let directoryList = [];
+let filteredDirectoryList = [];
+let dirPage = 1;
+
+let filteredRows = [];
+let currentPage = 1;
+const PAGE_SIZE = 100;
+
+let selectedTin = null;
+let summaryScopedToSelectedTin = false;
+
+// State for detail drill-down (TIN + Source + Year)
+let selectedDetailCriteria = null; // { tin, source, year, name, office }
+let selectedDetailQatiRows = [];
+let selectedDetailOtherRows = [];
+
+// ============================================================================
+// 3. OFFLINE ZERO-DEPENDENCY XLSX (ZIP + XML) & CSV PARSER
+// ============================================================================
+function normalizeHeader(str) {
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .replace(/\u200c/g, " ")
+    .replace(/ي/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeStatus(str) {
+  return String(str || "")
+    .replace(/\u200c/g, " ")
+    .replace(/ي/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isQatiStatus(statusVal) {
+  const s = normalizeStatus(statusVal);
+  return s.includes("قطعی صادر شده") || s.includes("قطعی ابلاغ شده");
+}
+
+async function unzipEntries(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const view = new DataView(arrayBuffer);
+
+  let eocdOffset = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) {
+    throw new Error("فایل اکسل معتبر نیست (ساختار ZIP یافت نشد).");
+  }
+
+  const totalEntries = view.getUint16(eocdOffset + 10, true);
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+
+  const decoder = new TextDecoder("utf-8");
+  const files = {};
+  let ptr = cdOffset;
+
+  for (let i = 0; i < totalEntries; i++) {
+    if (view.getUint32(ptr, true) !== 0x02014b50) break;
+    const compression = view.getUint16(ptr + 10, true);
+    const compressedSize = view.getUint32(ptr + 20, true);
+    const fileNameLen = view.getUint16(ptr + 28, true);
+    const extraLen = view.getUint16(ptr + 30, true);
+    const commentLen = view.getUint16(ptr + 32, true);
+    const localHeaderOffset = view.getUint32(ptr + 42, true);
+
+    const fileName = decoder.decode(bytes.subarray(ptr + 46, ptr + 46 + fileNameLen));
+    ptr += 46 + fileNameLen + extraLen + commentLen;
+
+    const localNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    const compressedData = bytes.subarray(dataStart, dataStart + compressedSize);
+
+    if (compression === 0) {
+      files[fileName] = compressedData;
+    } else if (compression === 8) {
+      if (typeof DecompressionStream === "undefined") {
+        throw new Error("مرورگر شما قدیمی است. لطفاً از نسخه جدید Chrome یا Edge استفاده کنید یا فایل را با فرمت CSV ذخیره نمایید.");
+      }
+      const ds = new DecompressionStream("deflate-raw");
+      const writer = ds.writable.getWriter();
+      writer.write(compressedData);
+      writer.close();
+      const resp = new Response(ds.readable);
+      const buf = await resp.arrayBuffer();
+      files[fileName] = new Uint8Array(buf);
+    }
+  }
+  return files;
+}
+
+function colLettersToIndex(letters) {
+  let col = 0;
+  for (let i = 0; i < letters.length; i++) {
+    col = col * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return col - 1;
+}
+
+function excelSerialToDateStr(serial) {
+  const utcDays = Math.floor(serial - 25569);
+  const utcValue = utcDays * 86400 * 1000;
+  const d = new Date(utcValue);
+  if (isNaN(d.getTime())) return String(serial);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}/${m}/${day}`;
+}
+
+async function parseXlsxFile(arrayBuffer) {
+  const files = await unzipEntries(arrayBuffer);
+  const decoder = new TextDecoder("utf-8");
+  const parser = new DOMParser();
+
+  const sharedStrings = [];
+  if (files["xl/sharedStrings.xml"]) {
+    const ssXml = decoder.decode(files["xl/sharedStrings.xml"]);
+    const ssDoc = parser.parseFromString(ssXml, "application/xml");
+    const siNodes = ssDoc.getElementsByTagName("si");
+    for (let i = 0; i < siNodes.length; i++) {
+      const tNodes = siNodes[i].getElementsByTagName("t");
+      let combined = "";
+      for (let j = 0; j < tNodes.length; j++) {
+        combined += tNodes[j].textContent || "";
+      }
+      sharedStrings.push(combined);
+    }
+  }
+
+  const dateStyleIndices = new Set();
+  if (files["xl/styles.xml"]) {
+    const stXml = decoder.decode(files["xl/styles.xml"]);
+    const stDoc = parser.parseFromString(stXml, "application/xml");
+    const customDateFmtIds = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
+    const numFmts = stDoc.getElementsByTagName("numFmt");
+    for (let i = 0; i < numFmts.length; i++) {
+      const id = parseInt(numFmts[i].getAttribute("numFmtId"), 10);
+      const code = (numFmts[i].getAttribute("formatCode") || "").toLowerCase();
+      if (/[ymdhs]/.test(code) && !/0\.0/.test(code)) {
+        customDateFmtIds.add(id);
+      }
+    }
+    const cellXfs = stDoc.getElementsByTagName("cellXfs")[0];
+    if (cellXfs) {
+      const xfs = cellXfs.getElementsByTagName("xf");
+      for (let i = 0; i < xfs.length; i++) {
+        const numFmtId = parseInt(xfs[i].getAttribute("numFmtId") || "0", 10);
+        if (customDateFmtIds.has(numFmtId)) {
+          dateStyleIndices.add(i);
+        }
+      }
+    }
+  }
+
+  let sheetPath = "xl/worksheets/sheet1.xml";
+  if (!files[sheetPath]) {
+    const found = Object.keys(files).find(k => k.startsWith("xl/worksheets/sheet") && k.endsWith(".xml"));
+    if (!found) throw new Error("هیچ شیت اطلاعاتی در فایل اکسل یافت نشد.");
+    sheetPath = found;
+  }
+
+  const sheetXml = decoder.decode(files[sheetPath]);
+  const sheetDoc = parser.parseFromString(sheetXml, "application/xml");
+  const rowNodes = sheetDoc.getElementsByTagName("row");
+
+  if (rowNodes.length === 0) {
+    throw new Error("فایل اکسل خالی است.");
+  }
+
+  const matrix = [];
+  for (let r = 0; r < rowNodes.length; r++) {
+    const rowArr = [];
+    const cNodes = rowNodes[r].getElementsByTagName("c");
+    for (let c = 0; c < cNodes.length; c++) {
+      const cell = cNodes[c];
+      const ref = cell.getAttribute("r") || "";
+      const letters = ref.replace(/[0-9]/g, "");
+      const colIdx = letters ? colLettersToIndex(letters) : rowArr.length;
+      const type = cell.getAttribute("t") || "";
+      const styleIdx = parseInt(cell.getAttribute("s") || "-1", 10);
+
+      let val = "";
+      if (type === "s") {
+        const vNode = cell.getElementsByTagName("v")[0];
+        if (vNode) {
+          const idx = parseInt(vNode.textContent, 10);
+          val = sharedStrings[idx] !== undefined ? sharedStrings[idx] : "";
+        }
+      } else if (type === "inlineStr") {
+        const tNodes = cell.getElementsByTagName("t");
+        for (let k = 0; k < tNodes.length; k++) val += tNodes[k].textContent || "";
+      } else if (type === "str" || type === "b") {
+        const vNode = cell.getElementsByTagName("v")[0];
+        val = vNode ? vNode.textContent : "";
+      } else {
+        const vNode = cell.getElementsByTagName("v")[0];
+        if (vNode && vNode.textContent !== "") {
+          const rawNum = vNode.textContent;
+          if (dateStyleIndices.has(styleIdx) && !isNaN(Number(rawNum)) && Number(rawNum) > 20000) {
+            val = excelSerialToDateStr(Number(rawNum));
+          } else {
+            val = rawNum;
+          }
+        }
+      }
+      rowArr[colIdx] = val;
+    }
+    matrix.push(rowArr);
+  }
+  return matrixToObjects(matrix);
+}
+
+function parseCsvText(text) {
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const lines = [];
+  let row = [];
+  let cur = "";
+  let inQuotes = false;
+
+  const firstLine = text.split(/\r?\n/)[0] || "";
+  const delimiter = (firstLine.split(";").length > firstLine.split(",").length) ? ";" : ",";
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cur += ch;
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === delimiter) {
+        row.push(cur);
+        cur = "";
+      } else if (ch === "\r" && next === "\n") {
+        row.push(cur);
+        lines.push(row);
+        row = [];
+        cur = "";
+        i++;
+      } else if (ch === "\n") {
+        row.push(cur);
+        lines.push(row);
+        row = [];
+        cur = "";
+      } else {
+        cur += ch;
+      }
+    }
+  }
+  if (cur.length > 0 || row.length > 0) {
+    row.push(cur);
+    lines.push(row);
+  }
+  return matrixToObjects(lines);
+}
+
+function matrixToObjects(matrix) {
+  if (!matrix || matrix.length === 0) return [];
+  const rawHeaders = matrix[0].map(h => normalizeHeader(h));
+  const objects = [];
+
+  for (let r = 1; r < matrix.length; r++) {
+    const rowArr = matrix[r];
+    if (!rowArr || rowArr.every(v => v === undefined || String(v).trim() === "")) continue;
+    const obj = {};
+    for (let c = 0; c < rawHeaders.length; c++) {
+      const h = rawHeaders[c];
+      if (!h) continue;
+      obj[h] = rowArr[c] !== undefined && rowArr[c] !== null ? String(rowArr[c]).trim() : "";
+    }
+    objects.push(obj);
+  }
+  return objects;
+}
+
+// ============================================================================
+// 4. FILE UPLOAD HANDLERS
+// ============================================================================
+const uploadCard = document.getElementById("uploadCard");
+const fileInput = document.getElementById("fileInput");
+
+uploadCard.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  uploadCard.classList.add("dragover");
+});
+
+uploadCard.addEventListener("dragleave", () => {
+  uploadCard.classList.remove("dragover");
+});
+
+uploadCard.addEventListener("drop", (e) => {
+  e.preventDefault();
+  uploadCard.classList.remove("dragover");
+  if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+    handleFile(e.dataTransfer.files[0]);
+  }
+});
+
+fileInput.addEventListener("change", (e) => {
+  if (e.target.files && e.target.files.length > 0) {
+    handleFile(e.target.files[0]);
+  }
+});
+
+async function handleFile(file) {
+  const errorBox = document.getElementById("errorBox");
+  errorBox.classList.add("hidden");
+
+  try {
+    const name = file.name.toLowerCase();
+    let parsed = [];
+
+    if (name.endsWith(".xlsx")) {
+      const buf = await file.arrayBuffer();
+      parsed = await parseXlsxFile(buf);
+    } else if (name.endsWith(".csv")) {
+      const text = await file.text();
+      parsed = parseCsvText(text);
+    } else {
+      throw new Error("فرمت فایل پشتیبانی نمی‌شود. لطفاً فایل با پسوند .xlsx یا .csv انتخاب کنید.");
+    }
+
+    if (parsed.length === 0) {
+      throw new Error("فایل انتخاب‌شده هیچ ردیف داده‌ای ندارد (فقط سرستون‌ها وجود دارد یا فایل خالی است).");
+    }
+
+    allRows = parsed;
+    selectedTin = null;
+    summaryScopedToSelectedTin = false;
+    selectedDetailCriteria = null;
+    selectedDetailQatiRows = [];
+    selectedDetailOtherRows = [];
+
+    uploadCard.classList.add("compact");
+    uploadCard.innerHTML = `
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <span style="background:var(--primary-soft); color:var(--primary); padding:5px 10px; border-radius:8px; font-weight:700;">📄 فایل فعال</span>
+        <strong>${escapeHtml(file.name)}</strong>
+        <span style="color:var(--text-muted); font-size:12.5px;">(${allRows.length.toLocaleString("fa-IR")} ردیف پرونده بارگذاری شد)</span>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); document.getElementById('fileInput').click()">
+        🔄 تغییر فایل اکسل
+      </button>
+    `;
+
+    document.getElementById("workspace").classList.remove("hidden");
+    buildDirectoryList();
+    initFilters();
+    renderStats(allRows, false);
+    applyDirectoryFilters();
+    applySummaryFilters();
+    switchView("directory");
+  } catch (err) {
+    errorBox.textContent = "خطا در پردازش فایل: " + err.message;
+    errorBox.classList.remove("hidden");
+  }
+}
+
+// ============================================================================
+// 5. FORMATTING & HELPERS
+// ============================================================================
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function parseNumber(val) {
+  if (val === null || val === undefined || val === "") return 0;
+  const cleaned = String(val).replace(/,/g, "").replace(/[^\d.-]/g, "");
+  const num = parseFloat(cleaned);
+  return isNaN(num) ? 0 : num;
+}
+
+function formatMoney(val) {
+  if (val === null || val === undefined || String(val).trim() === "") return "-";
+  const raw = String(val).trim();
+  const num = Number(raw.replace(/,/g, ""));
+  if (!isNaN(num)) {
+    return num.toLocaleString("en-US");
+  }
+  return escapeHtml(raw);
+}
+
+function getColValue(row, colName) {
+  if (row[colName] !== undefined) return row[colName];
+  const norm = normalizeHeader(colName);
+  return row[norm] !== undefined ? row[norm] : "";
+}
+
+// ============================================================================
+// 6. VIEW 0: TAXPAYER DIRECTORY LIST (FIRST PAGE)
+// ============================================================================
+function buildDirectoryList() {
+  const map = new Map();
+
+  allRows.forEach(row => {
+    const tin = getColValue(row, "تین سنیم مودی") || "بدون-تین";
+    const name = getColValue(row, "نام مودی") || "بدون نام";
+    const office = getColValue(row, "نام اداره سنیم") || "-";
+    const qati = isQatiStatus(getColValue(row, "وضعیت فعلی"));
+
+    const key = `${tin}|||${office}`;
+    if (!map.has(key)) {
+      map.set(key, {
+        office,
+        name,
+        tin,
+        totalCount: 0,
+        qatiCount: 0,
+        otherCount: 0
+      });
+    }
+    const item = map.get(key);
+    item.totalCount++;
+    if (qati) item.qatiCount++;
+    else item.otherCount++;
+  });
+
+  directoryList = Array.from(map.values());
+  document.getElementById("badgeDirectoryCount").textContent = directoryList.length.toLocaleString("fa-IR");
+}
+
+function resetDirectoryFilters() {
+  document.getElementById("dirSearchInput").value = "";
+  document.getElementById("dirFilterOffice").value = "";
+  applyDirectoryFilters();
+}
+
+function applyDirectoryFilters() {
+  const searchEl = document.getElementById("dirSearchInput");
+  const officeEl = document.getElementById("dirFilterOffice");
+
+  const q = normalizeHeader(searchEl.value).toLowerCase();
+  const office = officeEl.value;
+
+  searchEl.classList.toggle("active-filter-highlight", Boolean(q));
+  officeEl.classList.toggle("active-filter-highlight", Boolean(office));
+
+  const hasFilter = Boolean(q || office);
+  document.getElementById("btnResetDirFilters").classList.toggle("hidden", !hasFilter);
+
+  filteredDirectoryList = directoryList.filter(item => {
+    if (office && item.office !== office) return false;
+    if (q) {
+      const hay = normalizeHeader(`${item.office} ${item.name} ${item.tin}`).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  dirPage = 1;
+  renderDirectoryTable();
+}
+
+function renderDirectoryTable() {
+  const tbody = document.getElementById("directoryTbody");
+  const total = filteredDirectoryList.length;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (dirPage > totalPages) dirPage = totalPages;
+
+  const start = (dirPage - 1) * PAGE_SIZE;
+  const end = Math.min(start + PAGE_SIZE, total);
+  const pageSlice = filteredDirectoryList.slice(start, end);
+
+  document.getElementById("dirShowingInfo").textContent =
+    `نمایش ${(total === 0 ? 0 : start + 1).toLocaleString("fa-IR")} تا ${end.toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")} مودی`;
+
+  if (pageSlice.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-state">هیچ مودی‌ای با مشخصات جستجوشده یافت نشد.</td></tr>`;
+    document.getElementById("directoryPagination").innerHTML = "";
+    return;
+  }
+
+  tbody.innerHTML = pageSlice.map((item, idx) => {
+    return `
+      <tr>
+        <td style="color:var(--text-muted); font-weight:600;">${(start + idx + 1).toLocaleString("fa-IR")}</td>
+        <td>${escapeHtml(item.office)}</td>
+        <td><strong style="color:var(--text);">${escapeHtml(item.name)}</strong></td>
+        <td>
+          <button type="button" class="tin-link dir-tin" title="کلیک برای ورود به صفحه خلاصه پرونده‌های این مودی" onclick="openSummaryForTin('${escapeHtml(item.tin).replace(/'/g, "\\'")}', '${escapeHtml(item.office).replace(/'/g, "\\'")}')">
+            <span>📋</span>
+            <span>${escapeHtml(item.tin)}</span>
+          </button>
+        </td>
+        <td><span class="count-chip">${item.totalCount.toLocaleString("fa-IR")} پرونده</span></td>
+        <td><span class="status-badge status-qati">${item.qatiCount.toLocaleString("fa-IR")} قطعی</span></td>
+        <td><span class="status-badge status-other">${item.otherCount.toLocaleString("fa-IR")} سایر</span></td>
+      </tr>
+    `;
+  }).join("");
+
+  const pagEl = document.getElementById("directoryPagination");
+  pagEl.innerHTML = `
+    <div>صفحه <strong>${dirPage.toLocaleString("fa-IR")}</strong> از <strong>${totalPages.toLocaleString("fa-IR")}</strong></div>
+    <div style="display:flex; gap:6px;">
+      <button class="btn btn-outline btn-sm" ${dirPage <= 1 ? "disabled" : ""} onclick="goToDirPage(1)">ابتدا</button>
+      <button class="btn btn-outline btn-sm" ${dirPage <= 1 ? "disabled" : ""} onclick="goToDirPage(${dirPage - 1})">قبلی</button>
+      <button class="btn btn-outline btn-sm" ${dirPage >= totalPages ? "disabled" : ""} onclick="goToDirPage(${dirPage + 1})">بعدی</button>
+      <button class="btn btn-outline btn-sm" ${dirPage >= totalPages ? "disabled" : ""} onclick="goToDirPage(${totalPages})">انتها</button>
+    </div>
+  `;
+}
+
+function goToDirPage(p) {
+  dirPage = p;
+  renderDirectoryTable();
+}
+
+// Clicking TIN in Directory opens Summary page scoped to that TIN
+function openSummaryForTin(tin, office) {
+  selectedTin = tin;
+  summaryScopedToSelectedTin = true;
+
+  // Clear summary filters so all rows of this TIN appear cleanly
+  document.getElementById("searchInput").value = "";
+  document.getElementById("filterOffice").value = "";
+  document.getElementById("filterSource").value = "";
+  document.getElementById("filterYear").value = "";
+  document.getElementById("filterStatus").value = "";
+
+  applySummaryFilters();
+  switchView("summary");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function showAllSummaryRecords() {
+  summaryScopedToSelectedTin = false;
+  applySummaryFilters();
+  switchView("summary");
+}
+
+// ============================================================================
+// 7. SUMMARY VIEW, STATS & FILTERS
+// ============================================================================
+function renderStats(dataset = allRows, isFiltered = false) {
+  const uniqueTins = new Set();
+  let qatiCount = 0;
+  let otherCount = 0;
+  let sumAsl = 0;
+  let sumKol = 0;
+
+  dataset.forEach(row => {
+    const tin = getColValue(row, "تین سنیم مودی");
+    if (tin) uniqueTins.add(tin);
+    if (isQatiStatus(getColValue(row, "وضعیت فعلی"))) {
+      qatiCount++;
+    } else {
+      otherCount++;
+    }
+    sumAsl += parseNumber(getColValue(row, "مانده از اصل"));
+    sumKol += parseNumber(getColValue(row, "کل مانده با ترتیب پرداخت"));
+  });
+
+  document.getElementById("badgeSummaryCount").textContent = dataset.length.toLocaleString("fa-IR");
+  const scopeTag = isFiltered ? " (انتخاب‌شده)" : "";
+
+  document.getElementById("statsGrid").innerHTML = `
+    <div class="stat-card">
+      <div class="stat-info">
+        <div class="stat-label">تعداد پرونده‌ها${scopeTag}</div>
+        <div class="stat-value" style="direction:rtl;">${dataset.length.toLocaleString("fa-IR")} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">پرونده</span></div>
+        <div class="stat-sub">شامل ${uniqueTins.size.toLocaleString("fa-IR")} تین مودی یکتا</div>
+      </div>
+      <div class="stat-icon blue">📁</div>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-info">
+        <div class="stat-label">قطعی صادر / ابلاغ شده${scopeTag}</div>
+        <div class="stat-value" style="direction:rtl; color:#0f766e;">${qatiCount.toLocaleString("fa-IR")} <span style="font-size:13px; font-weight:500;">پرونده</span></div>
+        <div class="stat-sub">صفحه اول جزئیات</div>
+      </div>
+      <div class="stat-icon teal">✅</div>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-info">
+        <div class="stat-label">سایر وضعیت‌ها (دادرسی)${scopeTag}</div>
+        <div class="stat-value" style="direction:rtl; color:#b45309;">${otherCount.toLocaleString("fa-IR")} <span style="font-size:13px; font-weight:500;">پرونده</span></div>
+        <div class="stat-sub">صفحه دوم جزئیات</div>
+      </div>
+      <div class="stat-icon amber">⚖️</div>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-info">
+        <div class="stat-label">جمع مانده از اصل${scopeTag}</div>
+        <div class="stat-value" style="color:#3730a3;">${sumAsl.toLocaleString("en-US")}</div>
+        <div class="stat-sub">ریال</div>
+      </div>
+      <div class="stat-icon indigo">💰</div>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-info">
+        <div class="stat-label">کل مانده با ترتیب پرداخت${scopeTag}</div>
+        <div class="stat-value" style="color:#065f46;">${sumKol.toLocaleString("en-US")}</div>
+        <div class="stat-sub">ریال</div>
+      </div>
+      <div class="stat-icon emerald">🧾</div>
+    </div>
+  `;
+}
+
+function initFilters() {
+  const offices = new Set();
+  const sources = new Set();
+  const years = new Set();
+  const statuses = new Set();
+
+  allRows.forEach(r => {
+    const o = getColValue(r, "نام اداره سنیم");
+    const m = getColValue(r, "منبع");
+    const y = getColValue(r, "سال عملکرد");
+    const s = getColValue(r, "وضعیت فعلی");
+    if (o) offices.add(o);
+    if (m) sources.add(m);
+    if (y) years.add(y);
+    if (s) statuses.add(s);
+  });
+
+  const officeOptions = `<option value="">همه ادارات سنیم (${offices.size.toLocaleString("fa-IR")})</option>` +
+    Array.from(offices).sort().map(o => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
+
+  document.getElementById("dirFilterOffice").innerHTML = officeOptions;
+  document.getElementById("filterOffice").innerHTML = officeOptions;
+
+  const sourceSel = document.getElementById("filterSource");
+  sourceSel.innerHTML = `<option value="">همه منابع مالیاتی (${sources.size.toLocaleString("fa-IR")})</option>` +
+    Array.from(sources).sort().map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("");
+
+  const yearSel = document.getElementById("filterYear");
+  yearSel.innerHTML = `<option value="">همه سال‌های عملکرد (${years.size.toLocaleString("fa-IR")})</option>` +
+    Array.from(years).sort().reverse().map(y => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join("");
+
+  const statusSel = document.getElementById("filterStatus");
+  statusSel.innerHTML = `
+    <option value="">همه وضعیت‌های فعلی</option>
+    <option value="__QATI__">✅ گروه اول: قطعی صادر شده / قطعی ابلاغ شده</option>
+    <option value="__OTHER__">⚖️ گروه دوم: سایر وضعیت‌ها (غیرقطعی)</option>
+    <optgroup label="وضعیت‌های دقیق موجود در فایل">
+      ${Array.from(statuses).sort().map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("")}
+    </optgroup>
+  `;
+}
+
+function resetSummaryFilters() {
+  document.getElementById("searchInput").value = "";
+  document.getElementById("filterOffice").value = "";
+  document.getElementById("filterSource").value = "";
+  document.getElementById("filterYear").value = "";
+  document.getElementById("filterStatus").value = "";
+  applySummaryFilters();
+}
+
+function applySummaryFilters() {
+  const searchEl = document.getElementById("searchInput");
+  const officeEl = document.getElementById("filterOffice");
+  const sourceEl = document.getElementById("filterSource");
+  const yearEl = document.getElementById("filterYear");
+  const statusEl = document.getElementById("filterStatus");
+
+  const q = normalizeHeader(searchEl.value).toLowerCase();
+  const office = officeEl.value;
+  const source = sourceEl.value;
+  const year = yearEl.value;
+  const status = statusEl.value;
+
+  searchEl.classList.toggle("active-filter-highlight", Boolean(q));
+  officeEl.classList.toggle("active-filter-highlight", Boolean(office));
+  sourceEl.classList.toggle("active-filter-highlight", Boolean(source));
+  yearEl.classList.toggle("active-filter-highlight", Boolean(year));
+  statusEl.classList.toggle("active-filter-highlight", Boolean(status));
+
+  const hasAnyFilter = Boolean(q || office || source || year || status);
+  document.getElementById("btnResetFilters").classList.toggle("hidden", !hasAnyFilter);
+
+  filteredRows = allRows.filter(row => {
+    if (summaryScopedToSelectedTin && selectedTin && getColValue(row, "تین سنیم مودی") !== selectedTin) return false;
+    if (office && getColValue(row, "نام اداره سنیم") !== office) return false;
+    if (source && getColValue(row, "منبع") !== source) return false;
+    if (year && getColValue(row, "سال عملکرد") !== year) return false;
+
+    const rowStatus = getColValue(row, "وضعیت فعلی");
+    if (status === "__QATI__" && !isQatiStatus(rowStatus)) return false;
+    if (status === "__OTHER__" && isQatiStatus(rowStatus)) return false;
+    if (status && status !== "__QATI__" && status !== "__OTHER__" && rowStatus !== status) return false;
+
+    if (q) {
+      const hay = SUMMARY_COLS.map(c => normalizeHeader(getColValue(row, c)).toLowerCase()).join(" ");
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  renderStats(filteredRows, hasAnyFilter || summaryScopedToSelectedTin);
+  currentPage = 1;
+  renderSummaryTable();
+}
+
+function renderSummaryTable() {
+  const tbody = document.getElementById("summaryTbody");
+  const total = filteredRows.length;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (currentPage > totalPages) currentPage = totalPages;
+
+  const start = (currentPage - 1) * PAGE_SIZE;
+  const end = Math.min(start + PAGE_SIZE, total);
+  const pageSlice = filteredRows.slice(start, end);
+
+  document.getElementById("summaryShowingInfo").textContent =
+    `نمایش ${(total === 0 ? 0 : start + 1).toLocaleString("fa-IR")} تا ${end.toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")} رکورد`;
+
+  if (pageSlice.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="10" class="empty-state">هیچ پرونده‌ای با فیلترهای انتخاب‌شده یافت نشد.</td></tr>`;
+    document.getElementById("summaryPagination").innerHTML = "";
+    return;
+  }
+
+  tbody.innerHTML = pageSlice.map((row, idx) => {
+    const tin = getColValue(row, "تین سنیم مودی");
+    const status = getColValue(row, "وضعیت فعلی");
+    const manba = getColValue(row, "منبع");
+    const year = getColValue(row, "سال عملکرد");
+    const qati = isQatiStatus(status);
+    const badgeClass = qati ? "status-badge status-qati" : "status-badge status-other";
+
+    const escTin = escapeHtml(tin).replace(/'/g, "\\'");
+    const escManba = escapeHtml(manba).replace(/'/g, "\\'");
+    const escYear = escapeHtml(year).replace(/'/g, "\\'");
+
+    return `
+      <tr class="clickable-summary-row" title="کلیک روی ردیف برای نمایش جزئیات همین تین، منبع و سال عملکرد" onclick="openRowDetails('${escTin}', '${escManba}', '${escYear}')">
+        <td style="color:var(--text-muted); font-weight:600;">${(start + idx + 1).toLocaleString("fa-IR")}</td>
+        <td>${escapeHtml(getColValue(row, "نام اداره سنیم"))}</td>
+        <td>
+          <button type="button" class="tin-link" title="کلیک برای مشاهده جزئیات کامل این ردیف (تین سنیم + منبع + سال عملکرد)" onclick="event.stopPropagation(); openRowDetails('${escTin}', '${escManba}', '${escYear}')">
+            <span>🔍</span>
+            <span>${escapeHtml(tin || "-")}</span>
+          </button>
+        </td>
+        <td><strong style="color:var(--text);">${escapeHtml(getColValue(row, "نام مودی"))}</strong></td>
+        <td><strong>${escapeHtml(year || "-")}</strong></td>
+        <td><span class="manba-chip">${escapeHtml(manba || "-")}</span></td>
+        <td>${escapeHtml(getColValue(row, "دوره"))}</td>
+        <td><span class="${badgeClass}">${escapeHtml(status || "-")}</span></td>
+        <td class="num-cell">${formatMoney(getColValue(row, "مانده از اصل"))}</td>
+        <td class="num-cell"><strong style="color:var(--text);">${formatMoney(getColValue(row, "کل مانده با ترتیب پرداخت"))}</strong></td>
+      </tr>
+    `;
+  }).join("");
+
+  const pagEl = document.getElementById("summaryPagination");
+  pagEl.innerHTML = `
+    <div>صفحه <strong>${currentPage.toLocaleString("fa-IR")}</strong> از <strong>${totalPages.toLocaleString("fa-IR")}</strong></div>
+    <div style="display:flex; gap:6px;">
+      <button class="btn btn-outline btn-sm" ${currentPage <= 1 ? "disabled" : ""} onclick="goToPage(1)">ابتدا</button>
+      <button class="btn btn-outline btn-sm" ${currentPage <= 1 ? "disabled" : ""} onclick="goToPage(${currentPage - 1})">قبلی</button>
+      <button class="btn btn-outline btn-sm" ${currentPage >= totalPages ? "disabled" : ""} onclick="goToPage(${currentPage + 1})">بعدی</button>
+      <button class="btn btn-outline btn-sm" ${currentPage >= totalPages ? "disabled" : ""} onclick="goToPage(${totalPages})">انتها</button>
+    </div>
+  `;
+}
+
+function goToPage(p) {
+  currentPage = p;
+  renderSummaryTable();
+}
+
+// ============================================================================
+// 8. ROW-SPECIFIC DRILL-DOWN (TIN + SOURCE + YEAR -> TWO DETAIL PAGES)
+// ============================================================================
+function openRowDetails(tin, source, year) {
+  selectedTin = tin;
+
+  // Filter strictly by TIN + Source (منبع) + Performance Year (سال عملکرد)
+  const matchingRows = allRows.filter(r =>
+    getColValue(r, "تین سنیم مودی") === tin &&
+    getColValue(r, "منبع") === source &&
+    getColValue(r, "سال عملکرد") === year
+  );
+
+  const firstRow = matchingRows[0] || {};
+  selectedDetailCriteria = {
+    tin,
+    source,
+    year,
+    name: getColValue(firstRow, "نام مودی") || "بدون نام",
+    office: getColValue(firstRow, "نام اداره سنیم") || "-"
+  };
+
+  selectedDetailQatiRows = matchingRows.filter(r => isQatiStatus(getColValue(r, "وضعیت فعلی")));
+  selectedDetailOtherRows = matchingRows.filter(r => !isQatiStatus(getColValue(r, "وضعیت فعلی")));
+
+  document.getElementById("tabQati").classList.remove("hidden");
+  document.getElementById("tabOther").classList.remove("hidden");
+  document.getElementById("badgeQatiCount").textContent = selectedDetailQatiRows.length.toLocaleString("fa-IR");
+  document.getElementById("badgeOtherCount").textContent = selectedDetailOtherRows.length.toLocaleString("fa-IR");
+
+  renderDetailTable("qatiThead", "qatiTbody", QATI_COLS, selectedDetailQatiRows, "هیچ پرونده‌ای با وضعیت «قطعی صادر شده» یا «قطعی ابلاغ شده» برای این تین، منبع و سال عملکرد یافت نشد.");
+  renderDetailTable("otherThead", "otherTbody", OTHER_COLS, selectedDetailOtherRows, "هیچ پرونده‌ای با سایر وضعیت‌ها برای این تین، منبع و سال عملکرد یافت نشد.");
+
+  if (selectedDetailQatiRows.length > 0) {
+    switchView("qati");
+  } else {
+    switchView("other");
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function renderBannerForSummary() {
+  const banner = document.getElementById("taxpayerBanner");
+  if (!summaryScopedToSelectedTin || !selectedTin) {
+    banner.classList.add("hidden");
+    return;
+  }
+
+  const tinRows = allRows.filter(r => getColValue(r, "تین سنیم مودی") === selectedTin);
+  const firstRow = tinRows[0] || {};
+  const qCount = tinRows.filter(r => isQatiStatus(getColValue(r, "وضعیت فعلی"))).length;
+  const oCount = tinRows.length - qCount;
+
+  document.getElementById("bannerBadge").textContent = "مودی انتخاب‌شده در صفحه خلاصه";
+  document.getElementById("tpName").textContent = getColValue(firstRow, "نام مودی") || "بدون نام";
+
+  document.getElementById("bannerMeta").innerHTML = `
+    <span>تین سنیم مودی: <strong style="direction:ltr; display:inline-block;">${escapeHtml(selectedTin)}</strong></span>
+    <span>اداره سنیم: <strong>${escapeHtml(getColValue(firstRow, "نام اداره سنیم") || "-")}</strong></span>
+    <span>کل ردیف‌های این مودی: <strong>${tinRows.length.toLocaleString("fa-IR")}</strong></span>
+    <span>قطعی صادر/ابلاغ شده: <strong style="color:#166534;">${qCount.toLocaleString("fa-IR")}</strong></span>
+    <span>سایر وضعیت‌ها: <strong style="color:#b45309;">${oCount.toLocaleString("fa-IR")}</strong></span>
+  `;
+
+  document.getElementById("bannerActions").innerHTML = `
+    <button class="btn btn-outline btn-sm" onclick="showAllSummaryRecords()">🌐 نمایش همه مودیان در خلاصه</button>
+    <button class="btn btn-primary btn-sm" onclick="switchView('directory')">👥 بازگشت به فهرست مودیان</button>
+  `;
+
+  banner.classList.remove("hidden");
+}
+
+function renderBannerForDetail() {
+  const banner = document.getElementById("taxpayerBanner");
+  if (!selectedDetailCriteria) {
+    banner.classList.add("hidden");
+    return;
+  }
+
+  const c = selectedDetailCriteria;
+  const totalMatched = selectedDetailQatiRows.length + selectedDetailOtherRows.length;
+
+  document.getElementById("bannerBadge").textContent = "جزئیات ردیف انتخاب‌شده";
+  document.getElementById("tpName").textContent = c.name;
+
+  document.getElementById("bannerMeta").innerHTML = `
+    <span>تین سنیم مودی: <strong style="direction:ltr; display:inline-block;">${escapeHtml(c.tin || "-")}</strong></span>
+    <span>منبع مالیاتی: <strong style="color:var(--primary);">${escapeHtml(c.source || "-")}</strong></span>
+    <span>سال عملکرد: <strong style="color:var(--primary);">${escapeHtml(c.year || "-")}</strong></span>
+    <span>اداره سنیم: <strong>${escapeHtml(c.office)}</strong></span>
+    <span>تعداد رکورد منطبق: <strong>${totalMatched.toLocaleString("fa-IR")}</strong></span>
+    <span>قطعی: <strong style="color:#166534;">${selectedDetailQatiRows.length.toLocaleString("fa-IR")}</strong></span>
+    <span>سایر وضعیت‌ها: <strong style="color:#b45309;">${selectedDetailOtherRows.length.toLocaleString("fa-IR")}</strong></span>
+  `;
+
+  document.getElementById("bannerActions").innerHTML = `
+    <button class="btn btn-outline btn-sm" onclick="switchView('qati')">✅ صفحه قطعی‌ها</button>
+    <button class="btn btn-outline btn-sm" onclick="switchView('other')">⚖️ صفحه سایر وضعیت‌ها</button>
+    <button class="btn btn-primary btn-sm" onclick="switchView('summary')">↩ بازگشت به صفحه خلاصه</button>
+  `;
+
+  banner.classList.remove("hidden");
+}
+
+function renderDetailTable(theadId, tbodyId, cols, rows, emptyMsg) {
+  const thead = document.getElementById(theadId);
+  const tbody = document.getElementById(tbodyId);
+
+  thead.innerHTML = `<tr><th style="width:55px;">ردیف</th>${cols.map(c => `<th>${escapeHtml(c)}</th>`).join("")}</tr>`;
+
+  if (rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="${cols.length + 1}" class="empty-state">${escapeHtml(emptyMsg)}</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map((row, idx) => {
+    const cells = cols.map(col => {
+      const val = getColValue(row, col);
+      if (NUMERIC_COLS.has(col)) {
+        return `<td class="num-cell">${formatMoney(val)}</td>`;
+      }
+      if (col === "وضعیت فعلی") {
+        const cls = isQatiStatus(val) ? "status-badge status-qati" : "status-badge status-other";
+        return `<td><span class="${cls}">${escapeHtml(val || "-")}</span></td>`;
+      }
+      if (col === "منبع") {
+        return `<td><span class="manba-chip">${escapeHtml(val || "-")}</span></td>`;
+      }
+      if (col === "تین سنیم مودی" || col === "شماره تلفن همراه" || col === "شماره برگ تشخیص") {
+        return `<td class="num-cell">${escapeHtml(val || "-")}</td>`;
+      }
+      return `<td>${escapeHtml(val || "-")}</td>`;
+    }).join("");
+
+    return `<tr><td style="color:var(--text-muted); font-weight:600;">${(idx + 1).toLocaleString("fa-IR")}</td>${cells}</tr>`;
+  }).join("");
+}
+
+function switchView(viewName) {
+  const viewDirectory = document.getElementById("viewDirectory");
+  const viewSummary = document.getElementById("viewSummary");
+  const viewQati = document.getElementById("viewQati");
+  const viewOther = document.getElementById("viewOther");
+
+  const tabDirectory = document.getElementById("tabDirectory");
+  const tabSummary = document.getElementById("tabSummary");
+  const tabQati = document.getElementById("tabQati");
+  const tabOther = document.getElementById("tabOther");
+
+  const crumbDir = document.getElementById("crumbDirectory");
+  const crumbSum = document.getElementById("crumbSummary");
+  const crumbDet = document.getElementById("crumbDetail");
+
+  const banner = document.getElementById("taxpayerBanner");
+  const btnBackDir = document.getElementById("btnBackToDirectory");
+  const btnBackSum = document.getElementById("btnBackToSummary");
+  const btnShowAllSum = document.getElementById("btnShowAllSummary");
+
+  viewDirectory.classList.add("hidden");
+  viewSummary.classList.add("hidden");
+  viewQati.classList.add("hidden");
+  viewOther.classList.add("hidden");
+
+  tabDirectory.className = "tab-btn";
+  tabSummary.className = "tab-btn";
+  tabQati.className = "tab-btn" + (selectedDetailCriteria ? "" : " hidden");
+  tabOther.className = "tab-btn" + (selectedDetailCriteria ? "" : " hidden");
+
+  crumbDir.className = "flow-step";
+  crumbSum.className = "flow-step";
+  crumbDet.className = "flow-step" + (selectedDetailCriteria ? "" : " disabled");
+
+  banner.classList.add("hidden");
+  btnBackDir.classList.add("hidden");
+  btnBackSum.classList.add("hidden");
+  btnShowAllSum.classList.add("hidden");
+
+  if (viewName === "directory") {
+    viewDirectory.classList.remove("hidden");
+    tabDirectory.classList.add("active-indigo");
+    crumbDir.classList.add("current");
+    renderStats(allRows, false);
+  } else if (viewName === "summary") {
+    viewSummary.classList.remove("hidden");
+    tabSummary.classList.add("active");
+    crumbSum.classList.add("current");
+    btnBackDir.classList.remove("hidden");
+    if (summaryScopedToSelectedTin && selectedTin) {
+      btnShowAllSum.classList.remove("hidden");
+    }
+    renderBannerForSummary();
+    applySummaryFilters();
+  } else if (viewName === "qati") {
+    viewQati.classList.remove("hidden");
+    tabQati.classList.add("active-teal");
+    crumbDet.classList.add("current");
+    btnBackSum.classList.remove("hidden");
+    btnBackDir.classList.remove("hidden");
+    renderBannerForDetail();
+    renderStats([...selectedDetailQatiRows, ...selectedDetailOtherRows], true);
+  } else if (viewName === "other") {
+    viewOther.classList.remove("hidden");
+    tabOther.classList.add("active-amber");
+    crumbDet.classList.add("current");
+    btnBackSum.classList.remove("hidden");
+    btnBackDir.classList.remove("hidden");
+    renderBannerForDetail();
+    renderStats([...selectedDetailQatiRows, ...selectedDetailOtherRows], true);
+  }
+}
+
+// ============================================================================
+// 9. OFFLINE CSV EXPORT (WITH UTF-8 BOM FOR EXCEL COMPATIBILITY)
+// ============================================================================
+function exportCurrentTableCSV(type) {
+  let cols = [];
+  let rows = [];
+  let filename = "report.csv";
+
+  const escapeCsv = (val) => {
+    const s = String(val ?? "");
+    if (s.includes(",") || s.includes('"') || s.includes("\n")) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  };
+
+  if (type === "directory") {
+    const headers = ["نام اداره سنیم", "نام مودی", "تین سنیم مودی", "تعداد کل پرونده‌ها", "تعداد قطعی", "تعداد سایر وضعیت‌ها"];
+    const csvLines = [
+      headers.map(escapeCsv).join(","),
+      ...filteredDirectoryList.map(item => [
+        item.office, item.name, item.tin, item.totalCount, item.qatiCount, item.otherCount
+      ].map(escapeCsv).join(","))
+    ];
+    downloadCsv("\uFEFF" + csvLines.join("\r\n"), "فهرست_مودیان_سنیم.csv");
+    return;
+  }
+
+  const suffix = selectedDetailCriteria
+    ? `${selectedDetailCriteria.tin}_${selectedDetailCriteria.source}_${selectedDetailCriteria.year}`
+    : (selectedTin || "مودی");
+
+  if (type === "summary") {
+    cols = SUMMARY_COLS;
+    rows = filteredRows;
+    filename = summaryScopedToSelectedTin && selectedTin
+      ? `خلاصه_پرونده_${selectedTin}.csv`
+      : "گزارش_خلاصه_مودیان.csv";
+  } else if (type === "qati") {
+    cols = QATI_COLS;
+    rows = selectedDetailQatiRows;
+    filename = `جزئیات_قطعی_${suffix}.csv`;
+  } else if (type === "other") {
+    cols = OTHER_COLS;
+    rows = selectedDetailOtherRows;
+    filename = `جزئیات_سایر_وضعیتها_${suffix}.csv`;
+  }
+
+  const csvLines = [
+    cols.map(escapeCsv).join(","),
+    ...rows.map(r => cols.map(c => escapeCsv(getColValue(r, c))).join(","))
+  ];
+  downloadCsv("\uFEFF" + csvLines.join("\r\n"), filename);
+}
+
+function downloadCsv(content, filename) {
+  const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>

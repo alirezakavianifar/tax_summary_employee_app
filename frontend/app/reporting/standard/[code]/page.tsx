@@ -39,6 +39,7 @@ import {
   Minimize2,
   Columns3,
   LayoutGrid,
+  GitBranch,
 } from 'lucide-react'
 import { ReportTweakDrawer } from '@/components/reporting/ReportTweakDrawer'
 import { ReportViewSettingsModal } from '@/components/reporting/ReportViewSettingsModal'
@@ -47,6 +48,7 @@ import { ReportAuditorPerformanceTab } from '@/components/reporting/ReportAudito
 import { ReportExecutiveKpiTab } from '@/components/reporting/ReportExecutiveKpiTab'
 import { RowDetailDrawer, type RowDrawerMode } from '@/components/reporting/RowDetailDrawer'
 import { SqlServerSummaryTab } from '@/components/reporting/SqlServerSummaryTab'
+import { TaxpayerDrilldownWorkspace } from '@/components/reporting/TaxpayerDrilldownWorkspace'
 import { PivotWorkspace } from '@/components/reporting/pivot/PivotWorkspace'
 import { AuditorAvatar } from '@/components/reporting/AuditorAvatar'
 import { sqlServerReportApi } from '@/lib/api/sqlServerReport'
@@ -64,7 +66,14 @@ function StandardReportDetailContent() {
   const searchParams = useSearchParams()
   const code = (params?.code as string) || ''
 
-  const initialView = searchParams.get('view') as 'table' | 'pivot' | 'performance' | 'kpi' | 'sql_summary' | null
+  const initialView = searchParams.get('view') as
+    | 'table'
+    | 'pivot'
+    | 'performance'
+    | 'kpi'
+    | 'sql_summary'
+    | 'taxpayer_drilldown'
+    | null
   const initialAuditor = searchParams.get('auditor')
   const initialFullscreen = searchParams.get('fullscreen') === '1'
   const initialPresetId = searchParams.get('presetId')
@@ -77,9 +86,12 @@ function StandardReportDetailContent() {
   const [isTweakOpen, setIsTweakOpen] = useState(false)
   const [isViewSettingsOpen, setIsViewSettingsOpen] = useState(false)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
-  const [isTableFullscreen, setIsTableFullscreen] = useState(initialFullscreen)
-  const [isPivotFullscreen, setIsPivotFullscreen] = useState(false)
-  const [activeView, setActiveView] = useState<'table' | 'pivot' | 'performance' | 'kpi' | 'sql_summary'>(initialView || 'table')
+  const [isTableFullscreen, setIsTableFullscreen] = useState(initialFullscreen && initialView !== 'pivot' && initialView !== 'taxpayer_drilldown')
+  const [isPivotFullscreen, setIsPivotFullscreen] = useState(initialFullscreen && initialView === 'pivot')
+  const [isDrilldownFullscreen, setIsDrilldownFullscreen] = useState(initialFullscreen && initialView === 'taxpayer_drilldown')
+  const [activeView, setActiveView] = useState<
+    'table' | 'pivot' | 'performance' | 'kpi' | 'sql_summary' | 'taxpayer_drilldown'
+  >(initialView || 'table')
   const [savedPresets, setSavedPresets] = useState<SavedReportPreset[]>([])
   const [initialPivotPresetConfig, setInitialPivotPresetConfig] = useState<PivotQueryRequest | null>(null)
   const [initialPivotHeatmap, setInitialPivotHeatmap] = useState(false)
@@ -139,6 +151,7 @@ function StandardReportDetailContent() {
   const showPerformanceTab = reportDef?.resolvedCapabilities?.showPerformanceTab ?? false
   const showExecutiveKpiTab = reportDef?.resolvedCapabilities?.showExecutiveKpiTab ?? false
   const showSqlSummaryTab = reportDef?.resolvedCapabilities?.showSqlSummaryTab ?? isSqlServer
+  const showTaxpayerDrilldownTab = reportDef?.resolvedCapabilities?.showTaxpayerDrilldownTab ?? false
 
   useEffect(() => {
     if (!reportDef?.resolvedCapabilities) return
@@ -147,6 +160,7 @@ function StandardReportDetailContent() {
     else if (activeView === 'performance' && !caps.showPerformanceTab) setActiveView('table')
     else if (activeView === 'kpi' && !caps.showExecutiveKpiTab) setActiveView('table')
     else if (activeView === 'sql_summary' && !caps.showSqlSummaryTab) setActiveView('table')
+    else if (activeView === 'taxpayer_drilldown' && !caps.showTaxpayerDrilldownTab) setActiveView('table')
   }, [reportDef?.resolvedCapabilities, activeView])
 
   const [filters, setFilters] = useState<ReportFilterParameters>({
@@ -716,29 +730,43 @@ function StandardReportDetailContent() {
             </div>
           )}
 
-          {(activeView === 'table' || activeView === 'pivot') && (
+          {(activeView === 'table' || activeView === 'pivot' || activeView === 'taxpayer_drilldown') && (
             <IconTooltipAction
               size="md"
               onClick={() => {
                 if (activeView === 'pivot') {
                   setIsPivotFullscreen((prev) => !prev)
+                } else if (activeView === 'taxpayer_drilldown') {
+                  setIsDrilldownFullscreen((prev) => !prev)
                 } else {
                   setIsTableFullscreen((prev) => !prev)
                 }
               }}
               label={
-                (activeView === 'pivot' ? isPivotFullscreen : isTableFullscreen)
+                (activeView === 'pivot'
+                  ? isPivotFullscreen
+                  : activeView === 'taxpayer_drilldown'
+                  ? isDrilldownFullscreen
+                  : isTableFullscreen)
                   ? 'خروج از تمام‌صفحه'
-                  : 'نمایش تمام‌صفحه جدول'
+                  : 'نمایش تمام‌صفحه'
               }
               ariaLabel={
-                (activeView === 'pivot' ? isPivotFullscreen : isTableFullscreen)
-                  ? 'خروج از حالت تمام‌صفحه جدول'
-                  : 'نمایش تمام‌صفحه جدول گزارش'
+                (activeView === 'pivot'
+                  ? isPivotFullscreen
+                  : activeView === 'taxpayer_drilldown'
+                  ? isDrilldownFullscreen
+                  : isTableFullscreen)
+                  ? 'خروج از حالت تمام‌صفحه'
+                  : 'نمایش تمام‌صفحه گزارش'
               }
               className="bg-slate-900 text-white hover:bg-slate-800 border border-slate-800 shadow-2xs"
             >
-              {(activeView === 'pivot' ? isPivotFullscreen : isTableFullscreen) ? (
+              {(activeView === 'pivot'
+                ? isPivotFullscreen
+                : activeView === 'taxpayer_drilldown'
+                ? isDrilldownFullscreen
+                : isTableFullscreen) ? (
                 <Minimize2 className="w-4 h-4" />
               ) : (
                 <Maximize2 className="w-4 h-4" />
@@ -871,6 +899,28 @@ function StandardReportDetailContent() {
             <span>داشبورد شاخص‌های کلیدی عملکرد (KPI)</span>
             <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-indigo-200/70 text-indigo-950">
               مدیریتی
+            </span>
+          </button>
+        )}
+
+        {showTaxpayerDrilldownTab && (
+          <button
+            type="button"
+            onClick={() => setActiveView('taxpayer_drilldown')}
+            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
+              activeView === 'taxpayer_drilldown'
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'bg-teal-50 text-teal-900 hover:bg-teal-100 border border-teal-200'
+            }`}
+          >
+            <GitBranch className={`w-4 h-4 ${activeView === 'taxpayer_drilldown' ? 'text-teal-100' : 'text-teal-600'}`} />
+            <span>نمای تفکیک مودیان</span>
+            <span
+              className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${
+                activeView === 'taxpayer_drilldown' ? 'bg-teal-600 text-white' : 'bg-teal-200/70 text-teal-950'
+              }`}
+            >
+              سه‌مرحله‌ای
             </span>
           </button>
         )}
@@ -1184,6 +1234,16 @@ function StandardReportDetailContent() {
           reportCode={code}
           columns={executionResult?.columns || reportDef?.columns || []}
           filters={filters}
+        />
+      )}
+
+      {/* Tab 5: 3-Stage Sanim Taxpayer Drill-Down Workspace */}
+      {activeView === 'taxpayer_drilldown' && showTaxpayerDrilldownTab && (
+        <TaxpayerDrilldownWorkspace
+          reportCode={code}
+          reportDef={reportDef}
+          isFullscreen={isDrilldownFullscreen}
+          onFullscreenChange={setIsDrilldownFullscreen}
         />
       )}
 

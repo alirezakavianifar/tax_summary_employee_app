@@ -54,8 +54,15 @@ public static class DefaultMenuSettings
             MenuSetting.Create("action_reporting_edit_custom_dataset", "ویرایش و سفارشی‌سازی گزارش‌های پویا", "/reporting/standard", "module_reporting", "SlidersHorizontal", true, false, 9, "امکان ویرایش ستون‌ها، عناوین، فیلترها و مشخصات گزارش‌های بارگذاری شده از اکسل", null, "Admin,DirectorGeneral,Manager"),
             MenuSetting.Create("action_reporting_delete_custom_dataset", "حذف گزارش‌ها و پایگاه‌های داده سفارشی", "/reporting/standard", "module_reporting", "Trash2", true, false, 10, "امکان حذف فیزیکی گزارش‌ها و پاک‌سازی جداول داده مربوطه از پایگاه داده", null, "Admin"),
 
-            // 6. Admin System Management
-            MenuSetting.Create("module_admin", "مدیریت سیستم", "/admin/users", null, "ShieldCheck", true, true, 6, "پنل راهبری و مدیریت سامانه (مخصوص مدیران)", null, AdminOnlyRoles, "slate", "مدیریت و امنیت"),
+            // 6. Tax Debt & Statement Analysis Module & Actions
+            MenuSetting.Create("module_tax_debt", "تحلیل بدهی مالیاتی", "/tax-debt", null, "FileSpreadsheet", true, false, 6, "میزکار تحلیل صورت وضعیت مالیاتی، تجمیع بدهی‌ها، تهاتر و محاسبه جرایم دیرکرد", null, AllGeneralRoles, "cyan", "تحلیل بدهی و جرایم"),
+            MenuSetting.Create("action_tax_debt_workspace", "میزکار صورت وضعیت مالیاتی", "/tax-debt", "module_tax_debt", "LayoutDashboard", true, false, 1, "تحلیل صورت وضعیت از فایل اکسل، PDF یا جدول SQL Server و محاسبه جرایم", null, AllGeneralRoles),
+            MenuSetting.Create("action_tax_debt_import_sql", "دریافت صورت وضعیت از SQL Server", "/tax-debt?source=sql", "module_tax_debt", "Database", true, false, 2, "استخراج مستقیم ردیف‌های بدهی و بستانکاری از جداول و نماهای SQL Server", null, AllGeneralRoles),
+            MenuSetting.Create("action_tax_debt_delete", "حذف پرونده‌های صورت وضعیت", "/tax-debt/delete", "module_tax_debt", "Trash2", true, false, 3, "حذف پرونده‌های ذخیره‌شده صورت وضعیت مالیاتی", null, "Admin,DirectorGeneral,Manager"),
+            MenuSetting.Create("action_tax_debt_sql_write", "بروزرسانی جدول SQL Server از اکسل", "/tax-debt/sql-sync", "module_tax_debt", "UploadCloud", true, false, 4, "بروزرسانی انتخابی ردیف‌های جدول SQL Server برای شناسه‌های ملی موجود در فایل اکسل", null, "Admin,DirectorGeneral,Manager"),
+
+            // 7. Admin System Management
+            MenuSetting.Create("module_admin", "مدیریت سیستم", "/admin/users", null, "ShieldCheck", true, true, 7, "پنل راهبری و مدیریت سامانه (مخصوص مدیران)", null, AdminOnlyRoles, "slate", "مدیریت و امنیت"),
             MenuSetting.Create("action_admin_users", "مدیریت کاربران", "/admin/users", "module_admin", "Users", true, true, 1, "تعریف کاربر، تغییر کلمه عبور و سطوح دسترسی", null, AdminOnlyRoles),
             MenuSetting.Create("action_admin_menus", "مدیریت منوها و دسترسی‌ها", "/admin/menu-settings", "module_admin", "Menu", true, true, 2, "پیکربندی نمایش و مخفی‌سازی گزینه‌های منو", null, AdminOnlyRoles),
             MenuSetting.Create("action_admin_audit_logs", "لاگ‌ها و رویدادهای امنیتی", "/admin/audit-logs", "module_admin", "History", true, true, 3, "مشاهده و پایش تاریخچه تغییرات و رخدادهای امنیتی سامانه", null, AdminOnlyRoles),

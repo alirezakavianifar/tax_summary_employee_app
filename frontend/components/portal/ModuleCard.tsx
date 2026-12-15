@@ -67,7 +67,7 @@ export default function ModuleCard({ module, userRole }: ModuleCardProps) {
   // Also include any custom children added by admin under this module that aren't in baseActions
   if (moduleSetting?.children) {
     for (const child of moduleSetting.children) {
-      if (!child.isVisible) continue
+      if (!child.isVisible || !child.isCustom) continue
       const alreadyPresent = enrichedActions.some(
         (ea) =>
           ea.id.toLowerCase() === child.menuKey.toLowerCase() ||
