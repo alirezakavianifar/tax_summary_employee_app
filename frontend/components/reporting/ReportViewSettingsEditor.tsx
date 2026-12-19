@@ -28,6 +28,7 @@ import type {
   ReportVisualTheme,
 } from '@/types/reporting'
 import { TaxpayerDrilldownConfigEditor } from '@/components/reporting/TaxpayerDrilldownConfigEditor'
+import { ReportSrsMetricsEditor } from '@/components/reporting/ReportSrsMetricsEditor'
 import {
   detectTaxpayerDrilldownConfig,
   type DrilldownColumnCandidate,
@@ -103,6 +104,7 @@ export const DEFAULT_REPORT_VIEW_SETTINGS: ReportViewSettings = {
   taxpayerDrilldownConfig: null,
   actorMode: 'auto',
   visualSettings: null,
+  srsMetricsConfig: null,
 }
 
 const REPORT_ICON_CHOICES = MENU_ICON_OPTIONS.filter((opt) =>
@@ -283,6 +285,38 @@ export function ReportViewSettingsEditor({
           {ACTOR_MODE_OPTIONS.find((o) => o.value === (value.actorMode || 'auto'))?.hint}
         </p>
       </div>
+
+      {/* Optional Per-Report SRS 8x7 Evaluation Metrics Assignment */}
+      {value.actorMode !== 'none' && (
+        <ReportSrsMetricsEditor
+          value={value.srsMetricsConfig}
+          onChange={(nextSrs) =>
+            onChange({
+              ...value,
+              srsMetricsConfig: nextSrs,
+            })
+          }
+          onEnablePerformanceTab={() => {
+            if (value.showPerformanceTab !== true) {
+              onChange({
+                ...value,
+                showPerformanceTab: true,
+                srsMetricsConfig: value.srsMetricsConfig ?? {
+                  enabled: true,
+                  enabledIndicators: [],
+                  enabledCategories: [],
+                  customWeightsMatrix: null,
+                  growthThresholdLegalEntity: null,
+                  growthThresholdIndividual: null,
+                  adjustmentThreshold: null,
+                  dailyDelayPenalty: null,
+                },
+              })
+            }
+          }}
+          accentColor={accentColor}
+        />
+      )}
 
       {/* Independent Per-Tab Tri-State Controls */}
       <div className="space-y-2">

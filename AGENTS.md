@@ -18,35 +18,29 @@ If `.gitignore` does not exist, create one based on the codebase structure and l
 
 ## README Maintenance Policy
 
-The root `README.md` must **always remain up-to-date**. Whenever new core modules, major architectural changes, deployment procedures, or significant features are added, updated, or removed, you MUST proactively update `README.md` accordingly so that it accurately reflects the current state of the application.
+Keep the root `README.md` accurate for **new core modules, major architectural changes, or deployment changes** (skip updating `README.md` for routine bugfixes, refactors, or minor UI tweaks).
 
 ## Git Push Workflow
 
-When the user uses the keyword "push" in a request (e.g., "please push these changes", "push", or similar), you MUST follow this specific workflow:
+When the user uses the keyword "push" in a request (e.g., "please push these changes", "push", or similar):
 
-1. **Stage all changes**: standard `git add .`
-2. **Infer Commit Message**: Generate a concise, descriptive, and professional commit message based on the recent file changes and conversation context. Do not ask the user for a commit message unless they explicitly provide one.
-3. **Commit**: `git commit -m "<inferred_message>"`
-4. **Push**: `git push` (or `git push -u origin <branch>` if the upstream is not set).
+1. `git add .`
+2. Infer a concise, descriptive commit message from recent changes (unless provided).
+3. `git commit -m "<inferred_message>"`
+4. `git push` (or `git push -u origin <branch>` if upstream is unset).
 
-**Note:** You should proactively execute these commands without asking for extra confirmation if the user explicitly said "push".
+Execute proactively without asking extra confirmation when the user explicitly said "push".
 
-## Minimum Zipped Update Package Workflow
+## Token-Efficient Verification & Packaging Workflow
 
-After performing any modifications to the source code (frontend or backend), you MUST always generate and provide ONLY the minimum zipped update version needed for production:
-
-1. **Verify Code Correctness**: Ensure the modifications build without errors (`npm run build` in `frontend` or `dotnet build` in `Backend`).
-2. **Build Minimal Update Package**:
-   Run the lightweight update build command from the repository root:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\build_deployment.ps1 -UpdateOnly
-   ```
-3. **Package Details**:
-   - The command outputs `deployment_update.zip` (~4 MB compressed).
-   - This package contains **only** the modified application binaries (TaxSummary DLLs/exe) and the Next.js standalone build.
-   - It excludes heavy runtimes (Node.js, .NET runtime), the database (`tax_summary.db`), and user photo uploads, preventing any risk of overwriting existing production data.
-4. **Deliver to User**:
-   Always report `deployment_update.zip` to the user with quick deployment instructions (`Extract next to deployment folder -> Run APPLY_UPDATE.bat -> Run START_ALL.bat`).
+- **Iterative verification** (during coding): run quiet checks instead of full packaging:
+  - Backend: `dotnet build Backend\TaxSummary.sln --nologo -v q` / `dotnet test Backend\TaxSummary.sln --nologo -v q`
+  - Frontend: `npx tsc --noEmit` / `npm run lint -- --quiet` (in `frontend`)
+- **Minimal Update Package** (`deployment_update.zip`): **always rebuild after completing code updates** (after verification passes) so the server update archive stays current:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\build_deployment.ps1 -UpdateOnly
+  ```
+  Outputs `deployment_update.zip` (app binaries + Next.js standalone build only; excludes runtimes, `taxsummary.db`, and uploads). When built, report `deployment_update.zip` with deployment steps (`Extract next to deployment folder -> Run APPLY_UPDATE.bat -> Run START_ALL.bat`). (Do **not** pass `-Quiet`, as it currently triggers a PowerShell 5.1/npm parsing error: `Unknown command: "pm"`.)
 
 ## Language Policy
 

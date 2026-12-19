@@ -137,6 +137,42 @@ public class ReportViewSettingsDto
     /// تنظیمات اختیاری ظاهر و جلوه‌های بصری کارت و جدول گزارش
     /// </summary>
     public ReportVisualSettingsDto? VisualSettings { get; set; }
+
+    /// <summary>
+    /// پیکربندی اختیاری تخصیص و بازنویسی شاخص‌های ارزیابی عملکرد SRS (ماتریس ۸×۷) برای این گزارش
+    /// </summary>
+    public ReportSrsMetricsConfigDto? SrsMetricsConfig { get; set; }
+}
+
+public class ReportSrsMetricsConfigDto
+{
+    /// <summary>
+    /// فعال بودن تخصیص اختصاصی شاخص‌های SRS برای این گزارش (false = وراثت از تنظیمات سراسری)
+    /// </summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// شاخص‌های فعال (FR-01 تا FR-08). لیست خالی به معنای فعال بودن همه شاخص‌ها است.
+    /// </summary>
+    public List<string> EnabledIndicators { get; set; } = new();
+
+    /// <summary>
+    /// دسته‌بندی‌های مالیاتی فعال (۷ گروه). لیست خالی به معنای فعال بودن همه گروه‌ها است.
+    /// </summary>
+    public List<string> EnabledCategories { get; set; } = new();
+
+    /// <summary>
+    /// بازنویسی اختیاری اوزان ماتریس ۸×۷ فقط برای سلول‌های تغییریافته نسبت به تنظیمات سراسری
+    /// </summary>
+    public Dictionary<string, Dictionary<string, decimal>>? CustomWeightsMatrix { get; set; }
+
+    /// <summary>
+    /// بازنویسی اختیاری آستانه‌های محاسبه (null = استفاده از مقدار سراسری)
+    /// </summary>
+    public decimal? GrowthThresholdLegalEntity { get; set; }
+    public decimal? GrowthThresholdIndividual { get; set; }
+    public decimal? AdjustmentThreshold { get; set; }
+    public decimal? DailyDelayPenalty { get; set; }
 }
 
 public class TaxpayerDrilldownConfigDto

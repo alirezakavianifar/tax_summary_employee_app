@@ -1,0 +1,27 @@
+# Ripgrep exclusions for token-efficient code search
+deployment/
+deployment_update/
+deployment_update.zip
+**/bin/
+**/obj/
+**/.next/
+**/node_modules/
+frontend/tsconfig.tsbuildinfo
+frontend/package-lock.json
+*.db
+*.db-shm
+*.db-wal
+*.xlsx
+*.xlsm
+*.xls
+*.zip
+sample_data/
+payback_sample/
+Backend/TaxSummary.Api/payback_sample/
+Backend/TaxSummary.Api/App_Data/
+Backend/TaxSummary.Api/wwwroot/uploads/
+scratch/
+.tmp_query/
+.qodo/
+Backend/TaxSummary.Infrastructure/Data/Migrations/*.Designer.cs
+Backend/TaxSummary.Infrastructure/Data/Migrations/TaxSummaryDbContextModelSnapshot.cs

@@ -386,11 +386,11 @@ export function InlineCategoryPillsBar({
 
   return (
     <div className="space-y-2.5" dir="rtl">
-      {/* Drag-to-category guidance banner when dragging a report card */}
+      {/* Drag-to-category guidance banner when dragging a report card (floating to avoid layout shift) */}
       {isAdmin && draggingReportCode && (
-        <div className="px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold flex items-center gap-2 animate-in fade-in duration-150">
+        <div className="pointer-events-none fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-indigo-600 text-white border border-indigo-500 shadow-xl text-xs font-bold flex items-center gap-2 animate-in fade-in duration-150">
           <span>
-            کارت گزارش <span className="font-mono">{draggingReportCode}</span> را روی هر یک از دسته‌بندی‌های زیر رها کنید تا به آن حوزه منتقل شود.
+            کارت گزارش <span className="font-mono">{draggingReportCode}</span> را روی هر یک از دسته‌بندی‌های بالا رها کنید تا به آن حوزه منتقل شود.
           </span>
         </div>
       )}

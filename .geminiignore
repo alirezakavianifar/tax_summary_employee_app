@@ -1,0 +1,32 @@
+# Build, deployment & generated artifacts
+deployment/
+deployment_update/
+deployment_update.zip
+Backend/**/bin/
+Backend/**/obj/
+frontend/.next/
+frontend/node_modules/
+frontend/tsconfig.tsbuildinfo
+frontend/package-lock.json
+
+# Databases, data samples, uploads & scratch
+*.db
+*.db-shm
+*.db-wal
+*.xlsx
+*.xlsm
+*.xls
+*.zip
+*.rar
+sample_data/
+payback_sample/
+Backend/TaxSummary.Api/payback_sample/
+Backend/TaxSummary.Api/App_Data/
+Backend/TaxSummary.Api/wwwroot/uploads/
+scratch/
+.tmp_query/
+.qodo/
+
+# Verbose EF Core auto-generated designer & snapshot files
+Backend/TaxSummary.Infrastructure/Data/Migrations/*.Designer.cs
+Backend/TaxSummary.Infrastructure/Data/Migrations/TaxSummaryDbContextModelSnapshot.cs

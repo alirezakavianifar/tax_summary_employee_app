@@ -206,5 +206,96 @@ public class AuditorPerformanceServiceTests
         Assert.True(mapper.HasOfficeData);
         Assert.Equal("c_01", mapper.OfficeNameField);
     }
+
+    [Fact]
+    public void SanitizeSrsMetricsConfig_ReturnsNullWhenDisabled()
+    {
+        var result = ExecutiveReportingService.SanitizeSrsMetricsConfig(new ReportSrsMetricsConfigDto
+        {
+            Enabled = false,
+            EnabledIndicators = new() { "AssessmentsIssued" }
+        });
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public void SanitizeSrsMetricsConfig_StripsInvalidKeysAndClampsValues()
+    {
+        var result = ExecutiveReportingService.SanitizeSrsMetricsConfig(new ReportSrsMetricsConfigDto
+        {
+            Enabled = true,
+            EnabledIndicators = new() { "assessmentsissued", "InvalidIndicator", "TaxAdjustment" },
+            EnabledCategories = new() { "CorporateOther", "FakeCategory" },
+            CustomWeightsMatrix = new()
+            {
+                ["AssessmentsIssued"] = new()
+                {
+                    ["CorporateOther"] = 1500m,
+                    ["FakeCategory"] = 5m
+                },
+                ["UnknownIndicator"] = new()
+                {
+                    ["CorporateOther"] = 2m
+                }
+            },
+            AdjustmentThreshold = 150m,
+            DailyDelayPenalty = -2m
+        });
+
+        Assert.NotNull(result);
+        Assert.True(result!.Enabled);
+        Assert.Equal(new[] { "AssessmentsIssued", "TaxAdjustment" }, result.EnabledIndicators);
+        Assert.Equal(new[] { "CorporateOther" }, result.EnabledCategories);
+        Assert.NotNull(result.CustomWeightsMatrix);
+        Assert.Single(result.CustomWeightsMatrix!);
+        Assert.Equal(1000m, result.CustomWeightsMatrix!["AssessmentsIssued"]["CorporateOther"]);
+        Assert.Equal(100m, result.AdjustmentThreshold);
+        Assert.Equal(0m, result.DailyDelayPenalty);
+    }
+
+    [Fact]
+    public void ApplyReportSrsOverrides_OverridesWeightsAndThresholdsWithoutMutatingGlobal()
+    {
+        var globalRules = new SrsRuleSetConfigDto
+        {
+            GrowthThresholdLegalEntity = 700m,
+            GrowthThresholdIndividual = 500m,
+            AdjustmentThreshold = 15m,
+            DailyDelayPenalty = 0.25m,
+            WeightsMatrix = new()
+            {
+                ["AssessmentsIssued"] = new()
+                {
+                    ["Corporate300"] = 10m,
+                    ["CorporateOther"] = 4m
+                }
+            }
+        };
+
+        var reportConfig = new ReportSrsMetricsConfigDto
+        {
+            Enabled = true,
+            CustomWeightsMatrix = new()
+            {
+                ["AssessmentsIssued"] = new()
+                {
+                    ["CorporateOther"] = 9.5m
+                }
+            },
+            GrowthThresholdLegalEntity = 600m
+        };
+
+        var effective = AuditorPerformanceService.ApplyReportSrsOverrides(globalRules, reportConfig);
+
+        Assert.Equal(9.5m, effective.WeightsMatrix["AssessmentsIssued"]["CorporateOther"]);
+        Assert.Equal(10m, effective.WeightsMatrix["AssessmentsIssued"]["Corporate300"]);
+        Assert.Equal(600m, effective.GrowthThresholdLegalEntity);
+        Assert.Equal(500m, effective.GrowthThresholdIndividual);
+
+        // Ensure global rules were NOT mutated
+        Assert.Equal(4m, globalRules.WeightsMatrix["AssessmentsIssued"]["CorporateOther"]);
+        Assert.Equal(700m, globalRules.GrowthThresholdLegalEntity);
+    }
 }
 

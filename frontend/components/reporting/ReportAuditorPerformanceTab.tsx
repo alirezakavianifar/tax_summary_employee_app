@@ -37,6 +37,7 @@ import {
   AuditorScorecard,
 } from '@/types/auditorMetrics'
 import { SrsEmployeeScorecard } from '@/types/srsAuditorMetrics'
+import type { ReportSrsMetricsConfig } from '@/types/reporting'
 import { AuditorScorecardDrawer } from '@/components/reporting/AuditorScorecardDrawer'
 import { SrsScorecardMatrixModal } from '@/components/reporting/SrsScorecardMatrixModal'
 import { AuditorAvatar } from '@/components/reporting/AuditorAvatar'
@@ -45,12 +46,14 @@ import { toPersianDigits } from '@/lib/jalali'
 interface ReportAuditorPerformanceTabProps {
   reportCode: string
   reportActorType?: 'auditor' | 'decree' | 'office'
+  srsMetricsConfig?: ReportSrsMetricsConfig | null
   onViewAuditorCases?: (auditorName: string) => void
 }
 
 export function ReportAuditorPerformanceTab({
   reportCode,
   reportActorType,
+  srsMetricsConfig,
   onViewAuditorCases,
 }: ReportAuditorPerformanceTabProps) {
   const isDecree = reportActorType === 'decree' || (reportCode ? reportCode.toUpperCase().includes('REP_2') : false)
@@ -1042,6 +1045,13 @@ export function ReportAuditorPerformanceTab({
                   ? 'دستورالعمل مصوب ارزیابی عملکرد (SRS) - ماتریس ۸×۷'
                   : 'الگوی شاخص‌های ترکیبی سنیم - تراز ۱۰۰'}
               </span>
+              {evaluationModel === 'srs' && srsMetricsConfig?.enabled && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                  معیارهای اختصاصی گزارش
+                  {srsMetricsConfig.enabledIndicators.length > 0 &&
+                    ` (${toPersianDigits(srsMetricsConfig.enabledIndicators.length)} از ۸ شاخص)`}
+                </span>
+              )}
             </div>
             <div className="text-xs text-slate-500 font-medium px-1">
               {evaluationModel === 'srs'

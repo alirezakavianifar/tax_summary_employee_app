@@ -1211,6 +1211,7 @@ function StandardReportDetailContent() {
         <ReportAuditorPerformanceTab 
           reportCode={code} 
           reportActorType={reportActorType || undefined}
+          srsMetricsConfig={reportDef?.viewSettings?.srsMetricsConfig}
           onViewAuditorCases={handleViewAuditorCases}
         />
       )}

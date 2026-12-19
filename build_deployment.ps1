@@ -26,8 +26,11 @@ param(
     [string]$OutputDir = "",
     [switch]$UpdateOnly,
     [switch]$IncludeNodeModules,
-    [switch]$Zip
+    [switch]$Zip,
+    [switch]$Quiet
 )
+
+$dotnetVerbosity = if ($Quiet) { "q" } else { "minimal" }
 
 $ErrorActionPreference = "Stop"
 
@@ -85,7 +88,9 @@ if ($UpdateOnly) {
             -r win-x64 `
             --self-contained true `
             -p:PublishSingleFile=false `
+            --nologo -v $dotnetVerbosity `
             -o $tempBackendPublish
+        if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 
         $deployBackend = Join-Path $PSScriptRoot "deployment\backend"
         $appFiles = Get-ChildItem -Path "$tempBackendPublish\*" -Include "TaxSummary*.dll", "TaxSummary*.exe", "TaxSummary*.deps.json", "TaxSummary*.runtimeconfig.json", "Microsoft.AspNetCore.Authentication.JwtBearer.dll", "Microsoft.IdentityModel*.dll", "UglyToad.PdfPig*.dll", "appsettings*.json" -File
@@ -116,7 +121,16 @@ if ($UpdateOnly) {
     Push-Location $frontendDir
     try {
         $env:NODE_OPTIONS = "--max-old-space-size=4096"
-        npm run build
+        if ($Quiet) {
+            $buildLog = & npm run build 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                $buildLog | Write-Host
+                throw "npm run build failed with exit code $LASTEXITCODE"
+            }
+        } else {
+            npm run build
+            if ($LASTEXITCODE -ne 0) { throw "npm run build failed with exit code $LASTEXITCODE" }
+        }
     } finally {
         Pop-Location
     }
@@ -174,8 +188,11 @@ if ($UpdateOnly) {
         & $copyStandalone $deployFrontend $true
     }
 
-    # Copy updated launcher scripts into update package
-    $distFiles = @("START_ALL.bat", "START_BACKEND.bat", "START_FRONTEND.bat")
+    # Copy unified launcher & autostart helper into update package
+    $distFiles = @(
+        "TAX_SUMMARY.bat",
+        "manage-autostart.ps1"
+    )
     foreach ($b in $distFiles) {
         $src = Join-Path $PSScriptRoot "deployment\$b"
         if (Test-Path $src) {
@@ -195,13 +212,7 @@ echo   Tax Summary Application Update Installer
 echo ========================================================
 echo.
 
-REM 1. Stop running processes
-echo [1/3] Stopping running services...
-taskkill /F /IM TaxSummary.Api.exe >nul 2>&1
-taskkill /F /IM node.exe >nul 2>&1
-timeout /t 2 /nobreak >nul
-
-REM 2. Determine target deployment folder
+REM 1. Determine target deployment folder
 set "TARGET="
 
 if exist "%~dp0..\node\node.exe" (
@@ -235,6 +246,28 @@ echo.
 echo Target deployment folder: "!TARGET!"
 echo.
 
+REM 2. Stop running services (scheduled tasks + scoped processes)
+echo [1/4] Stopping running services...
+set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not exist "%PS_EXE%" set "PS_EXE=powershell"
+set "SCHTASKS_EXE=%SystemRoot%\System32\schtasks.exe"
+if not exist "%SCHTASKS_EXE%" set "SCHTASKS_EXE=schtasks"
+
+set "AUTOSTART_INSTALLED=0"
+"%SCHTASKS_EXE%" /Query /TN "TaxSummary-Backend" >nul 2>&1
+if %errorlevel% equ 0 (
+    set "AUTOSTART_INSTALLED=1"
+)
+if exist "%~dp0manage-autostart.ps1" (
+    "%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0manage-autostart.ps1" -Action stop -DeployDir "!TARGET!"
+) else if exist "!TARGET!\manage-autostart.ps1" (
+    "%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "!TARGET!\manage-autostart.ps1" -Action stop -DeployDir "!TARGET!"
+) else (
+    taskkill /F /IM TaxSummary.Api.exe >nul 2>&1
+    taskkill /F /IM node.exe >nul 2>&1
+)
+timeout /t 2 /nobreak >nul
+
 REM Normalize source path
 set "SOURCE=%~dp0"
 if "!SOURCE:~-1!"=="\" set "SOURCE=!SOURCE:~0,-1!"
@@ -242,10 +275,10 @@ if "!SOURCE:~-1!"=="\" set "SOURCE=!SOURCE:~0,-1!"
 if /i "!SOURCE!"=="!TARGET!" (
     echo Update files are already located directly inside the deployment folder.
     echo No file copying required.
-    goto :finish
+    goto :restart
 )
 
-echo [2/3] Copying updated files to "!TARGET!"...
+echo [2/4] Copying updated files to "!TARGET!"...
 
 REM Copy Backend binaries
 echo - Updating Backend binaries...
@@ -271,16 +304,41 @@ if exist "!TARGET!\frontend\.next\BUILD_ID" (
     xcopy /Y /E /H /I "!SOURCE!\frontend\.next\*" "!TARGET!\frontend\.next\" >nul
 )
 
-REM Copy launcher batch files
-if exist "!SOURCE!\START_ALL.bat" copy /Y "!SOURCE!\START_*.bat" "!TARGET!\" >nul
+REM Copy unified launcher and background autostart helper
+echo - Updating TAX_SUMMARY.bat and manage-autostart.ps1...
+if exist "!SOURCE!\TAX_SUMMARY.bat" copy /Y "!SOURCE!\TAX_SUMMARY.bat" "!TARGET!\" >nul
+if exist "!SOURCE!\manage-autostart.ps1" copy /Y "!SOURCE!\manage-autostart.ps1" "!TARGET!\" >nul
 
-:finish
+:restart
 echo.
-echo [3/3] Update applied successfully!
+echo [3/4] Restarting services...
+if "!AUTOSTART_INSTALLED!"=="1" (
+    echo   Migrating/updating scheduled tasks to TAX_SUMMARY.bat and starting...
+    if exist "!TARGET!\manage-autostart.ps1" (
+        "%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "!TARGET!\manage-autostart.ps1" -Action install -DeployDir "!TARGET!"
+    ) else (
+        "%SCHTASKS_EXE%" /Run /TN "TaxSummary-Backend" >nul 2>&1
+        timeout /t 3 /nobreak >nul
+        "%SCHTASKS_EXE%" /Run /TN "TaxSummary-Frontend" >nul 2>&1
+    )
+    REM Clean up legacy .bat files after tasks are migrated to TAX_SUMMARY.bat
+    for %%F in (START_ALL.bat START_BACKEND.bat START_FRONTEND.bat RUN_BACKEND_BG.bat RUN_FRONTEND_BG.bat INSTALL_AUTOSTART.bat UNINSTALL_AUTOSTART.bat STOP_ALL.bat STATUS.bat) do (
+        if exist "!TARGET!\%%F" del /F /Q "!TARGET!\%%F" >nul 2>&1
+    )
+) else (
+    REM Clean up legacy .bat files (replaced by TAX_SUMMARY.bat)
+    for %%F in (START_ALL.bat START_BACKEND.bat START_FRONTEND.bat RUN_BACKEND_BG.bat RUN_FRONTEND_BG.bat INSTALL_AUTOSTART.bat UNINSTALL_AUTOSTART.bat STOP_ALL.bat STATUS.bat) do (
+        if exist "!TARGET!\%%F" del /F /Q "!TARGET!\%%F" >nul 2>&1
+    )
+    echo   Background auto-start is not installed yet.
+    echo   Open "!TARGET!\TAX_SUMMARY.bat" to manage the app:
+    echo     - Option [2] (Run as administrator): Enable automatic background start on boot
+    echo     - Option [6]: Start manually in console windows
+)
+
+echo.
+echo [4/4] Update applied successfully!
 echo ========================================================
-echo You can now restart the application using START_ALL.bat
-echo located in "!TARGET!".
-echo.
 echo NOTE: On client browsers, press Ctrl + F5 (or Ctrl + Shift + R)
 echo to force reload the newest scripts and clear old cache.
 echo ========================================================
@@ -345,7 +403,9 @@ dotnet publish $backendProject `
     -r win-x64 `
     --self-contained true `
     -p:PublishSingleFile=false `
+    --nologo -v $dotnetVerbosity `
     -o $backendOut
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 
 # Ensure appsettings.json has production LAN configuration (http://0.0.0.0:5000)
 $appsettingsPath = Join-Path $backendOut "appsettings.json"
@@ -392,7 +452,16 @@ Push-Location $frontendDir
 try {
     Remove-Item -Recurse -Force (Join-Path $frontendDir ".next") -ErrorAction SilentlyContinue
     $env:NODE_OPTIONS = "--max-old-space-size=4096"
-    npm run build
+    if ($Quiet) {
+        $buildLog = & npm run build 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $buildLog | Write-Host
+            throw "npm run build failed with exit code $LASTEXITCODE"
+        }
+    } else {
+        npm run build
+        if ($LASTEXITCODE -ne 0) { throw "npm run build failed with exit code $LASTEXITCODE" }
+    }
 } finally {
     Pop-Location
 }
@@ -453,8 +522,12 @@ if ((Test-Path $existingNode) -and ($OutputDir -ne (Join-Path $PSScriptRoot "dep
     Copy-Item $existingNode -Destination $nodeOut -Recurse -Force
 }
 
-# Copy starter batch files & docs if building to a new target
-$distFiles = @("START_ALL.bat", "START_BACKEND.bat", "START_FRONTEND.bat", "install_guide.md")
+# Copy unified launcher, autostart helper & docs if building to a new target
+$distFiles = @(
+    "TAX_SUMMARY.bat",
+    "manage-autostart.ps1",
+    "install_guide.md"
+)
 foreach ($b in $distFiles) {
     $src = Join-Path $PSScriptRoot "deployment\$b"
     $dst = Join-Path $OutputDir $b

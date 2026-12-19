@@ -204,8 +204,18 @@ export default function StandardReportsCatalogPage() {
   const [categoryMoveToast, setCategoryMoveToast] = useState<string | null>(null)
   const [draggingCode, setDraggingCode] = useState<string | null>(null)
   const [dragOverCode, setDragOverCode] = useState<string | null>(null)
+  const draggingCodeRef = React.useRef<string | null>(null)
+  const dragFrameRef = React.useRef<number | null>(null)
   const [savingOrder, setSavingOrder] = useState<boolean>(false)
   const [resettingOrder, setResettingOrder] = useState<boolean>(false)
+
+  useEffect(() => {
+    return () => {
+      if (dragFrameRef.current != null) {
+        cancelAnimationFrame(dragFrameRef.current)
+      }
+    }
+  }, [])
 
   const isReportInMenu = (code: string) => {
     const norm = code.toLowerCase()
@@ -306,26 +316,37 @@ export default function StandardReportsCatalogPage() {
   }
 
   const handleCardDragStart = (e: React.DragEvent<HTMLDivElement>, report: ReportDefinition) => {
-    if (!isAdmin || !report.isActive) {
+    if (!isAdmin || !report.isActive || searchTerm.trim()) {
       e.preventDefault()
       return
     }
     const cardEl = e.currentTarget.closest('[data-report-card]') as HTMLElement | null
     if (cardEl && e.dataTransfer.setDragImage) {
       try {
-        e.dataTransfer.setDragImage(cardEl, 36, 24)
+        const rect = cardEl.getBoundingClientRect()
+        const offsetX = Math.max(0, Math.min(rect.width, e.clientX - rect.left))
+        const offsetY = Math.max(0, Math.min(rect.height, e.clientY - rect.top))
+        e.dataTransfer.setDragImage(cardEl, offsetX, offsetY)
       } catch {
         // Ignore browsers that restrict custom drag image
       }
     }
-    setDraggingCode(report.code)
+    draggingCodeRef.current = report.code
     e.dataTransfer.effectAllowed = 'move'
     e.dataTransfer.setData('text/plain', report.code)
+    if (dragFrameRef.current != null) {
+      cancelAnimationFrame(dragFrameRef.current)
+    }
+    dragFrameRef.current = requestAnimationFrame(() => {
+      dragFrameRef.current = null
+      setDraggingCode(report.code)
+    })
   }
 
   const handleCardDragOver = (e: React.DragEvent<HTMLDivElement>, targetReport: ReportDefinition) => {
-    if (!draggingCode || draggingCode === targetReport.code || searchTerm.trim()) return
-    const draggedReport = reports.find((r) => r.code === draggingCode)
+    const sourceCode = draggingCodeRef.current || draggingCode
+    if (!sourceCode || sourceCode === targetReport.code || searchTerm.trim()) return
+    const draggedReport = reports.find((r) => r.code === sourceCode)
     if (!draggedReport || Boolean(draggedReport.isPinned) !== Boolean(targetReport.isPinned)) {
       e.dataTransfer.dropEffect = 'none'
       if (dragOverCode === targetReport.code) setDragOverCode(null)
@@ -338,17 +359,31 @@ export default function StandardReportsCatalogPage() {
     }
   }
 
+  const handleCardDragLeave = (e: React.DragEvent<HTMLDivElement>, targetReport: ReportDefinition) => {
+    const related = e.relatedTarget as Node | null
+    if (related && e.currentTarget.contains(related)) return
+    if (dragOverCode === targetReport.code) {
+      setDragOverCode(null)
+    }
+  }
+
   const handleCardDrop = async (e: React.DragEvent<HTMLDivElement>, targetReport: ReportDefinition) => {
     e.preventDefault()
-    const sourceCode = draggingCode || e.dataTransfer.getData('text/plain')
+    if (dragFrameRef.current != null) {
+      cancelAnimationFrame(dragFrameRef.current)
+      dragFrameRef.current = null
+    }
+    const sourceCode = draggingCodeRef.current || draggingCode || e.dataTransfer.getData('text/plain')
+    draggingCodeRef.current = null
     setDraggingCode(null)
     setDragOverCode(null)
 
     if (!isAdmin || !sourceCode || sourceCode === targetReport.code || searchTerm.trim()) return
 
+    // Respect current visual order when a non-default sort is active so the card lands where dropped
     const activePool = [...reports]
       .filter((r) => r.isActive)
-      .sort(compareReportsInDefaultOrder)
+      .sort(sortBy === 'default' ? compareReportsInDefaultOrder : compareReportsByCurrentSort)
 
     const sourceReport = activePool.find((r) => r.code === sourceCode)
     const destReport = activePool.find((r) => r.code === targetReport.code)
@@ -393,6 +428,11 @@ export default function StandardReportsCatalogPage() {
   }
 
   const handleCardDragEnd = () => {
+    if (dragFrameRef.current != null) {
+      cancelAnimationFrame(dragFrameRef.current)
+      dragFrameRef.current = null
+    }
+    draggingCodeRef.current = null
     setDraggingCode(null)
     setDragOverCode(null)
   }
@@ -413,6 +453,11 @@ export default function StandardReportsCatalogPage() {
   }
 
   const handleDropReportToCategory = async (reportCode: string, targetCategoryId: number) => {
+    if (dragFrameRef.current != null) {
+      cancelAnimationFrame(dragFrameRef.current)
+      dragFrameRef.current = null
+    }
+    draggingCodeRef.current = null
     setDraggingCode(null)
     setDragOverCode(null)
     const report = reports.find((r) => r.code === reportCode)
@@ -555,7 +600,7 @@ export default function StandardReportsCatalogPage() {
     return Number.isNaN(ms) ? 0 : ms
   }
 
-  const sortedReports = [...filteredReports].sort((a, b) => {
+  const compareReportsByCurrentSort = (a: ReportDefinition, b: ReportDefinition) => {
     if (sortBy === 'default') {
       return compareReportsInDefaultOrder(a, b)
     }
@@ -593,7 +638,9 @@ export default function StandardReportsCatalogPage() {
       return a.title.localeCompare(b.title, 'fa')
     }
     return a.title.localeCompare(b.title, 'fa')
-  })
+  }
+
+  const sortedReports = [...filteredReports].sort(compareReportsByCurrentSort)
 
   const categoriesMap = React.useMemo(() => {
     return Object.fromEntries(categories.map((c) => [c.id, c]))
@@ -984,7 +1031,7 @@ export default function StandardReportsCatalogPage() {
               ? resolveMenuIcon(categoriesMap[report.domainSource].iconName!, FolderKanban)
               : DOMAIN_FALLBACK_ICONS[report.domainSource] || FolderKanban
             const CardCustomIcon = visuals.iconName ? resolveMenuIcon(visuals.iconName, FileSpreadsheet) : null
-            const canDragCard = isAdmin && !isInactive && !savingOrder
+            const canDragCard = isAdmin && !isInactive && !savingOrder && !searchTerm.trim()
             const isDragging = draggingCode === report.code
             const isDragOver = dragOverCode === report.code
 
@@ -993,6 +1040,7 @@ export default function StandardReportsCatalogPage() {
                 key={report.code}
                 data-report-card={report.code}
                 onDragOver={(e) => handleCardDragOver(e, report)}
+                onDragLeave={(e) => handleCardDragLeave(e, report)}
                 onDrop={(e) => handleCardDrop(e, report)}
                 onDragEnd={handleCardDragEnd}
                 style={
@@ -1005,7 +1053,7 @@ export default function StandardReportsCatalogPage() {
                 } ${visuals.entranceAnimation ? 'animate-report-fade-up' : ''} ${
                   report.isPinned && !isInactive ? 'ring-2 ring-amber-400/60 border-amber-300' : ''
                 } ${
-                  isDragging ? 'opacity-50 scale-[0.98]' : ''
+                  isDragging ? 'opacity-50' : ''
                 } ${isDragOver ? 'ring-2 ring-indigo-500 border-indigo-400 bg-indigo-50/30' : ''}`}
               >
                 {visuals.showTopBanner && (

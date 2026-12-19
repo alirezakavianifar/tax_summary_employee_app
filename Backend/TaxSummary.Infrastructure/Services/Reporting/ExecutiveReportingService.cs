@@ -1921,7 +1921,102 @@ public class ExecutiveReportingService : IExecutiveReportingService
             ShowTaxpayerDrilldownTab = viewSettings?.ShowTaxpayerDrilldownTab,
             TaxpayerDrilldownConfig = SanitizeTaxpayerDrilldownConfig(viewSettings?.TaxpayerDrilldownConfig),
             ActorMode = actorMode,
-            VisualSettings = SanitizeVisualSettings(viewSettings?.VisualSettings)
+            VisualSettings = SanitizeVisualSettings(viewSettings?.VisualSettings),
+            SrsMetricsConfig = SanitizeSrsMetricsConfig(viewSettings?.SrsMetricsConfig)
+        };
+    }
+
+    internal static readonly string[] ValidSrsIndicators =
+    {
+        "AssessmentsIssued",
+        "FinalizedAssessments",
+        "TaxpayerAcceptance",
+        "Article238Agreements",
+        "AssessmentGrowth",
+        "TaxAdjustment",
+        "IssuanceSpeed",
+        "FinalizationSpeed"
+    };
+
+    internal static readonly string[] ValidSrsCategories =
+    {
+        "Corporate300",
+        "CorporateOther",
+        "Vat300",
+        "VatLegalOther",
+        "BusinessIncome",
+        "VatIndividual",
+        "PropertyTax"
+    };
+
+    internal static ReportSrsMetricsConfigDto? SanitizeSrsMetricsConfig(ReportSrsMetricsConfigDto? raw)
+    {
+        if (raw == null || !raw.Enabled) return null;
+
+        var validIndicatorSet = new HashSet<string>(ValidSrsIndicators, StringComparer.OrdinalIgnoreCase);
+        var validCategorySet = new HashSet<string>(ValidSrsCategories, StringComparer.OrdinalIgnoreCase);
+
+        var enabledIndicators = (raw.EnabledIndicators ?? new List<string>())
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => ValidSrsIndicators.FirstOrDefault(v => string.Equals(v, x.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .Where(x => x != null)
+            .Cast<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var enabledCategories = (raw.EnabledCategories ?? new List<string>())
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => ValidSrsCategories.FirstOrDefault(v => string.Equals(v, x.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .Where(x => x != null)
+            .Cast<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        Dictionary<string, Dictionary<string, decimal>>? customWeights = null;
+        if (raw.CustomWeightsMatrix != null && raw.CustomWeightsMatrix.Count > 0)
+        {
+            customWeights = new Dictionary<string, Dictionary<string, decimal>>();
+            foreach (var (indKey, catMap) in raw.CustomWeightsMatrix)
+            {
+                if (catMap == null || catMap.Count == 0) continue;
+                var canonicalInd = ValidSrsIndicators.FirstOrDefault(v => string.Equals(v, indKey?.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (canonicalInd == null || !validIndicatorSet.Contains(canonicalInd)) continue;
+
+                var cleanCatMap = new Dictionary<string, decimal>();
+                foreach (var (catKey, val) in catMap)
+                {
+                    var canonicalCat = ValidSrsCategories.FirstOrDefault(v => string.Equals(v, catKey?.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (canonicalCat == null || !validCategorySet.Contains(canonicalCat)) continue;
+                    var clamped = Math.Clamp(val, -1000m, 1000m);
+                    cleanCatMap[canonicalCat] = clamped;
+                }
+
+                if (cleanCatMap.Count > 0)
+                {
+                    customWeights[canonicalInd] = cleanCatMap;
+                }
+            }
+
+            if (customWeights.Count == 0)
+                customWeights = null;
+        }
+
+        static decimal? ClampNonNegative(decimal? val, decimal max)
+        {
+            if (!val.HasValue) return null;
+            return Math.Clamp(val.Value, 0m, max);
+        }
+
+        return new ReportSrsMetricsConfigDto
+        {
+            Enabled = true,
+            EnabledIndicators = enabledIndicators,
+            EnabledCategories = enabledCategories,
+            CustomWeightsMatrix = customWeights,
+            GrowthThresholdLegalEntity = ClampNonNegative(raw.GrowthThresholdLegalEntity, 100000m),
+            GrowthThresholdIndividual = ClampNonNegative(raw.GrowthThresholdIndividual, 100000m),
+            AdjustmentThreshold = ClampNonNegative(raw.AdjustmentThreshold, 100m),
+            DailyDelayPenalty = ClampNonNegative(raw.DailyDelayPenalty, 100m)
         };
     }
 
@@ -2228,10 +2323,12 @@ public class ExecutiveReportingService : IExecutiveReportingService
             }
         }
 
+        var hasCustomSrs = cleanViewSettings?.SrsMetricsConfig?.Enabled == true && actorMode != "none";
+
         return new ResolvedReportCapabilitiesDto
         {
             ShowPivotTab = cleanViewSettings?.ShowPivotTab ?? true,
-            ShowPerformanceTab = cleanViewSettings?.ShowPerformanceTab ?? (hasExplicitActor || (actorType != null && sourceKind != "SqlServer")),
+            ShowPerformanceTab = cleanViewSettings?.ShowPerformanceTab ?? (hasExplicitActor || hasCustomSrs || (actorType != null && sourceKind != "SqlServer")),
             ShowExecutiveKpiTab = cleanViewSettings?.ShowExecutiveKpiTab ?? (hasExplicitActor || actorType != null || codeUpper is "REP_2" or "REP_1405" or "REP_COMBINED"),
             ShowSqlSummaryTab = cleanViewSettings?.ShowSqlSummaryTab ?? (sourceKind == "SqlServer"),
             ShowTaxpayerDrilldownTab = cleanViewSettings?.ShowTaxpayerDrilldownTab ?? false,

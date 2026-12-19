@@ -129,6 +129,17 @@ export interface TaxpayerDrilldownConfig {
   groupBColumns: string[]
 }
 
+export interface ReportSrsMetricsConfig {
+  enabled: boolean
+  enabledIndicators: string[]
+  enabledCategories: string[]
+  customWeightsMatrix?: Record<string, Record<string, number>> | null
+  growthThresholdLegalEntity?: number | null
+  growthThresholdIndividual?: number | null
+  adjustmentThreshold?: number | null
+  dailyDelayPenalty?: number | null
+}
+
 export interface ReportViewSettings {
   showPivotTab?: boolean | null
   showPerformanceTab?: boolean | null
@@ -138,6 +149,7 @@ export interface ReportViewSettings {
   taxpayerDrilldownConfig?: TaxpayerDrilldownConfig | null
   actorMode: ReportActorMode
   visualSettings?: ReportVisualSettings | null
+  srsMetricsConfig?: ReportSrsMetricsConfig | null
 }
 
 export interface ResolvedReportCapabilities {

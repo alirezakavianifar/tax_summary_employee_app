@@ -1214,6 +1214,60 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         };
     }
 
+    internal static SrsRuleSetConfigDto ApplyReportSrsOverrides(
+        SrsRuleSetConfigDto globalRules,
+        ReportSrsMetricsConfigDto? reportConfig)
+    {
+        if (reportConfig == null || !reportConfig.Enabled)
+            return globalRules;
+
+        var clonedWeights = new Dictionary<string, Dictionary<string, decimal>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (indKey, catMap) in globalRules.WeightsMatrix)
+        {
+            clonedWeights[indKey] = new Dictionary<string, decimal>(catMap, StringComparer.OrdinalIgnoreCase);
+        }
+
+        if (reportConfig.CustomWeightsMatrix != null)
+        {
+            foreach (var (indKey, catMap) in reportConfig.CustomWeightsMatrix)
+            {
+                if (catMap == null) continue;
+                if (!clonedWeights.TryGetValue(indKey, out var targetCatMap))
+                {
+                    targetCatMap = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+                    clonedWeights[indKey] = targetCatMap;
+                }
+
+                foreach (var (catKey, weight) in catMap)
+                {
+                    targetCatMap[catKey] = weight;
+                }
+            }
+        }
+
+        return new SrsRuleSetConfigDto
+        {
+            Id = globalRules.Id,
+            Code = globalRules.Code,
+            Title = globalRules.Title,
+            Description = globalRules.Description,
+            GrowthThresholdLegalEntity = reportConfig.GrowthThresholdLegalEntity ?? globalRules.GrowthThresholdLegalEntity,
+            GrowthThresholdIndividual = reportConfig.GrowthThresholdIndividual ?? globalRules.GrowthThresholdIndividual,
+            AdjustmentThreshold = reportConfig.AdjustmentThreshold ?? globalRules.AdjustmentThreshold,
+            DailyDelayPenalty = reportConfig.DailyDelayPenalty ?? globalRules.DailyDelayPenalty,
+            Top300TaxpayersCount = globalRules.Top300TaxpayersCount,
+            MajorCasesLabel = globalRules.MajorCasesLabel,
+            MajorCasesTag = globalRules.MajorCasesTag,
+            AllowNegativeSpeedScore = globalRules.AllowNegativeSpeedScore,
+            EnableSrsModel = globalRules.EnableSrsModel,
+            EnableLegacySanimModel = globalRules.EnableLegacySanimModel,
+            DefaultEvaluationModel = globalRules.DefaultEvaluationModel,
+            IsActive = globalRules.IsActive,
+            WeightsMatrix = clonedWeights,
+            AllowedDays = globalRules.AllowedDays
+        };
+    }
+
     public async Task<Result<List<SrsEmployeeScorecardDto>>> EvaluateAuditorsSrsAsync(
         int? fiscalYear, 
         string? officeName, 
@@ -1227,6 +1281,21 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 return Result.Failure<List<SrsEmployeeScorecardDto>>(ruleResult.Error);
 
             var rules = ruleResult.Value;
+
+            // Load optional per-report SRS metrics overrides from ViewSettings.SrsMetricsConfig
+            ReportSrsMetricsConfigDto? reportSrsConfig = null;
+            if (!string.IsNullOrWhiteSpace(reportCode) &&
+                !reportCode.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase))
+            {
+                var reportDef = await _reportingRepository.GetReportDefinitionByCodeAsync(reportCode, ct);
+                if (reportDef != null)
+                {
+                    var vs = ExecutiveReportingService.ParseViewSettingsFromJson(reportDef.ConfigurationJson);
+                    reportSrsConfig = vs?.SrsMetricsConfig is { Enabled: true } cfg ? cfg : null;
+                }
+            }
+
+            rules = ApplyReportSrsOverrides(rules, reportSrsConfig);
 
             var casesResult = await LoadAuditCasesAsync(reportCode, fiscalYear, officeName, ct);
             if (casesResult.IsFailure)
@@ -1273,7 +1342,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 }
             }
 
-            var categories = new[]
+            var allCategories = new[]
             {
                 "Corporate300",
                 "CorporateOther",
@@ -1284,7 +1353,13 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 "PropertyTax"
             };
 
-            var indicatorsMeta = new (string Code, string Title, int Order, bool IsNegative)[]
+            var categories = reportSrsConfig != null && reportSrsConfig.EnabledCategories.Count > 0
+                ? allCategories
+                    .Where(c => reportSrsConfig.EnabledCategories.Contains(c, StringComparer.OrdinalIgnoreCase))
+                    .ToArray()
+                : allCategories;
+
+            var allIndicatorsMeta = new (string Code, string Title, int Order, bool IsNegative)[]
             {
                 ("AssessmentsIssued", "تعداد برگ تشخیص صادره", 1, false),
                 ("FinalizedAssessments", "تعداد پرونده‌های قطعی شده", 2, false),
@@ -1296,6 +1371,12 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 ("FinalizationSpeed", "سرعت قطعیت پرونده از مرحله ۲", 8, false)
             };
 
+            var indicatorsMeta = reportSrsConfig != null && reportSrsConfig.EnabledIndicators.Count > 0
+                ? allIndicatorsMeta
+                    .Where(m => reportSrsConfig.EnabledIndicators.Contains(m.Code, StringComparer.OrdinalIgnoreCase))
+                    .ToArray()
+                : allIndicatorsMeta;
+
             var auditorGroups = rawCases.GroupBy(c => c.AuditorName).ToList();
             var scorecards = new List<SrsEmployeeScorecardDto>();
 
@@ -1305,7 +1386,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 var sample = group.First();
                 int totalCases = group.Count();
 
-                var categoryCounts = categories.ToDictionary(c => c, _ => 0);
+                var categoryCounts = allCategories.ToDictionary(c => c, _ => 0);
                 var categorizedCases = new List<(AuditorCaseRecord Case, string Category)>();
 
                 foreach (var item in group)

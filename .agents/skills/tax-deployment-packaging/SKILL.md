@@ -1,94 +1,39 @@
 ---
 name: tax-deployment-packaging
 description: >-
-  Standards and procedures for offline Windows Server deployments and minimal update packaging for the Tax Summary Employee App. Use this skill whenever preparing production updates with build_deployment.ps1 (-UpdateOnly), managing offline SQLite and media preservation, configuring IIS/reverse proxy, or diagnosing service health with manage-app.ps1.
+  Standards for offline Windows Server deployments and minimal update packaging (-UpdateOnly) via build_deployment.ps1, SQLite/media preservation, and manage-app.ps1 health checks.
 ---
 
-# Offline Deployment & Minimal Update Packaging Skill
+# Offline Deployment & Minimal Update Packaging
 
-This skill governs the production deployment pipelines, offline package building, minimal update generation, and service operations for the **Tax Summary Employee App** on Windows Server environments.
+Target environment: isolated intranet Windows Server 2019/2022 (`:3000` Next.js 14 standalone + portable Node v20 -> `:5000` ASP.NET Core 8 + SQLite `taxsummary.db` + `uploads/photos/`).
 
----
-
-## 1. Deployment Topology & Offline Architecture
-
-The application is deployed in isolated, intranet-only government environments without direct internet access:
-
-```
-Windows Server 2019 / 2022 (Offline Intranet)
-├── Reverse Proxy / Firewall (IIS or Port Forwarding)
-│     ↓
-├── Frontend (Next.js 14 Standalone Build)
-│     • Listening on: http://localhost:3000
-│     • Embedded portable Node.js runtime (v20.x)
-│     ↓
-└── Backend API (ASP.NET Core 8 Web API)
-      • Listening on: http://localhost:5000 (HTTP)
-      • SQLite Database: taxsummary.db (Local File System)
-      • Photos & Assets: uploads/photos/
-```
-
----
-
-## 2. Minimal Update Workflow (`-UpdateOnly`)
-
-> [!IMPORTANT]
-> As mandated by `AGENTS.md`, whenever source code modifications (backend or frontend) are made, you **must build only the minimal zipped update package** to prevent overwriting existing production data.
-
-### Update Command:
+## 1. Minimal Update Package (`-UpdateOnly`)
+Always rebuild after completing code updates (per `AGENTS.md`), once verification passes:
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build_deployment.ps1 -UpdateOnly
 ```
+- Do **not** pass `-Quiet` (currently triggers a PowerShell 5.1/npm parsing error: `Unknown command: "pm"`).
+- Outputs `deployment_update.zip` (app `TaxSummary*.dll`/deps + `.next/standalone` + static/public assets + `APPLY_UPDATE.bat`).
+- Excludes portable Node/.NET runtimes, `taxsummary.db`, and `uploads/photos/` so production data is never overwritten.
 
-### Minimal Package Specifications:
-- **Output Artifact**: `deployment_update.zip` (~3–4 MB compressed).
-- **Contents**:
-  - `backend/`: Updated `TaxSummary.Api.dll`, `TaxSummary.Application.dll`, `TaxSummary.Infrastructure.dll`, `TaxSummary.Domain.dll`, and compiled dependencies.
-  - `frontend/`: Compiled `.next/standalone` files and updated static assets.
-- **Excluded (Protected from Overwrite)**:
-  - ❌ Runtimes: Node.js portable folder and .NET 8 host binaries.
-  - ❌ Production Database: `taxsummary.db` (existing data is untouched).
-  - ❌ User Assets: `uploads/photos/` and generated PDFs.
-
----
-
-## 3. Full Deployment Package (First-Time Setup)
-
-For fresh server installations where no prior environment exists:
+## 2. Full Package (First-Time Server Setup)
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build_deployment.ps1 -Zip
+powershell -ExecutionPolicy Bypass -File .\build_deployment.ps1 -Zip -Quiet
 ```
-- Produces `deployment.zip` (~280 MB).
-- Includes portable Node.js, self-contained .NET runtime, initial database schema, and launcher scripts (`START_ALL.bat`, `STOP_ALL.bat`).
+Produces `deployment.zip` (~280 MB) with runtimes, initial DB, and unified `TAX_SUMMARY.bat` + `manage-autostart.ps1`.
 
----
+## 3. Server Update & Health Verification
+- On server: extract `deployment_update.zip` adjacent to `deployment/`, run `.\APPLY_UPDATE.bat` as Administrator (stops scheduled tasks + deployment-scoped processes, copies binaries/scripts, migrates/restarts scheduled tasks if installed, and cleans up legacy `.bat` files).
+- Verify locally/on server via `.\scripts\manage-app.ps1 status|health|restart` (`http://localhost:5000/health` and `http://localhost:3000`) or `deployment\TAX_SUMMARY.bat status` on production.
 
-## 4. Production Service Management & Health Verification
-
-Always manage services via [`scripts/manage-app.ps1`](file:///e:/projects/tax_summary_employee_app/scripts/manage-app.ps1):
-
-```powershell
-# 1. Verify running status, PIDs, and active listening ports
-powershell -ExecutionPolicy Bypass -File .\scripts\manage-app.ps1 status
-
-# 2. Run HTTP health probes against Port 5000 and Port 3000
-powershell -ExecutionPolicy Bypass -File .\scripts\manage-app.ps1 health
-
-# 3. Clean restart both services if ports are locked
-powershell -ExecutionPolicy Bypass -File .\scripts\manage-app.ps1 restart
-```
-
-### Health Probe Endpoints:
-- Backend: `http://localhost:5000/health` (Returns HTTP 200 `Healthy` with SQLite connection status).
-- Frontend: `http://localhost:3000` (Returns HTTP 200).
-
----
-
-## 5. Deployment Update Application Protocol (On Server)
-
-When an update is deployed to a production server:
-1. Copy `deployment_update.zip` adjacent to the server's `deployment/` directory.
-2. Stop active services: `.\deployment\STOP_ALL.bat`.
-3. Extract and overwrite application binaries: `.\APPLY_UPDATE.bat`.
-4. Start all services: `.\deployment\START_ALL.bat`.
-5. Verify health: `.\scripts\manage-app.ps1 health`.
+## 4. Background Auto-Start & Reboot Survival (Windows Task Scheduler)
+Zero-dependency offline production setup using built-in Windows Task Scheduler (bundled in `deployment_update.zip` and full packages):
+- **Unified files** (`deployment/`): `TAX_SUMMARY.bat` (interactive menu `[0-9]` + CLI subcommands: `status|install|start|stop|restart|uninstall|console|backend|frontend|logs|run-backend|run-frontend`) and `manage-autostart.ps1`.
+- **One-time setup**: Right-click `deployment\TAX_SUMMARY.bat` → **Run as administrator** → choose `[2]` (Install / Enable Background Auto-Start), then `[1]` (Status) to verify both tasks are `Running` and `:5000/health` + `:3000` respond.
+- **Task configuration**: `TaxSummary-Backend` and `TaxSummary-Frontend` run `TAX_SUMMARY.bat run-backend` / `run-frontend` as `SYSTEM` on `AtStartup` (no login required, headless Session 0, frontend delayed `PT10S`), with `ExecutionTimeLimit = [TimeSpan]::Zero` (overrides the 72-hour default kill), `RestartCount = 5` / `RestartInterval = 1m`, and stdout/stderr logs in `deployment\logs\` (auto-rotated to `.prev.log` at 20 MB).
+- **Process isolation**: `manage-autostart.ps1` only stops `TaxSummary.Api.exe` / `node.exe` processes matching the deployment directory path (safe alongside other Node.js apps).
+- **Windows Server / PowerShell 5.1 gotchas** (always preserve when editing `.bat`/`.ps1` deployment scripts):
+  - Always invoke `powershell.exe`, `schtasks.exe`, and `cmd.exe` by full path (`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`, `%SystemRoot%\System32\schtasks.exe`, `%SystemRoot%\System32\cmd.exe`) because stripped server `PATH` environments can fail with `'powershell' is not recognized`.
+  - Never use `$PSScriptRoot` inside a `param()` default initializer (it can evaluate to `""` in PowerShell 5.1, throwing `GetFullPath: "The path is not of a legal form."`); resolve `$DeployDir` inside the script body and pass `-DeployDir "%~dp0."` (trailing `.` prevents `\"` quote-escaping).
+  - Always preserve `exit /b %EXITCODE%` in `run-backend` / `run-frontend` (Task Scheduler needs the non-zero exit code to trigger crash auto-restart).
