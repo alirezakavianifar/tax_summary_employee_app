@@ -3,8 +3,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import {
-  FileSpreadsheet,
-  FileText,
   Database,
   UploadCloud,
   Printer,
@@ -21,6 +19,7 @@ import {
   CheckCircle2,
   AlertCircle,
   RefreshCw,
+  ArrowRight,
 } from 'lucide-react'
 import ProtectedRoute from '@/components/ProtectedRoute'
 import { useBranding } from '@/contexts/BrandingContext'
@@ -34,6 +33,7 @@ import {
   fmtFaNum,
 } from '@/lib/taxDebtEngine'
 import { TaxDebtDossierCard } from '@/components/tax-debt/TaxDebtDossierCard'
+import { TaxDebtDirectoryGrid, type TaxDebtDirectoryRow } from '@/components/tax-debt/TaxDebtDirectoryGrid'
 import { TaxDebtGroupedTable } from '@/components/tax-debt/TaxDebtGroupedTable'
 import { TaxDebtYearsGrid } from '@/components/tax-debt/TaxDebtYearsGrid'
 import { TaxDebtPenaltyTable } from '@/components/tax-debt/TaxDebtPenaltyTable'
@@ -42,6 +42,7 @@ import { TaxDebtImportModal } from '@/components/tax-debt/TaxDebtImportModal'
 import type {
   TaxDebtGroupByOption,
   TaxDebtSortByOption,
+  TaxSqlStatementSource,
   TaxStatementDossierDetail,
   TaxStatementDossierSummary,
   UpdateTaxStatementIdentityPayload,
@@ -90,6 +91,20 @@ function TaxDebtWorkspaceContent() {
   const [importModalOpen, setImportModalOpen] = useState(false)
   const [importSource, setImportSource] = useState<'excel' | 'pdf' | 'sql' | 'sql-sync'>('excel')
 
+  // Directory-first master-detail state
+  const [directoryMode, setDirectoryMode] = useState<'local' | 'sql'>('local')
+  const [sqlSources, setSqlSources] = useState<TaxSqlStatementSource[]>([])
+  const [selectedSqlSourceId, setSelectedSqlSourceId] = useState('')
+  const [sqlDirectoryRows, setSqlDirectoryRows] = useState<TaxDebtDirectoryRow[]>([])
+  const [sqlDirectoryLoading, setSqlDirectoryLoading] = useState(false)
+  const [sqlDirectoryError, setSqlDirectoryError] = useState<string | null>(null)
+  const [sqlTotalTaxpayers, setSqlTotalTaxpayers] = useState(0)
+  const [sqlPageNumber, setSqlPageNumber] = useState(1)
+  const [sqlTotalPages, setSqlTotalPages] = useState(1)
+  const [sqlPageSize, setSqlPageSize] = useState(50)
+  const [sqlSearch, setSqlSearch] = useState('')
+  const [loadingRowKey, setLoadingRowKey] = useState<string | null>(null)
+
   const [groupBy, setGroupBy] = useState<TaxDebtGroupByOption>('debtType')
   const [yearFilter, setYearFilter] = useState('')
   const [groupSearch, setGroupSearch] = useState('')
@@ -118,9 +133,106 @@ function TaxDebtWorkspaceContent() {
     }
   }, [])
 
+  const fetchSqlSources = useCallback(async () => {
+    if (!canUseSql) return
+    try {
+      const list = await taxDebtApi.getSqlSources()
+      setSqlSources(list)
+    } catch {
+      // Non-fatal
+    }
+  }, [canUseSql])
+
+  const fetchSqlDirectory = useCallback(
+    async (sourceId: string, page = 1, pageSize = 50, search = '') => {
+      if (!sourceId) return
+      setSqlDirectoryLoading(true)
+      setSqlDirectoryError(null)
+      try {
+        const res = await taxDebtApi.querySqlDirectory({
+          sqlSourceId: sourceId,
+          pageNumber: page,
+          pageSize,
+          search: search.trim() || undefined,
+        })
+        setSqlDirectoryRows(
+          res.items.map((item) => ({
+            key: `sql:${item.nationalId}`,
+            nationalId: item.nationalId,
+            taxpayerName: item.taxpayerName || `مؤدی (${item.nationalId})`,
+            taxSource: item.taxSource || null,
+            rowCount: item.rowCount,
+            totalDebit: item.totalDebit,
+            totalCredit: item.totalCredit,
+            netBalance: item.netBalance,
+          }))
+        )
+        setSqlTotalTaxpayers(res.totalTaxpayers)
+        setSqlPageNumber(res.pageNumber)
+        setSqlTotalPages(res.totalPages)
+      } catch (err: any) {
+        setSqlDirectoryRows([])
+        setSqlDirectoryError(err.response?.data?.error || 'خطا در دریافت فهرست مؤدیان از SQL Server')
+      } finally {
+        setSqlDirectoryLoading(false)
+      }
+    },
+    []
+  )
+
   useEffect(() => {
     fetchDossiers()
-  }, [fetchDossiers])
+    fetchSqlSources()
+  }, [fetchDossiers, fetchSqlSources])
+
+  useEffect(() => {
+    if (directoryMode !== 'sql' || !selectedSqlSourceId) return
+    fetchSqlDirectory(selectedSqlSourceId, sqlPageNumber, sqlPageSize, sqlSearch)
+  }, [directoryMode, selectedSqlSourceId, sqlPageNumber, sqlPageSize, sqlSearch, fetchSqlDirectory])
+
+  const localDirectoryRows = useMemo<TaxDebtDirectoryRow[]>(() => {
+    const byKey = new Map<string, TaxDebtDirectoryRow>()
+    for (const d of savedDossiers) {
+      const nid = (d.nationalId || '').trim()
+      const key = nid ? `nid:${nid}` : `id:${d.id}`
+      const existing = byKey.get(key)
+      if (!existing) {
+        byKey.set(key, {
+          key,
+          dossierId: d.id,
+          nationalId: nid,
+          taxpayerName: d.taxpayerName,
+          taxOffice: d.taxOffice,
+          taxSource: d.taxSource,
+          economicCode: d.economicCode,
+          yearsSpan: d.yearsSpan,
+          rowCount: d.totalRowCount,
+          totalDebit: d.totalDebit,
+          totalCredit: d.totalCredit,
+          netBalance: d.netBalance,
+          sourceTypeLabel: d.sourceTypeLabel,
+          updatedAt: d.updatedAt || d.createdAt,
+        })
+      } else {
+        existing.rowCount += d.totalRowCount
+        existing.totalDebit += d.totalDebit
+        existing.totalCredit += d.totalCredit
+        existing.netBalance += d.netBalance
+        if (!existing.taxOffice && d.taxOffice) existing.taxOffice = d.taxOffice
+        if (!existing.economicCode && d.economicCode) existing.economicCode = d.economicCode
+        if (!existing.taxSource && d.taxSource) existing.taxSource = d.taxSource
+        const candidateTs = d.updatedAt || d.createdAt
+        if (candidateTs) {
+          const prevMs = existing.updatedAt ? Date.parse(existing.updatedAt) : 0
+          const nextMs = Date.parse(candidateTs)
+          if (!Number.isNaN(nextMs) && nextMs > (Number.isNaN(prevMs) ? 0 : prevMs)) {
+            existing.updatedAt = candidateTs
+          }
+        }
+      }
+    }
+    return Array.from(byKey.values())
+  }, [savedDossiers])
 
   useEffect(() => {
     const src = searchParams?.get('source')
@@ -190,6 +302,29 @@ function TaxDebtWorkspaceContent() {
       showToast(err.response?.data?.error || 'خطا در بارگذاری پرونده', 'err')
     } finally {
       setLoadingDetail(false)
+    }
+  }
+
+  const handleOpenDirectoryRow = async (row: TaxDebtDirectoryRow) => {
+    setLoadingRowKey(row.key)
+    try {
+      if (directoryMode === 'sql' && selectedSqlSourceId) {
+        const detail = await taxDebtApi.loadTaxpayerLiveFromSql({
+          sqlSourceId: selectedSqlSourceId,
+          nationalId: row.nationalId,
+          saveDossier: false,
+        })
+        setDossier(detail)
+        setYearFilter('')
+        setGroupSearch('')
+        setActiveTab('groups')
+      } else if (row.dossierId) {
+        await handleOpenDossier(row.dossierId)
+      }
+    } catch (err: any) {
+      showToast(err.response?.data?.error || 'خطا در دریافت جزئیات صورت وضعیت مؤدی', 'err')
+    } finally {
+      setLoadingRowKey(null)
     }
   }
 
@@ -376,6 +511,17 @@ function TaxDebtWorkspaceContent() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {entries.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setDossier(null)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-slate-800 text-white hover:bg-slate-900 shadow-sm"
+              >
+                <ArrowRight className="w-4 h-4" />
+                <span>بازگشت به فهرست مؤدیان</span>
+              </button>
+            )}
+
             {savedDossiers.length > 0 && (
               <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5">
                 <span className="text-[11px] font-bold text-slate-500 hidden md:inline">مؤدی فعال:</span>
@@ -463,84 +609,86 @@ function TaxDebtWorkspaceContent() {
           </div>
         )}
 
-        {/* Dossier Identity Banner */}
-        <TaxDebtDossierCard
-          dossier={dossier}
-          yearsSpan={yearsSpan}
-          totalRows={entries.length}
-          isSavingIdentity={isSavingIdentity}
-          isRefreshingSql={isRefreshingSql}
-          onSaveIdentity={handleSaveIdentity}
-          onRefreshSql={handleRefreshSql}
-        />
+        {/* Dossier Identity Banner (only visible in detail view) */}
+        {entries.length > 0 && (
+          <TaxDebtDossierCard
+            dossier={dossier}
+            yearsSpan={yearsSpan}
+            totalRows={entries.length}
+            isSavingIdentity={isSavingIdentity}
+            isRefreshingSql={isRefreshingSql}
+            onSaveIdentity={handleSaveIdentity}
+            onRefreshSql={handleRefreshSql}
+          />
+        )}
 
-        {/* Empty State Onboarding */}
+        {/* Directory-First View (replaces the 4 onboarding cards) */}
         {entries.length === 0 ? (
-          <section className="bg-gradient-to-b from-white to-slate-50 border-2 border-dashed border-blue-200 rounded-2xl p-8 sm:p-12 text-center shadow-sm">
-            <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center">
-              <UploadCloud className="w-8 h-8" />
-            </div>
-            <h2 className="text-lg font-black text-slate-900 mb-2">
-              منبع داده صورت وضعیت مالیاتی را انتخاب کنید
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-600 max-w-2xl mx-auto leading-relaxed mb-7">
-              برای مشاهده تراز بدهی‌ها، تفکیک تهاتر از پرداختی، تحلیل سنوات و محاسبه خودکار جریمه دیرکرد (ماده ۱۹۰ و ارزش افزوده)، می‌توانید یک یا چند فایل اکسل/PDF بارگذاری کنید، دایرکتوری مؤدیان را از SQL Server فراخوانی نمایید، یا داده‌های SQL را با اکسل همگام‌سازی کنید:
-            </p>
-
-            <div className={`grid grid-cols-1 sm:grid-cols-2 ${canWriteSql ? 'lg:grid-cols-4 max-w-5xl' : 'lg:grid-cols-3 max-w-3xl'} gap-4 mx-auto`}>
+          savedDossiers.length === 0 && sqlSources.length === 0 && !loadingDossiers ? (
+            <section className="bg-white border border-slate-200 rounded-2xl p-10 sm:p-14 text-center shadow-sm">
+              <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-sky-50 border border-sky-200 text-blue-700 flex items-center justify-center">
+                <Database className="w-7 h-7" />
+              </div>
+              <h2 className="text-base font-black text-slate-900 mb-2">
+                هنوز هیچ منبع داده‌ای متصل نشده است
+              </h2>
+              <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed mb-6">
+                برای مشاهده فهرست مؤدیان به تفکیک شناسه ملی و بررسی صورت وضعیت بدهی‌ها، ابتدا یک فایل اکسل/CSV/PDF بارگذاری کنید یا به SQL Server متصل شوید.
+              </p>
               <button
                 type="button"
                 onClick={() => openModal('excel')}
-                className="p-5 rounded-2xl bg-white border border-slate-200 hover:border-blue-400 hover:shadow-md transition-all text-right group"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-extrabold bg-gradient-to-l from-cyan-600 to-blue-700 text-white shadow-sm hover:brightness-105"
               >
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                  <FileSpreadsheet className="w-5 h-5" />
-                </div>
-                <div className="font-extrabold text-sm text-slate-900">فایل اکسل / CSV (تکی یا دسته‌ای)</div>
-                <div className="text-xs text-slate-500 mt-1">پشتیبانی از تفکیک خودکار چند شناسه ملی</div>
+                <UploadCloud className="w-4 h-4" />
+                <span>بارگذاری / اتصال به منبع داده</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => openModal('pdf')}
-                className="p-5 rounded-2xl bg-white border border-slate-200 hover:border-rose-400 hover:shadow-md transition-all text-right group"
-              >
-                <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-700 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                  <FileText className="w-5 h-5" />
-                </div>
-                <div className="font-extrabold text-sm text-slate-900">فایل PDF (تکی یا چندفایلی)</div>
-                <div className="text-xs text-slate-500 mt-1">خروجی چاپی سامانه tax.gov.ir</div>
-              </button>
-
-              {canUseSql && (
-                <button
-                  type="button"
-                  onClick={() => openModal('sql')}
-                  className="p-5 rounded-2xl bg-white border border-slate-200 hover:border-cyan-400 hover:shadow-md transition-all text-right group"
-                >
-                  <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-700 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                    <Database className="w-5 h-5" />
-                  </div>
-                  <div className="font-extrabold text-sm text-slate-900">دایرکتوری و کوئری SQL Server</div>
-                  <div className="text-xs text-slate-500 mt-1">فهرست همه شناسه‌های ملی و دریافت زنده یا گروهی</div>
-                </button>
-              )}
-
-              {canWriteSql && (
-                <button
-                  type="button"
-                  onClick={() => openModal('sql-sync')}
-                  className="p-5 rounded-2xl bg-white border border-slate-200 hover:border-emerald-400 hover:shadow-md transition-all text-right group"
-                >
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                    <RefreshCw className="w-5 h-5" />
-                  </div>
-                  <div className="font-extrabold text-sm text-slate-900">بروزرسانی SQL از اکسل</div>
-                  <div className="text-xs text-slate-500 mt-1">همگام‌سازی انتخابی فقط شناسه‌های موجود در اکسل</div>
-                </button>
-              )}
-            </div>
-          </section>
+            </section>
+          ) : (
+            <TaxDebtDirectoryGrid
+              mode={directoryMode}
+              selectedSqlSourceId={selectedSqlSourceId}
+              sqlSources={sqlSources}
+              canUseSql={canUseSql}
+              rows={directoryMode === 'sql' ? sqlDirectoryRows : localDirectoryRows}
+              loading={directoryMode === 'sql' ? sqlDirectoryLoading : loadingDossiers}
+              loadingRowKey={loadingRowKey}
+              error={directoryMode === 'sql' ? sqlDirectoryError : null}
+              sqlTotalTaxpayers={sqlTotalTaxpayers}
+              sqlPageNumber={sqlPageNumber}
+              sqlTotalPages={sqlTotalPages}
+              sqlPageSize={sqlPageSize}
+              sqlSearch={sqlSearch}
+              onSwitchToLocal={() => {
+                setDirectoryMode('local')
+                setSqlDirectoryError(null)
+              }}
+              onSelectSqlSource={(sourceId) => {
+                setSelectedSqlSourceId(sourceId)
+                setDirectoryMode('sql')
+                setSqlPageNumber(1)
+              }}
+              onRefresh={() => {
+                if (directoryMode === 'sql' && selectedSqlSourceId) {
+                  fetchSqlDirectory(selectedSqlSourceId, sqlPageNumber, sqlPageSize, sqlSearch)
+                } else {
+                  fetchDossiers(dossierSearch)
+                  fetchSqlSources()
+                }
+              }}
+              onOpenRow={handleOpenDirectoryRow}
+              onSqlSearchChange={(q) => {
+                setSqlSearch(q)
+                setSqlPageNumber(1)
+              }}
+              onSqlPageChange={(p) => setSqlPageNumber(p)}
+              onSqlPageSizeChange={(size) => {
+                setSqlPageSize(size)
+                setSqlPageNumber(1)
+              }}
+              onOpenImportModal={() => openModal('excel')}
+            />
+          )
         ) : (
           <>
             {/* Quick KPI Strip & Tab Navigation */}
@@ -724,7 +872,18 @@ function TaxDebtWorkspaceContent() {
                 />
               </div>
 
-              {savedDossiers.length > 0 && (
+              {entries.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setDossier(null)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-slate-800 text-white hover:bg-slate-900 shadow-sm"
+              >
+                <ArrowRight className="w-4 h-4" />
+                <span>بازگشت به فهرست مؤدیان</span>
+              </button>
+            )}
+
+            {savedDossiers.length > 0 && (
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-[11px] flex flex-wrap items-center justify-between gap-2">
                   <div className="text-slate-600">
                     <span className="font-extrabold text-slate-900">{toPersianDigits(portfolioStats.count)}</span> پرونده ·{' '}
@@ -847,7 +1006,17 @@ function TaxDebtWorkspaceContent() {
         initialSource={importSource}
         onClose={() => setImportModalOpen(false)}
         onImported={handleImported}
-        onBatchCompleted={() => fetchDossiers(dossierSearch)}
+        onBatchCompleted={() => {
+          fetchDossiers(dossierSearch)
+          fetchSqlSources()
+          setDirectoryMode('local')
+        }}
+        onSqlSourceSelected={(sourceId) => {
+          fetchSqlSources()
+          setSelectedSqlSourceId(sourceId)
+          setDirectoryMode('sql')
+          setSqlPageNumber(1)
+        }}
       />
 
       {/* Toast */}

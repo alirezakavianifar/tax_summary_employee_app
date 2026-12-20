@@ -43,6 +43,7 @@ interface TaxDebtImportModalProps {
   onClose: () => void
   onImported: (dossier: TaxStatementDossierDetail) => void
   onBatchCompleted?: () => void
+  onSqlSourceSelected?: (sourceId: string) => void
 }
 
 const CANONICAL_MAPPING_FIELDS: Array<{
@@ -76,6 +77,7 @@ export function TaxDebtImportModal({
   onClose,
   onImported,
   onBatchCompleted,
+  onSqlSourceSelected,
 }: TaxDebtImportModalProps) {
   const { user } = useAuth()
   const { isActionVisible } = useMenuSettings()
@@ -341,6 +343,7 @@ export function TaxDebtImportModal({
       })
       setSqlSources((prev) => [saved, ...prev])
       setSelectedSqlSourceId(saved.id)
+      onSqlSourceSelected?.(saved.id)
       if (saved.queryMode === 'TableOrView') setSyncSqlSourceId(saved.id)
       setStatusMessage(`منبع SQL «${saved.title}» ذخیره شد.`)
     } catch (err: any) {
