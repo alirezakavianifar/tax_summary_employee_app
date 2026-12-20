@@ -67,6 +67,8 @@ export const ACTION_ROUTE_MAP: Record<string, string> = {
   '/payroll/my-department': 'action_payroll_department',
   '/payroll': 'action_payroll_quick',
   '/payroll/history': 'action_payroll_history',
+  '/admin/payroll-workflow': 'action_admin_payroll_workflow',
+  '/admin/payroll-rules': 'action_admin_payroll_rules',
   '/refunds': 'action_refund_list',
   '/refunds/new': 'action_refund_new',
   '/refunds/calculator': 'action_refund_calculator',

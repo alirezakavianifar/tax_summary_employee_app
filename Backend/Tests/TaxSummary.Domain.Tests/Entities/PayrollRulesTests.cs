@@ -228,7 +228,7 @@ public class PayrollRulesTests
     [InlineData(1)]
     [InlineData(15)]
     [InlineData(29)]
-    public void UpdateAdjustments_OvertimeBetween1And29_ThrowsArgumentException(double invalidRate)
+    public void UpdateAdjustments_OvertimeBetween1And29_Succeeds(double validRate)
     {
         var item = PayrollEmployeeItem.Create(
             Guid.NewGuid(),
@@ -237,16 +237,15 @@ public class PayrollRulesTests
             baseOvertimeAmount: 1000000
         );
 
-        var ex = Assert.Throws<ArgumentException>(() =>
-            item.UpdateAdjustments(
-                adjustedOvertimeRate: invalidRate,
-                adjustedWelfareRate: 50,
-                officerNotes: null,
-                isExcluded: false,
-                isRatedProcess: true
-            ));
+        item.UpdateAdjustments(
+            adjustedOvertimeRate: validRate,
+            adjustedWelfareRate: 50,
+            officerNotes: null,
+            isExcluded: false,
+            isRatedProcess: true
+        );
 
-        Assert.Contains("نمی‌تواند بین ۱ تا ۲۹ باشد", ex.Message);
+        Assert.Equal(validRate, item.AdjustedOvertimeRate);
     }
 
     [Theory]
@@ -277,7 +276,7 @@ public class PayrollRulesTests
     [InlineData(1)]
     [InlineData(10)]
     [InlineData(29)]
-    public void UpdateAdjustments_WelfareBetween1And29_ThrowsArgumentException(double invalidRate)
+    public void UpdateAdjustments_WelfareBetween1And29_Succeeds(double validRate)
     {
         var item = PayrollEmployeeItem.Create(
             Guid.NewGuid(),
@@ -286,16 +285,15 @@ public class PayrollRulesTests
             baseWelfareAmount: 50000000
         );
 
-        var ex = Assert.Throws<ArgumentException>(() =>
-            item.UpdateAdjustments(
-                adjustedOvertimeRate: 50,
-                adjustedWelfareRate: invalidRate,
-                officerNotes: null,
-                isExcluded: false,
-                isRatedProcess: true
-            ));
+        item.UpdateAdjustments(
+            adjustedOvertimeRate: 50,
+            adjustedWelfareRate: validRate,
+            officerNotes: null,
+            isExcluded: false,
+            isRatedProcess: true
+        );
 
-        Assert.Contains("نمی‌تواند بین ۱ تا ۲۹ باشد", ex.Message);
+        Assert.Equal(validRate, item.AdjustedWelfareRate);
     }
 
     [Theory]

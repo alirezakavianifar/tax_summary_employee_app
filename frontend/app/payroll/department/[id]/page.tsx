@@ -252,25 +252,51 @@ export default function DepartmentWorkspacePage() {
     return dept.baseBonusCap ? totalBonusLive > dept.baseBonusCap : false
   }, [dept, totalBonusLive])
 
+  // Dynamic validation rules from Admin settings (with safe defaults)
+  const rules = useMemo(
+    () =>
+      dept?.validationRules ?? {
+        maxOvertimeHoursStandard: 175,
+        maxOvertimeHoursLabor: 120,
+        enableMinOvertimeThreshold: false,
+        minOvertimeHoursThreshold: 30,
+        requireIntegerOvertime: false,
+        maxWelfarePercentage: 100,
+        enableMinWelfareThreshold: false,
+        minWelfarePercentageThreshold: 30,
+      },
+    [dept?.validationRules]
+  )
+
   // Individual item rule validation
   const individualValidationErrors = useMemo(() => {
     const errs: string[] = []
     for (const item of items) {
       if (item.isExcluded) continue
       if (item.adjustedWelfareRate != null) {
-        if (item.adjustedWelfareRate < 0 || item.adjustedWelfareRate > 100) {
-          errs.push(`درصد رفاهی برای «${item.employeeName}» (${item.adjustedWelfareRate}٪) فراتر از سقف مجاز ۱۰۰٪ است.`)
-        } else if (item.adjustedWelfareRate > 0 && item.adjustedWelfareRate < 30) {
-          errs.push(`درصد رفاهی «${item.employeeName}» (${item.adjustedWelfareRate}٪) نمی‌تواند بین ۱ تا ۲۹ باشد. مقدار باید ۰ یا حداقل ۳۰٪ باشد.`)
+        if (item.adjustedWelfareRate < 0 || item.adjustedWelfareRate > rules.maxWelfarePercentage) {
+          errs.push(`درصد رفاهی برای «${item.employeeName}» (${item.adjustedWelfareRate}٪) فراتر از سقف مجاز ${formatNumber(rules.maxWelfarePercentage)}٪ است.`)
+        } else if (
+          rules.enableMinWelfareThreshold &&
+          item.adjustedWelfareRate > 0 &&
+          item.adjustedWelfareRate < rules.minWelfarePercentageThreshold
+        ) {
+          errs.push(`درصد رفاهی «${item.employeeName}» (${item.adjustedWelfareRate}٪) باید ۰ یا حداقل ${formatNumber(rules.minWelfarePercentageThreshold)}٪ باشد.`)
         }
       }
-      const maxOt = item.maxOvertimeLimit ?? (item.isLaborPosition ? 120 : 175)
+      const maxOt = item.isLaborPosition ? rules.maxOvertimeHoursLabor : rules.maxOvertimeHoursStandard
       if (item.adjustedOvertimeRate != null) {
         const posLabel = item.isLaborPosition ? 'مشاغل کارگری' : 'سایر کارکنان'
         if (item.adjustedOvertimeRate < 0 || item.adjustedOvertimeRate > maxOt) {
-          errs.push(`ساعت اضافه کار «${item.employeeName}» (${item.adjustedOvertimeRate} ساعت) فراتر از سقف ${posLabel} (${maxOt} ساعت) است.`)
-        } else if (item.adjustedOvertimeRate > 0 && item.adjustedOvertimeRate < 30) {
-          errs.push(`ساعت اضافه کار «${item.employeeName}» (${item.adjustedOvertimeRate} ساعت) نمی‌تواند بین ۱ تا ۲۹ باشد. مقدار باید ۰ یا حداقل ۳۰ ساعت باشد.`)
+          errs.push(`ساعت اضافه کار «${item.employeeName}» (${item.adjustedOvertimeRate} ساعت) فراتر از سقف ${posLabel} (${formatNumber(maxOt)} ساعت) است.`)
+        } else if (rules.requireIntegerOvertime && !Number.isInteger(item.adjustedOvertimeRate)) {
+          errs.push(`ساعت اضافه کار «${item.employeeName}» (${item.adjustedOvertimeRate}) باید عدد صحیح باشد.`)
+        } else if (
+          rules.enableMinOvertimeThreshold &&
+          item.adjustedOvertimeRate > 0 &&
+          item.adjustedOvertimeRate < rules.minOvertimeHoursThreshold
+        ) {
+          errs.push(`ساعت اضافه کار «${item.employeeName}» (${item.adjustedOvertimeRate} ساعت) باید ۰ یا حداقل ${formatNumber(rules.minOvertimeHoursThreshold)} ساعت باشد.`)
         }
       }
       if (item.adjustedBonusAmount != null && item.maxBonusLimit != null && item.adjustedBonusAmount > item.maxBonusLimit) {
@@ -278,7 +304,7 @@ export default function DepartmentWorkspacePage() {
       }
     }
     return errs
-  }, [items])
+  }, [items, rules])
 
   const hasBudgetViolation = isOvertimeOverBudget || isWelfareOverBudget || isBonusOverBudget
   const canSubmit = !hasBudgetViolation && individualValidationErrors.length === 0
@@ -322,9 +348,12 @@ export default function DepartmentWorkspacePage() {
       return
     }
 
+    const targetLabel = dept?.nextWorkflowStepTitle || 'تایید نهایی'
     if (
       !confirm(
-        'آیا از ارسال نهایی اطلاعات کاربرگ به معاونت اداره اطمینان دارید؟ پس از ارسال، کاربرگ شما جهت بررسی معاونت قفل خواهد شد.'
+        dept?.nextWorkflowStepTitle
+          ? `آیا از ارسال نهایی اطلاعات کاربرگ به ${targetLabel} اطمینان دارید؟ پس از ارسال، کاربرگ شما جهت بررسی قفل خواهد شد.`
+          : 'آیا از ثبت و تایید نهایی این کاربرگ اطمینان دارید؟'
       )
     )
       return
@@ -347,7 +376,11 @@ export default function DepartmentWorkspacePage() {
       setDept(updated)
       setItems(updated.items)
       setIsDirty(false)
-      alert('کاربرگ اداره با موفقیت ارسال شد و در انتظار بررسی و تایید معاونت اداره قرار گرفت.')
+      alert(
+        updated.currentWorkflowStepTitle
+          ? `کاربرگ اداره با موفقیت ارسال شد و در انتظار بررسی و تایید ${updated.currentWorkflowStepTitle} قرار گرفت.`
+          : 'کاربرگ اداره با موفقیت ثبت و تایید نهایی شد.'
+      )
     } catch (err: any) {
       alert(err?.response?.data?.error || err.message || 'خطا در ارسال نهایی')
     } finally {
@@ -391,11 +424,13 @@ export default function DepartmentWorkspacePage() {
   }
 
   const canReview =
-    user?.role === 'Admin' ||
-    user?.role === 'Manager' ||
-    user?.role === 'OfficeHead' ||
-    user?.role === 'GroupHead' ||
-    user?.role === 'Expert'
+    dept?.canCurrentUserReview !== undefined
+      ? dept.canCurrentUserReview
+      : user?.role === 'Admin' ||
+        user?.role === 'Manager' ||
+        user?.role === 'OfficeHead' ||
+        user?.role === 'GroupHead' ||
+        user?.role === 'Expert'
 
   const handleReview = async (approve: boolean, stage: 'Deputy' | 'Manager' = 'Deputy') => {
     if (approve) {
@@ -437,13 +472,24 @@ export default function DepartmentWorkspacePage() {
   const itemsWithError = useMemo(() => {
     return items.filter((item) => {
       if (item.isExcluded) return false
-      const maxOt = item.maxOvertimeLimit ?? (item.isLaborPosition ? 120 : 175)
-      const isOtInvalid = item.adjustedOvertimeRate != null && (item.adjustedOvertimeRate > maxOt || (item.adjustedOvertimeRate > 0 && item.adjustedOvertimeRate < 30))
-      const isWelfareInvalid = item.adjustedWelfareRate != null && (item.adjustedWelfareRate > 100 || (item.adjustedWelfareRate > 0 && item.adjustedWelfareRate < 30))
+      const maxOt = item.isLaborPosition ? rules.maxOvertimeHoursLabor : rules.maxOvertimeHoursStandard
+      const isOtInvalid =
+        item.adjustedOvertimeRate != null &&
+        (item.adjustedOvertimeRate > maxOt ||
+          (rules.requireIntegerOvertime && !Number.isInteger(item.adjustedOvertimeRate)) ||
+          (rules.enableMinOvertimeThreshold &&
+            item.adjustedOvertimeRate > 0 &&
+            item.adjustedOvertimeRate < rules.minOvertimeHoursThreshold))
+      const isWelfareInvalid =
+        item.adjustedWelfareRate != null &&
+        (item.adjustedWelfareRate > rules.maxWelfarePercentage ||
+          (rules.enableMinWelfareThreshold &&
+            item.adjustedWelfareRate > 0 &&
+            item.adjustedWelfareRate < rules.minWelfarePercentageThreshold))
       const isBonusExceeded = isBonus && item.maxBonusLimit != null && ((item.adjustedBonusAmount ?? item.baseBonusAmount ?? 0) > item.maxBonusLimit)
       return isOtInvalid || isWelfareInvalid || isBonusExceeded
     })
-  }, [items, isBonus])
+  }, [items, isBonus, rules])
 
   const filteredItems = useMemo(() => {
     let list = items
@@ -559,7 +605,7 @@ export default function DepartmentWorkspacePage() {
                     <span>هشدار مهم: کاربرگ قابل ارسال نیست (عدم رعایت سقف‌های مصوب)</span>
                   </h2>
                   <p className="text-xs text-rose-700 mt-0.5 font-medium">
-                    تا زمان اصلاح موارد زیر و رساندن مقادیر به سقف مجاز اداره، دکمه «ارسال نهایی به معاونت اداره» قفل خواهد بود.
+                    تا زمان اصلاح موارد زیر و رساندن مقادیر به سقف مجاز اداره، دکمه «{dept.nextWorkflowStepTitle ? `ارسال نهایی به ${dept.nextWorkflowStepTitle}` : 'ثبت و تایید نهایی'}» قفل خواهد بود.
                   </p>
                 </div>
               </div>
@@ -983,12 +1029,20 @@ export default function DepartmentWorkspacePage() {
                       <th className="px-2 py-3 text-center">ساعت/نرخ پایه</th>
                       <th className="px-2 py-3 text-center bg-primary-100/60 font-black">
                         <div>ساعت اضافه کار نهایی</div>
-                        <div className="text-[10px] font-normal text-primary-900 mt-0.5">(۰ یا ۳۰ به بالا)</div>
+                        <div className="text-[10px] font-normal text-primary-900 mt-0.5">
+                          {rules.enableMinOvertimeThreshold
+                            ? `(۰ یا ${formatNumber(rules.minOvertimeHoursThreshold)} به بالا)`
+                            : '(۰ تا سقف مجاز)'}
+                        </div>
                       </th>
                       <th className="px-2 py-3 text-center">رفاهی پایه (ریال)</th>
                       <th className="px-2 py-3 text-center bg-primary-100/60 font-black">
-                        <div>درصد رفاهی نهایی (سقف ۱۰۰٪)</div>
-                        <div className="text-[10px] font-normal text-primary-900 mt-0.5">(۰ یا ۳۰٪ تا ۱۰۰٪)</div>
+                        <div>درصد رفاهی نهایی (سقف {formatNumber(rules.maxWelfarePercentage)}٪)</div>
+                        <div className="text-[10px] font-normal text-primary-900 mt-0.5">
+                          {rules.enableMinWelfareThreshold
+                            ? `(۰ یا ${formatNumber(rules.minWelfarePercentageThreshold)}٪ تا ${formatNumber(rules.maxWelfarePercentage)}٪)`
+                            : `(۰ تا ${formatNumber(rules.maxWelfarePercentage)}٪)`}
+                        </div>
                       </th>
                       <th className="px-3 py-3 text-left">مبلغ اضافه کار (ریال)</th>
                       <th className="px-3 py-3 text-left">مبلغ رفاهی (ریال)</th>
@@ -1006,13 +1060,25 @@ export default function DepartmentWorkspacePage() {
               </thead>
               <tbody className="divide-y divide-gray-200">
                 {filteredItems.map((item, idx) => {
-                  const maxOt = item.maxOvertimeLimit ?? (item.isLaborPosition ? 120 : 175)
+                  const maxOt = item.isLaborPosition ? rules.maxOvertimeHoursLabor : rules.maxOvertimeHoursStandard
                   const isOtExceeded = item.adjustedOvertimeRate != null && item.adjustedOvertimeRate > maxOt
-                  const isOtUnderMin = item.adjustedOvertimeRate != null && item.adjustedOvertimeRate > 0 && item.adjustedOvertimeRate < 30
-                  const isOtInvalid = isOtExceeded || isOtUnderMin
+                  const isOtUnderMin =
+                    rules.enableMinOvertimeThreshold &&
+                    item.adjustedOvertimeRate != null &&
+                    item.adjustedOvertimeRate > 0 &&
+                    item.adjustedOvertimeRate < rules.minOvertimeHoursThreshold
+                  const isOtNotInt =
+                    rules.requireIntegerOvertime &&
+                    item.adjustedOvertimeRate != null &&
+                    !Number.isInteger(item.adjustedOvertimeRate)
+                  const isOtInvalid = isOtExceeded || isOtUnderMin || isOtNotInt
 
-                  const isWelfareExceeded = item.adjustedWelfareRate != null && item.adjustedWelfareRate > 100
-                  const isWelfareUnderMin = item.adjustedWelfareRate != null && item.adjustedWelfareRate > 0 && item.adjustedWelfareRate < 30
+                  const isWelfareExceeded = item.adjustedWelfareRate != null && item.adjustedWelfareRate > rules.maxWelfarePercentage
+                  const isWelfareUnderMin =
+                    rules.enableMinWelfareThreshold &&
+                    item.adjustedWelfareRate != null &&
+                    item.adjustedWelfareRate > 0 &&
+                    item.adjustedWelfareRate < rules.minWelfarePercentageThreshold
                   const isWelfareInvalid = isWelfareExceeded || isWelfareUnderMin
 
                   const isBonusExceeded = isBonus && item.maxBonusLimit != null && ((item.adjustedBonusAmount ?? item.baseBonusAmount ?? 0) > item.maxBonusLimit)
@@ -1076,7 +1142,7 @@ export default function DepartmentWorkspacePage() {
                                   max={maxOt}
                                   disabled={item.isExcluded}
                                   placeholder="—"
-                                  title="مقدار باید ۰ یا حداقل ۳۰ باشد (اعداد ۱ تا ۲۹ مجاز نیستند)"
+                                  title={`حداکثر سقف مجاز: ${maxOt} ساعت`}
                                   value={item.adjustedOvertimeRate ?? ''}
                                   onChange={(e) =>
                                     handleRateChange(
@@ -1085,14 +1151,6 @@ export default function DepartmentWorkspacePage() {
                                       e.target.value === '' ? null : parseFloat(e.target.value)
                                     )
                                   }
-                                  onBlur={(e) => {
-                                    const val = e.target.value === '' ? null : parseFloat(e.target.value)
-                                    if (val !== null && val > 0 && val < 30) {
-                                      handleRateChange(item.id, 'adjustedOvertimeRate', null)
-                                      setErrorMsg(`مقدار وارد شده برای ساعت اضافه کار (${val}) مجاز نیست. مقادیر بین ۱ تا ۲۹ مجاز نمی‌باشند (مقدار باید ۰ یا حداقل ۳۰ باشد).`)
-                                      setTimeout(() => setErrorMsg(null), 6000)
-                                    }
-                                  }}
                                   className={`w-20 px-2 py-1 text-center font-bold text-xs bg-white border rounded focus:ring-2 focus:outline-none ${
                                     isOtInvalid
                                       ? 'border-red-500 bg-red-50 text-red-700 ring-2 ring-red-300'
@@ -1101,12 +1159,17 @@ export default function DepartmentWorkspacePage() {
                                 />
                                 {isOtExceeded && (
                                   <span className="text-[10px] text-red-600 font-bold mt-0.5 whitespace-nowrap">
-                                    حداکثر {maxOt}
+                                    حداکثر {formatNumber(maxOt)}
                                   </span>
                                 )}
                                 {isOtUnderMin && (
                                   <span className="text-[10px] text-red-600 font-bold mt-0.5 whitespace-nowrap">
-                                    حداقل ۳۰ یا ۰
+                                    ۰ یا حداقل {formatNumber(rules.minOvertimeHoursThreshold)}
+                                  </span>
+                                )}
+                                {isOtNotInt && (
+                                  <span className="text-[10px] text-red-600 font-bold mt-0.5 whitespace-nowrap">
+                                    عدد صحیح
                                   </span>
                                 )}
                               </div>
@@ -1128,10 +1191,10 @@ export default function DepartmentWorkspacePage() {
                                   type="number"
                                   step="1"
                                   min="0"
-                                  max="100"
+                                  max={rules.maxWelfarePercentage}
                                   disabled={item.isExcluded}
                                   placeholder="—"
-                                  title="مقدار باید ۰ یا حداقل ۳۰٪ باشد (اعداد ۱ تا ۲۹ مجاز نیستند)"
+                                  title={`حداکثر سقف مجاز: ${formatNumber(rules.maxWelfarePercentage)}٪`}
                                   value={item.adjustedWelfareRate ?? ''}
                                   onChange={(e) =>
                                     handleRateChange(
@@ -1140,14 +1203,6 @@ export default function DepartmentWorkspacePage() {
                                       e.target.value === '' ? null : parseFloat(e.target.value)
                                     )
                                   }
-                                  onBlur={(e) => {
-                                    const val = e.target.value === '' ? null : parseFloat(e.target.value)
-                                    if (val !== null && val > 0 && val < 30) {
-                                      handleRateChange(item.id, 'adjustedWelfareRate', null)
-                                      setErrorMsg(`مقدار وارد شده برای درصد رفاهی (${val}٪) مجاز نیست. مقادیر بین ۱ تا ۲۹ مجاز نمی‌باشند (مقدار باید ۰ یا حداقل ۳۰٪ باشد).`)
-                                      setTimeout(() => setErrorMsg(null), 6000)
-                                    }
-                                  }}
                                   className={`w-16 px-2 py-1 text-center font-bold text-xs bg-white border rounded focus:ring-2 focus:outline-none ${
                                     isWelfareInvalid
                                       ? 'border-red-500 bg-red-50 text-red-700 ring-2 ring-red-300'
@@ -1156,12 +1211,12 @@ export default function DepartmentWorkspacePage() {
                                 />
                                 {isWelfareExceeded && (
                                   <span className="text-[10px] text-red-600 font-bold mt-0.5 whitespace-nowrap">
-                                    حداکثر ۱۰۰٪
+                                    حداکثر {formatNumber(rules.maxWelfarePercentage)}٪
                                   </span>
                                 )}
                                 {isWelfareUnderMin && (
                                   <span className="text-[10px] text-red-600 font-bold mt-0.5 whitespace-nowrap">
-                                    حداقل ۳۰٪ یا ۰
+                                    ۰ یا حداقل {formatNumber(rules.minWelfarePercentageThreshold)}٪
                                   </span>
                                 )}
                               </div>
@@ -1260,11 +1315,73 @@ export default function DepartmentWorkspacePage() {
           </div>
         </div>
 
+        {/* Freshness Context Banner */}
+        {(dept.cycleStatus === 'Finalized' || dept.cycleStatus === 'Archived') ? (
+          <div className="mb-3 px-4 py-2.5 rounded-xl bg-gray-100 border border-gray-300 text-gray-700 text-xs flex items-center gap-2 font-medium">
+            <AlertCircle className="w-4 h-4 text-gray-500 shrink-0" />
+            <span>توجه: این کاربرگ مربوط به یک دوره قدیمی و نهایی‌شده ({dept.cycleTitle}) است و صرفاً جهت مشاهده آرشیو نمایش داده می‌شود.</span>
+          </div>
+        ) : !isReadOnly ? (
+          <div className="mb-3 px-4 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center gap-2 font-bold">
+            <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse shrink-0" />
+            <span>این کاربرگ فعال ({dept.cycleTitle}) نیازمند تکمیل و ارسال نهایی است.</span>
+          </div>
+        ) : null}
+
+        {/* Dynamic Role-Tree Mini Stepper */}
+        {dept.workflowTrail && dept.workflowTrail.length > 0 && (
+          <div className="bg-white rounded-2xl border border-gray-200 px-5 py-3.5 mb-4 shadow-2xs flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold text-gray-500 ml-1">مسیر ارسال و تایید:</span>
+            {dept.workflowTrail.map((step, idx) => (
+              <div key={step.stepKey} className="flex items-center gap-2">
+                <span
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                    step.state === 'completed'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : step.state === 'current'
+                      ? 'bg-primary-600 text-white border-primary-600 shadow-2xs'
+                      : step.state === 'skipped'
+                      ? 'bg-gray-100 text-gray-400 border-dashed border-gray-300 line-through'
+                      : 'bg-gray-50 text-gray-600 border-gray-200'
+                  }`}
+                  title={step.state === 'skipped' ? 'این نقش در تنظیمات گردش کار غیرفعال (رد) شده است' : step.title}
+                >
+                  {step.title}
+                  {step.state === 'skipped' && (
+                    <span className="mr-1 text-[10px] font-normal no-underline">(رد)</span>
+                  )}
+                </span>
+                {idx < dept.workflowTrail!.length - 1 && (
+                  <span className="text-gray-300 text-xs">←</span>
+                )}
+              </div>
+            ))}
+            {user?.role === 'Admin' && (
+              <div className="mr-auto flex items-center gap-3">
+                <Link
+                  href="/admin/payroll-rules"
+                  className="text-[11px] font-bold text-emerald-700 hover:text-emerald-900 underline underline-offset-2"
+                >
+                  تنظیم قوانین
+                </Link>
+                <Link
+                  href="/admin/payroll-workflow"
+                  className="text-[11px] font-bold text-primary-600 hover:text-primary-800 underline underline-offset-2"
+                >
+                  پیکربندی مسیر نقش‌ها
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Bottom Actions Toolbar */}
         <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm flex flex-col sm:flex-row justify-between items-center gap-4">
           <div className="w-full sm:w-1/2">
             <label className="block text-xs font-medium text-gray-700 mb-1">
-              یادداشت و توضیحات رییس اداره به معاونت
+              {dept.nextWorkflowStepTitle
+                ? `یادداشت و توضیحات جهت ${dept.nextWorkflowStepTitle}`
+                : 'یادداشت و توضیحات نهایی'}
             </label>
             <input
               type="text"
@@ -1296,14 +1413,22 @@ export default function DepartmentWorkspacePage() {
                     onClick={handleSubmitFinal}
                     disabled={submitting || !canSubmit}
                     className="px-6 py-2.5 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    title={!canSubmit ? 'به دلیل تخطی از سقف‌های بودجه یا سقف‌های فردی غیرفعال است' : 'ارسال نهایی به معاونت'}
+                    title={
+                      !canSubmit
+                        ? 'به دلیل تخطی از سقف‌های بودجه یا سقف‌های فردی غیرفعال است'
+                        : dept.nextWorkflowStepTitle
+                        ? `ارسال نهایی به ${dept.nextWorkflowStepTitle}`
+                        : 'ثبت و تایید نهایی کاربرگ'
+                    }
                   >
                     {submitting ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
                       <Send className="w-4 h-4" />
                     )}
-                    ارسال نهایی به معاونت اداره
+                    {dept.nextWorkflowStepTitle
+                      ? `ارسال نهایی به ${dept.nextWorkflowStepTitle}`
+                      : 'ثبت و تایید نهایی کاربرگ'}
                   </button>
                   {!canSubmit && (
                     <span className="text-[10px] text-red-600 font-bold mt-1">
@@ -1314,39 +1439,26 @@ export default function DepartmentWorkspacePage() {
               </>
             )}
 
-            {canReview && dept.status === 'Submitted' && (
+            {canReview && (dept.status === 'Submitted' || dept.status === 'DeputyApproved') && (
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => handleReview(true, 'Deputy')}
+                  onClick={() => handleReview(true, dept.nextWorkflowStepKey ? 'Deputy' : 'Manager')}
                   disabled={reviewing}
-                  className="px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-sm transition-colors disabled:opacity-50"
-                  title="تایید در مرحله معاونت اداره و ارجاع به دفتر مدیریت"
+                  className={`px-4 py-2.5 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-sm transition-colors disabled:opacity-50 ${
+                    dept.nextWorkflowStepTitle
+                      ? 'bg-purple-600 hover:bg-purple-700'
+                      : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
+                  title={
+                    dept.nextWorkflowStepTitle
+                      ? `تایید و ارجاع به ${dept.nextWorkflowStepTitle}`
+                      : 'تایید نهایی کاربرگ'
+                  }
                 >
                   {reviewing ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                  تایید معاونت اداره و ارجاع به مدیریت
-                </button>
-                <button
-                  onClick={() => setRejectModalOpen(true)}
-                  disabled={reviewing}
-                  className="px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors disabled:opacity-50"
-                  title="عدم تایید و عودت جهت اصلاح به رییس اداره"
-                >
-                  <XCircle className="w-4 h-4" />
-                  عدم تایید و عودت جهت اصلاح
-                </button>
-              </div>
-            )}
-
-            {canReview && dept.status === 'DeputyApproved' && (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => handleReview(true, 'Manager')}
-                  disabled={reviewing}
-                  className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-sm transition-colors disabled:opacity-50"
-                  title="تایید نهایی دفتر مدیریت"
-                >
-                  {reviewing ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                  تایید نهایی دفتر مدیریت
+                  {dept.nextWorkflowStepTitle
+                    ? `تایید ${dept.currentWorkflowStepTitle || ''} و ارجاع به ${dept.nextWorkflowStepTitle}`
+                    : `تایید نهایی (${dept.currentWorkflowStepTitle || 'مدیر'})`}
                 </button>
                 <button
                   onClick={() => setRejectModalOpen(true)}
@@ -1434,7 +1546,9 @@ export default function DepartmentWorkspacePage() {
                 title={!canSubmit ? 'به دلیل تخطی از سقف‌های بودجه یا سقف‌های فردی غیرفعال است' : 'ارسال نهایی به معاونت'}
               >
                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                ارسال نهایی به معاونت
+                {dept.nextWorkflowStepTitle
+                  ? `ارسال نهایی به ${dept.nextWorkflowStepTitle}`
+                  : 'ثبت و تایید نهایی'}
               </button>
             </div>
           </div>

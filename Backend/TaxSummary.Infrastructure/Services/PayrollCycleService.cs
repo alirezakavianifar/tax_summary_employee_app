@@ -2,6 +2,7 @@ using MiniExcelLibs;
 using OfficeOpenXml;
 using OfficeOpenXml.Style;
 using System.Drawing;
+using TaxSummary.Application.DTOs;
 using TaxSummary.Application.DTOs.PayrollCycle;
 using TaxSummary.Application.Services;
 using TaxSummary.Domain.Entities;
@@ -15,6 +16,8 @@ public class PayrollCycleService : IPayrollCycleService
     private readonly IEmployeeRepository _employeeRepository;
     private readonly IUserRepository _userRepository;
     private readonly IPositionMappingService _positionMappingService;
+    private readonly IPayrollWorkflowSettingsService _workflowService;
+    private readonly IPayrollValidationRulesService _rulesService;
     private readonly IUnitOfWork _unitOfWork;
 
     static PayrollCycleService()
@@ -27,12 +30,16 @@ public class PayrollCycleService : IPayrollCycleService
         IEmployeeRepository employeeRepository,
         IUserRepository userRepository,
         IPositionMappingService positionMappingService,
+        IPayrollWorkflowSettingsService workflowService,
+        IPayrollValidationRulesService rulesService,
         IUnitOfWork unitOfWork)
     {
         _cycleRepository = cycleRepository;
         _employeeRepository = employeeRepository;
         _userRepository = userRepository;
         _positionMappingService = positionMappingService;
+        _workflowService = workflowService;
+        _rulesService = rulesService;
         _unitOfWork = unitOfWork;
     }
 
@@ -418,7 +425,42 @@ public class PayrollCycleService : IPayrollCycleService
                 (currentUserId.HasValue && c.CreatedByUserId == currentUserId.Value));
         }
 
-        return cycles.Select(MapToSummary);
+        var cycleList = cycles.ToList();
+        var recentCutoff = DateTime.UtcNow.AddDays(-7);
+
+        // Identify the newest non-finalized cycle per ProcessType
+        var newestIds = cycleList
+            .Where(c => c.Status != PayrollCycleStatus.Finalized && c.Status != PayrollCycleStatus.Archived)
+            .GroupBy(c => c.ProcessType)
+            .Select(g => g.OrderByDescending(c => c.CreatedAt).First().Id)
+            .ToHashSet();
+
+        var workflowSteps = await _workflowService.GetStepEntitiesAsync(cancellationToken);
+
+        return cycleList.Select(c =>
+        {
+            var dto = MapToSummary(c);
+            dto.IsNewest = newestIds.Contains(c.Id);
+            dto.IsRecent = c.CreatedAt >= recentCutoff;
+            dto.PendingActionCount = c.DepartmentEntries.Count(d =>
+            {
+                if (c.Status == PayrollCycleStatus.Finalized || c.Status == PayrollCycleStatus.Archived)
+                    return false;
+                if (d.Status == PayrollDepartmentStatus.Pending || d.Status == PayrollDepartmentStatus.Draft || d.Status == PayrollDepartmentStatus.Rejected)
+                    return true;
+                if (d.Status == PayrollDepartmentStatus.Submitted || d.Status == PayrollDepartmentStatus.DeputyApproved)
+                {
+                    if (string.Equals(currentUserRole, "Admin", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                    var step = !string.IsNullOrWhiteSpace(d.CurrentWorkflowStepKey)
+                        ? workflowSteps.FirstOrDefault(s => s.StepKey.Equals(d.CurrentWorkflowStepKey, StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    return step != null && step.IsRoleAllowed(currentUserRole);
+                }
+                return false;
+            });
+            return dto;
+        });
     }
 
     public async Task<PayrollCycleDetailDto?> GetCycleByIdAsync(
@@ -492,7 +534,7 @@ public class PayrollCycleService : IPayrollCycleService
             await ValidateDepartmentAccessAsync(dept.DepartmentName, currentUserId, currentUserRole, cancellationToken);
         }
 
-        return await MapToDepartmentDetailAsync(dept, cancellationToken);
+        return await MapToDepartmentDetailAsync(dept, cancellationToken, currentUserRole);
     }
 
     public async Task<IEnumerable<PayrollDepartmentEntrySummaryDto>> GetDepartmentEntriesForOfficerAsync(
@@ -517,16 +559,61 @@ public class PayrollCycleService : IPayrollCycleService
             return Enumerable.Empty<PayrollDepartmentEntrySummaryDto>();
         }
 
+        var workflowSteps = await _workflowService.GetStepEntitiesAsync(cancellationToken);
+        var userRole = user.Role ?? string.Empty;
+        var recentCutoff = DateTime.UtcNow.AddDays(-7);
+
         var allEntries = new List<PayrollDepartmentEntrySummaryDto>();
         foreach (var officeCode in assignedOfficeCodes.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var entries = await _cycleRepository.GetDepartmentEntriesForUserAsync(officeCode, cancellationToken);
             allEntries.AddRange(entries
                 .Where(e => e.PayrollCycle != null && e.PayrollCycle.Status != PayrollCycleStatus.Draft)
-                .Select(e => MapToDepartmentSummary(e, e.PayrollCycle?.ProcessType ?? "OvertimeWelfareRated")));
+                .Select(e =>
+                {
+                    var dto = MapToDepartmentSummary(e, e.PayrollCycle?.ProcessType ?? "OvertimeWelfareRated");
+                    var step = !string.IsNullOrWhiteSpace(e.CurrentWorkflowStepKey)
+                        ? workflowSteps.FirstOrDefault(s => s.StepKey.Equals(e.CurrentWorkflowStepKey, StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    dto.CurrentWorkflowStepKey = e.CurrentWorkflowStepKey;
+                    dto.CurrentWorkflowStepTitle = step?.Title;
+                    dto.IsRecent = (e.PayrollCycle?.CreatedAt ?? e.CreatedAt) >= recentCutoff;
+
+                    var isCycleOpen = e.PayrollCycle != null
+                        && e.PayrollCycle.Status != PayrollCycleStatus.Finalized
+                        && e.PayrollCycle.Status != PayrollCycleStatus.Archived;
+                    var needsFilling = e.Status == PayrollDepartmentStatus.Pending
+                        || e.Status == PayrollDepartmentStatus.Draft
+                        || e.Status == PayrollDepartmentStatus.Rejected;
+                    var needsReview = (e.Status == PayrollDepartmentStatus.Submitted || e.Status == PayrollDepartmentStatus.DeputyApproved)
+                        && (userRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) || (step != null && step.IsRoleAllowed(userRole)));
+                    dto.IsActionRequired = isCycleOpen && (needsFilling || needsReview);
+                    return dto;
+                }));
         }
 
-        return allEntries;
+        // Deduplicate and mark newest open entry per (DepartmentName + ProcessType)
+        var deduped = allEntries
+            .GroupBy(e => e.Id)
+            .Select(g => g.First())
+            .ToList();
+
+        var newestEntryIds = deduped
+            .Where(e => e.CycleStatus != PayrollCycleStatus.Finalized && e.CycleStatus != PayrollCycleStatus.Archived)
+            .GroupBy(e => new { e.DepartmentName, e.ProcessType })
+            .Select(g => g.OrderByDescending(e => e.CycleCreatedAt ?? DateTime.MinValue).First().Id)
+            .ToHashSet();
+
+        foreach (var dto in deduped)
+        {
+            dto.IsNewest = newestEntryIds.Contains(dto.Id);
+        }
+
+        return deduped
+            .OrderByDescending(e => e.IsActionRequired)
+            .ThenByDescending(e => e.IsNewest)
+            .ThenByDescending(e => e.CycleCreatedAt ?? DateTime.MinValue)
+            .ToList();
     }
 
     public async Task<PayrollDepartmentEntryDto> SaveDepartmentDraftAsync(
@@ -546,6 +633,7 @@ public class PayrollCycleService : IPayrollCycleService
         }
 
         var isRated = dept.PayrollCycle?.ProcessType == "OvertimeWelfareRated";
+        var rules = await _rulesService.GetRulesEntityAsync(cancellationToken);
 
         foreach (var itemUpdate in dto.Items)
         {
@@ -558,7 +646,8 @@ public class PayrollCycleService : IPayrollCycleService
                     itemUpdate.OfficerNotes,
                     itemUpdate.IsExcluded,
                     isRated,
-                    itemUpdate.AdjustedBonusAmount
+                    itemUpdate.AdjustedBonusAmount,
+                    rules
                 );
             }
         }
@@ -566,7 +655,7 @@ public class PayrollCycleService : IPayrollCycleService
         dept.SaveDraft(dto.Notes);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return await MapToDepartmentDetailAsync(dept, cancellationToken);
+        return await MapToDepartmentDetailAsync(dept, cancellationToken, currentUserRole);
     }
 
     public async Task<PayrollDepartmentEntryDto> SubmitDepartmentAsync(
@@ -583,6 +672,7 @@ public class PayrollCycleService : IPayrollCycleService
 
         var isRated = dept.PayrollCycle?.ProcessType == "OvertimeWelfareRated";
         var processType = dept.PayrollCycle?.ProcessType ?? "OvertimeWelfareRated";
+        var rules = await _rulesService.GetRulesEntityAsync(cancellationToken);
 
         if (dto.Items != null && dto.Items.Any())
         {
@@ -597,7 +687,8 @@ public class PayrollCycleService : IPayrollCycleService
                         itemUpdate.OfficerNotes,
                         itemUpdate.IsExcluded,
                         isRated,
-                        itemUpdate.AdjustedBonusAmount
+                        itemUpdate.AdjustedBonusAmount,
+                        rules
                     );
                 }
             }
@@ -607,9 +698,74 @@ public class PayrollCycleService : IPayrollCycleService
         dept.ValidateDepartmentLimits(processType);
 
         dept.Submit(currentUserId, dto.Notes);
+
+        // Dynamic role-tree routing
+        var allSteps = await _workflowService.GetStepEntitiesAsync(cancellationToken);
+        var submitterStep = await _workflowService.GetStepForRoleAsync(currentUserRole, cancellationToken);
+        var afterOrder = submitterStep?.StepOrder ?? 0;
+
+        // If user is Admin and no specific role step matched, start above default preparer (OfficeHead = 30) or first enabled step
+        if (submitterStep == null && currentUserRole.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+        {
+            var officeHeadStep = allSteps.FirstOrDefault(s => s.StepKey.Equals("OfficeHead", StringComparison.OrdinalIgnoreCase));
+            afterOrder = officeHeadStep?.StepOrder ?? 0;
+        }
+
+        var nextStep = _workflowService.GetNextEnabledStep(allSteps, afterOrder);
+        var skippedSteps = _workflowService.GetSkippedStepsBetween(allSteps, afterOrder, nextStep?.StepOrder);
+
+        foreach (var skipped in skippedSteps)
+        {
+            await _workflowService.RecordActionAsync(
+                dept.Id,
+                "Skipped",
+                submitterStep?.StepKey,
+                skipped.StepKey,
+                currentUserId,
+                currentUserRole,
+                $"رد شدن خودکار از نقش غیرفعال: {skipped.Title}",
+                cancellationToken);
+        }
+
+        if (nextStep != null)
+        {
+            var legacyStatus = nextStep.StepKey.Equals("DirectorGeneral", StringComparison.OrdinalIgnoreCase)
+                || nextStep.StepKey.Equals("Treasury", StringComparison.OrdinalIgnoreCase)
+                ? PayrollDepartmentStatus.DeputyApproved
+                : PayrollDepartmentStatus.Submitted;
+
+            dept.RouteToStep(nextStep.StepKey, nextStep.StepOrder, legacyStatus);
+
+            await _workflowService.RecordActionAsync(
+                dept.Id,
+                "Submitted",
+                submitterStep?.StepKey,
+                nextStep.StepKey,
+                currentUserId,
+                currentUserRole,
+                dto.Notes,
+                cancellationToken);
+        }
+        else
+        {
+            // No enabled role above submitter -> approve directly
+            dept.Approve(currentUserId);
+            dept.ClearWorkflowStep();
+
+            await _workflowService.RecordActionAsync(
+                dept.Id,
+                "Approved",
+                submitterStep?.StepKey,
+                null,
+                currentUserId,
+                currentUserRole,
+                dto.Notes ?? "تایید مستقیم (نقش بالاتری فعال نیست)",
+                cancellationToken);
+        }
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return await MapToDepartmentDetailAsync(dept, cancellationToken);
+        return await MapToDepartmentDetailAsync(dept, cancellationToken, currentUserRole);
     }
 
     public async Task<PayrollDepartmentEntryDto> ReviewDepartmentAsync(
@@ -621,27 +777,104 @@ public class PayrollCycleService : IPayrollCycleService
         var dept = await _cycleRepository.GetDepartmentEntryByIdAsync(departmentEntryId, includeItems: true, cancellationToken);
         if (dept == null) throw new KeyNotFoundException("رکورد اداره یافت نشد");
 
+        var reviewerResult = await _userRepository.GetByIdAsync(reviewerUserId, cancellationToken);
+        var reviewerRole = reviewerResult.Value?.Role ?? "Admin";
+
+        var allSteps = await _workflowService.GetStepEntitiesAsync(cancellationToken);
+        var currentStep = !string.IsNullOrWhiteSpace(dept.CurrentWorkflowStepKey)
+            ? allSteps.FirstOrDefault(s => s.StepKey.Equals(dept.CurrentWorkflowStepKey, StringComparison.OrdinalIgnoreCase))
+            : null;
+
+        // Enforce dynamic role authorization if a workflow step is assigned
+        if (currentStep != null && !reviewerRole.Equals("Admin", StringComparison.OrdinalIgnoreCase) && !currentStep.IsRoleAllowed(reviewerRole))
+        {
+            throw new UnauthorizedAccessException($"در این مرحله ({currentStep.Title}) فقط نقش‌های مجاز امکان بررسی و تایید دارند.");
+        }
+
         if (dto.Approve)
         {
-            // Two-tier approval flow:
-            // 1. If currently Submitted -> Deputy approves -> moves to DeputyApproved
-            // 2. If currently DeputyApproved (or Manager/Admin final approval) -> moves to Approved
-            if (dto.ReviewStage == "Deputy" || (dept.Status == PayrollDepartmentStatus.Submitted && dto.ReviewStage != "Manager"))
+            // Legacy fallback when entry has no workflow step recorded yet
+            var currentOrder = currentStep?.StepOrder ?? (
+                dept.Status == PayrollDepartmentStatus.DeputyApproved
+                    ? (allSteps.FirstOrDefault(s => s.StepKey.Equals("DirectorGeneral", StringComparison.OrdinalIgnoreCase))?.StepOrder ?? 50)
+                    : (allSteps.FirstOrDefault(s => s.StepKey.Equals("Manager", StringComparison.OrdinalIgnoreCase))?.StepOrder ?? 40)
+            );
+
+            var nextStep = _workflowService.GetNextEnabledStep(allSteps, currentOrder);
+            var skippedSteps = _workflowService.GetSkippedStepsBetween(allSteps, currentOrder, nextStep?.StepOrder);
+
+            foreach (var skipped in skippedSteps)
             {
-                dept.ApproveByDeputy(reviewerUserId);
+                await _workflowService.RecordActionAsync(
+                    dept.Id,
+                    "Skipped",
+                    currentStep?.StepKey,
+                    skipped.StepKey,
+                    reviewerUserId,
+                    reviewerRole,
+                    $"رد شدن خودکار از نقش غیرفعال: {skipped.Title}",
+                    cancellationToken);
+            }
+
+            if (nextStep != null)
+            {
+                if (currentStep?.StepKey.Equals("Manager", StringComparison.OrdinalIgnoreCase) == true
+                    || dept.Status == PayrollDepartmentStatus.Submitted)
+                {
+                    dept.ApproveByDeputy(reviewerUserId);
+                }
+
+                var legacyStatus = nextStep.StepKey.Equals("DirectorGeneral", StringComparison.OrdinalIgnoreCase)
+                    || nextStep.StepKey.Equals("Treasury", StringComparison.OrdinalIgnoreCase)
+                    ? PayrollDepartmentStatus.DeputyApproved
+                    : PayrollDepartmentStatus.Submitted;
+
+                dept.RouteToStep(nextStep.StepKey, nextStep.StepOrder, legacyStatus);
+
+                await _workflowService.RecordActionAsync(
+                    dept.Id,
+                    "Approved",
+                    currentStep?.StepKey,
+                    nextStep.StepKey,
+                    reviewerUserId,
+                    reviewerRole,
+                    null,
+                    cancellationToken);
             }
             else
             {
                 dept.Approve(reviewerUserId);
+                dept.ClearWorkflowStep();
+
+                await _workflowService.RecordActionAsync(
+                    dept.Id,
+                    "Approved",
+                    currentStep?.StepKey,
+                    null,
+                    reviewerUserId,
+                    reviewerRole,
+                    "تایید نهایی",
+                    cancellationToken);
             }
         }
         else
         {
-            dept.Reject(dto.RejectionReason ?? "عدم تایید توسط مسوول مربوطه");
+            var reason = dto.RejectionReason ?? "عدم تایید توسط مسوول مربوطه";
+            await _workflowService.RecordActionAsync(
+                dept.Id,
+                "Rejected",
+                currentStep?.StepKey,
+                null,
+                reviewerUserId,
+                reviewerRole,
+                reason,
+                cancellationToken);
+
+            dept.Reject(reason);
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return await MapToDepartmentDetailAsync(dept, cancellationToken);
+        return await MapToDepartmentDetailAsync(dept, cancellationToken, reviewerRole);
     }
 
     public async Task<PayrollCycleDetailDto> FinalizeCycleAsync(
@@ -761,6 +994,7 @@ public class PayrollCycleService : IPayrollCycleService
         var rows = ReadExcel(excelStream);
         var isRated = dept.PayrollCycle?.ProcessType == "OvertimeWelfareRated";
 
+        var rules = await _rulesService.GetRulesEntityAsync(cancellationToken);
         foreach (var r in rows)
         {
             var num = NormalizeKey(GetStr(r, "شماره کارمند"));
@@ -773,7 +1007,7 @@ public class PayrollCycleService : IPayrollCycleService
                 var adjustedWelfare = GetDouble(r, "نرخ رفاهی اصلاحی") ?? GetDouble(r, "نرخ رفاهی") ?? item.AdjustedWelfareRate;
                 var notes = GetStr(r, "توضیحات");
 
-                item.UpdateAdjustments(adjustedOvertime, adjustedWelfare, notes, item.IsExcluded, isRated);
+                item.UpdateAdjustments(adjustedOvertime, adjustedWelfare, notes, item.IsExcluded, isRated, null, rules);
             }
         }
 
@@ -1106,7 +1340,16 @@ public class PayrollCycleService : IPayrollCycleService
             ApprovedByUsername = d.ApprovedBy?.Username,
             ApprovedAt = d.ApprovedAt,
             RejectionReason = d.RejectionReason,
-            Notes = d.Notes
+            Notes = d.Notes,
+            CycleTitle = d.PayrollCycle?.Title ?? string.Empty,
+            CycleCode = d.PayrollCycle?.CycleCode ?? string.Empty,
+            ProcessType = d.PayrollCycle?.ProcessType ?? processType,
+            FiscalYear = d.PayrollCycle?.FiscalYear ?? 0,
+            FiscalMonth = d.PayrollCycle?.FiscalMonth ?? 0,
+            CycleStatus = d.PayrollCycle?.Status ?? string.Empty,
+            CycleDeadline = d.PayrollCycle?.Deadline,
+            CycleCreatedAt = d.PayrollCycle?.CreatedAt ?? d.CreatedAt,
+            CurrentWorkflowStepKey = d.CurrentWorkflowStepKey
         };
     }
 
@@ -1144,10 +1387,83 @@ public class PayrollCycleService : IPayrollCycleService
         return itemPositionTitle ?? "حسابرس";
     }
 
-    private async Task<PayrollDepartmentEntryDto> MapToDepartmentDetailAsync(PayrollDepartmentEntry d, CancellationToken cancellationToken = default)
+    private async Task<PayrollDepartmentEntryDto> MapToDepartmentDetailAsync(
+        PayrollDepartmentEntry d,
+        CancellationToken cancellationToken = default,
+        string? viewerRole = null)
     {
         var empLookup = await BuildEmployeeLookupAsync(cancellationToken);
         var items = d.Items.OrderBy(i => i.PersonnelNumber).ToList();
+
+        var activeRules = await _rulesService.GetRulesEntityAsync(cancellationToken);
+
+        // Compute dynamic role-tree workflow metadata
+        var allSteps = await _workflowService.GetStepEntitiesAsync(cancellationToken);
+        PayrollWorkflowStep? currentStep = null;
+        PayrollWorkflowStep? nextStep = null;
+        bool canReview = false;
+
+        bool isEditableState = d.Status == PayrollDepartmentStatus.Pending
+            || d.Status == PayrollDepartmentStatus.Draft
+            || d.Status == PayrollDepartmentStatus.Rejected;
+
+        if (isEditableState)
+        {
+            var viewerStep = !string.IsNullOrWhiteSpace(viewerRole)
+                ? await _workflowService.GetStepForRoleAsync(viewerRole, cancellationToken)
+                : null;
+            var afterOrder = viewerStep?.StepOrder ?? (
+                allSteps.FirstOrDefault(s => s.StepKey.Equals("OfficeHead", StringComparison.OrdinalIgnoreCase))?.StepOrder ?? 0
+            );
+            nextStep = _workflowService.GetNextEnabledStep(allSteps, afterOrder);
+            canReview = false;
+        }
+        else if (d.Status != PayrollDepartmentStatus.Approved)
+        {
+            currentStep = !string.IsNullOrWhiteSpace(d.CurrentWorkflowStepKey)
+                ? allSteps.FirstOrDefault(s => s.StepKey.Equals(d.CurrentWorkflowStepKey, StringComparison.OrdinalIgnoreCase))
+                : (d.Status == PayrollDepartmentStatus.DeputyApproved
+                    ? allSteps.FirstOrDefault(s => s.StepKey.Equals("DirectorGeneral", StringComparison.OrdinalIgnoreCase))
+                    : allSteps.FirstOrDefault(s => s.StepKey.Equals("Manager", StringComparison.OrdinalIgnoreCase)));
+
+            var currentOrder = currentStep?.StepOrder ?? d.CurrentWorkflowStepOrder ?? 0;
+            nextStep = _workflowService.GetNextEnabledStep(allSteps, currentOrder);
+
+            if (!string.IsNullOrWhiteSpace(viewerRole))
+            {
+                canReview = viewerRole.Equals("Admin", StringComparison.OrdinalIgnoreCase)
+                    || (currentStep != null && currentStep.IsRoleAllowed(viewerRole));
+            }
+        }
+
+        var effectiveCurrentOrder = d.Status == PayrollDepartmentStatus.Approved
+            ? int.MaxValue
+            : (currentStep?.StepOrder ?? d.CurrentWorkflowStepOrder ?? (isEditableState ? -1 : 0));
+
+        var trail = allSteps.Select(s =>
+        {
+            string state;
+            if (!s.IsEnabled)
+                state = "skipped";
+            else if (d.Status == PayrollDepartmentStatus.Approved)
+                state = "completed";
+            else if (currentStep != null && s.StepKey.Equals(currentStep.StepKey, StringComparison.OrdinalIgnoreCase))
+                state = "current";
+            else if (effectiveCurrentOrder >= 0 && s.StepOrder < effectiveCurrentOrder)
+                state = "completed";
+            else
+                state = "upcoming";
+
+            return new PayrollWorkflowStepStatusDto
+            {
+                StepKey = s.StepKey,
+                Title = s.Title,
+                StepOrder = s.StepOrder,
+                IsEnabled = s.IsEnabled,
+                State = state
+            };
+        }).ToList();
+
         return new PayrollDepartmentEntryDto
         {
             Id = d.Id,
@@ -1176,6 +1492,14 @@ public class PayrollCycleService : IPayrollCycleService
             TotalOvertimeAmount = items.Sum(i => i.GetEffectiveOvertimeAmount()),
             TotalWelfareAmount = items.Sum(i => i.GetEffectiveWelfareAmount()),
             TotalBonusAmount = items.Sum(i => i.AdjustedBonusAmount ?? i.BaseBonusAmount ?? 0),
+            CurrentWorkflowStepKey = currentStep?.StepKey ?? d.CurrentWorkflowStepKey,
+            CurrentWorkflowStepTitle = currentStep?.Title,
+            CurrentWorkflowStepOrder = currentStep?.StepOrder ?? d.CurrentWorkflowStepOrder,
+            NextWorkflowStepKey = nextStep?.StepKey,
+            NextWorkflowStepTitle = nextStep?.Title,
+            CanCurrentUserReview = canReview,
+            WorkflowTrail = trail,
+            ValidationRules = PayrollValidationRulesService.MapToDto(activeRules),
             Items = items.Select(i =>
             {
                 empLookup.TryGetValue(i.PersonnelNumber.Trim(), out var emp);
@@ -1203,7 +1527,7 @@ public class PayrollCycleService : IPayrollCycleService
                     IsLaborPosition = i.IsLaborPosition,
                     PositionTier = i.PositionTier,
                     PositionTierDisplayName = PositionTier.GetDisplayName(i.PositionTier),
-                    MaxOvertimeLimit = i.MaxOvertimeLimit ?? (i.IsLaborPosition ? PayrollBusinessRules.MaxOvertimeHoursLabor : PayrollBusinessRules.MaxOvertimeHoursStandard),
+                    MaxOvertimeLimit = i.IsLaborPosition ? activeRules.MaxOvertimeHoursLabor : activeRules.MaxOvertimeHoursStandard,
                     MaxBonusLimit = i.MaxBonusLimit,
                     OfficerNotes = i.OfficerNotes,
                     IsExcluded = i.IsExcluded

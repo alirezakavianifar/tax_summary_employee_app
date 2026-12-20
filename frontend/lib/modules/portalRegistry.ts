@@ -21,6 +21,8 @@ import {
   UploadCloud,
   Database,
   Receipt,
+  GitFork,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { BasePortalModule, PortalAction } from '@/types/portal'
 
@@ -124,6 +126,22 @@ export class CollaborativePayrollModule extends BasePortalModule {
       href: '/payroll/history',
       description: 'مشاهده سوابق خروجی‌های دوره‌های پیشین',
       icon: History,
+      variant: 'outline',
+    },
+    {
+      id: 'payroll-workflow-settings',
+      title: 'تنظیمات گردش کار و درخت نقش‌ها',
+      href: '/admin/payroll-workflow',
+      description: 'پیکربندی سلسله‌مراتب نقش‌ها و تعیین دریافت‌کنندگان لیست',
+      icon: GitFork,
+      variant: 'outline',
+    },
+    {
+      id: 'payroll-rules-settings',
+      title: 'قوانین و محدودیت‌های اعتبارسنجی',
+      href: '/admin/payroll-rules',
+      description: 'تنظیم پویای سقف‌ها و حداقل‌های ساعت اضافه کار و رفاهی',
+      icon: SlidersHorizontal,
       variant: 'outline',
     },
   ]

@@ -11,6 +11,10 @@ import {
   CYCLE_STATUS_LABELS,
   type PayrollCycleSummaryDto,
 } from '@/lib/api/payrollCycles'
+import {
+  PayrollFreshnessBadges,
+  formatRelativeAgeFa,
+} from '@/components/payroll/PayrollFreshnessBadge'
 import { PROCESS_TYPE_LABELS } from '@/lib/api/payroll'
 import ShamsiDatePicker from '@/components/ShamsiDatePicker'
 import { PERSIAN_MONTH_NAMES, getTodayJalali, toPersianDigits } from '@/lib/jalali'
@@ -41,6 +45,7 @@ import {
   BarChart3,
   Layers,
   ArrowUpDown,
+  Archive,
 } from 'lucide-react'
 
 function formatNumber(v: number | null | undefined): string {
@@ -77,6 +82,7 @@ export default function PayrollCyclesPage() {
   const [filterMonth, setFilterMonth] = useState<string>('ALL')
   const [filterProcessType, setFilterProcessType] = useState<string>('ALL')
   const [filterStatus, setFilterStatus] = useState<string>('ALL')
+  const [activeTab, setActiveTab] = useState<'active' | 'archive'>('active')
   const [sortBy, setSortBy] = useState<'createdAt' | 'fiscalPeriod' | 'title' | 'cycleCode'>('createdAt')
   const [sortDescending, setSortDescending] = useState(true)
 
@@ -176,10 +182,26 @@ export default function PayrollCyclesPage() {
     return Array.from(years).sort((a, b) => b - a)
   }, [visibleCycles, currentJalali.jy])
 
-  // Filtered & Sorted Cycles list
+  // Split cycles into Active (newest/draft) vs Archive (بایگانی: finalized/archived/superseded)
+  const isCycleArchived = (c: PayrollCycleSummaryDto) =>
+    c.status === 'Finalized' || c.status === 'Archived' || (!c.isNewest && c.status !== 'Draft')
+
+  const activeCycleCount = useMemo(
+    () => visibleCycles.filter((c) => !isCycleArchived(c)).length,
+    [visibleCycles]
+  )
+  const archivedCycleCount = useMemo(
+    () => visibleCycles.filter((c) => isCycleArchived(c)).length,
+    [visibleCycles]
+  )
+
+  // Filtered & Sorted Cycles list (scoped to current tab)
   const filteredCycles = useMemo(() => {
     return visibleCycles
       .filter((c) => {
+        const archived = isCycleArchived(c)
+        if (activeTab === 'active' && archived) return false
+        if (activeTab === 'archive' && !archived) return false
         if (searchQuery.trim()) {
           const q = searchQuery.trim().toLowerCase()
           const matchTitle = c.title?.toLowerCase().includes(q)
@@ -214,7 +236,7 @@ export default function PayrollCyclesPage() {
         }
         return sortDescending ? -comparison : comparison
       })
-  }, [visibleCycles, searchQuery, filterYear, filterMonth, filterProcessType, filterStatus, sortBy, sortDescending])
+  }, [visibleCycles, activeTab, searchQuery, filterYear, filterMonth, filterProcessType, filterStatus, sortBy, sortDescending])
 
   const isFilterActive =
     searchQuery.trim() !== '' ||
@@ -535,6 +557,60 @@ export default function PayrollCyclesPage() {
           </div>
         </div>
 
+        {/* Two-Tab Switcher: Active vs بایگانی */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+          <div className="inline-flex rounded-xl border border-gray-200 bg-white p-1 shadow-2xs gap-1 w-fit">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('active')
+                if (filterStatus === 'Finalized') setFilterStatus('ALL')
+              }}
+              className={`px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
+                activeTab === 'active'
+                  ? 'bg-primary-600 text-white shadow-xs'
+                  : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>دوره‌های جدید و فعال</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                  activeTab === 'active' ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-800'
+                }`}
+              >
+                {formatNumber(activeCycleCount)}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('archive')}
+              className={`px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
+                activeTab === 'archive'
+                  ? 'bg-slate-700 text-white shadow-xs'
+                  : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+              }`}
+            >
+              <Archive className="w-3.5 h-3.5" />
+              <span>بایگانی دوره‌های قبلی</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                  activeTab === 'archive' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'
+                }`}
+              >
+                {formatNumber(archivedCycleCount)}
+              </span>
+            </button>
+          </div>
+
+          {activeTab === 'archive' && (
+            <div className="px-3.5 py-2 rounded-xl bg-gray-100 border border-gray-200 text-gray-600 text-xs flex items-center gap-2 font-medium">
+              <Archive className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+              <span>این بخش صرفاً شامل دوره‌های قبلی، تکمیل‌شده یا بایگانی‌شده است.</span>
+            </div>
+          )}
+        </div>
+
         {/* Search & Filter Toolbar */}
         <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs mb-6">
           <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
@@ -608,7 +684,11 @@ export default function PayrollCyclesPage() {
               {/* Status Filter */}
               <select
                 value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setFilterStatus(val)
+                  if (val === 'Finalized') setActiveTab('archive')
+                }}
                 className="border border-gray-300 rounded-lg px-2.5 py-2 text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none cursor-pointer"
                 title="وضعیت دوره"
               >
@@ -735,14 +815,33 @@ export default function PayrollCyclesPage() {
 
               const displayCode = cycle.cycleCode || 'PAY-LEGACY'
               const isCopied = copiedCode === displayCode
+              const isFinalized = cycle.status === 'Finalized' || cycle.status === 'Archived'
 
               return (
                 <div
                   key={cycle.id}
                   onClick={() => router.push(`/payroll/cycles/${cycle.id}`)}
-                  className="bg-white rounded-xl border border-gray-200 hover:border-primary-400 hover:shadow-md transition-all cursor-pointer p-5 flex flex-col justify-between group"
+                  className={`rounded-xl transition-all cursor-pointer p-5 flex flex-col justify-between group border ${
+                    isFinalized
+                      ? 'bg-gray-50/70 border-gray-200 opacity-85 hover:opacity-100 hover:border-gray-300'
+                      : cycle.isNewest
+                      ? 'bg-white border-primary-400 ring-2 ring-primary-500/25 shadow-md hover:shadow-lg'
+                      : 'bg-white border-gray-200 hover:border-primary-400 hover:shadow-md'
+                  }`}
                 >
                   <div>
+                    {/* Freshness indicator strip */}
+                    {(cycle.isNewest || cycle.isRecent || isFinalized || (cycle.pendingActionCount ?? 0) > 0) && (
+                      <div className="mb-2.5">
+                        <PayrollFreshnessBadges
+                          isNewest={cycle.isNewest}
+                          isRecent={cycle.isRecent}
+                          isFinalized={isFinalized}
+                          pendingActionCount={cycle.pendingActionCount}
+                        />
+                      </div>
+                    )}
+
                     {/* Header */}
                     <div className="flex justify-between items-start gap-2 mb-3">
                       <div className="flex-1 min-w-0">
@@ -787,7 +886,10 @@ export default function PayrollCyclesPage() {
                       </div>
                       <div className="flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5 text-gray-400" />
-                        <span>تاریخ ثبت: {new Date(cycle.createdAt).toLocaleDateString('fa-IR')}</span>
+                        <span>
+                          تاریخ ثبت: {new Date(cycle.createdAt).toLocaleDateString('fa-IR')}{' '}
+                          <span className="text-gray-400">({formatRelativeAgeFa(cycle.createdAt)})</span>
+                        </span>
                         {cycle.createdByUsername && (
                           <span className="text-gray-400">({cycle.createdByUsername})</span>
                         )}

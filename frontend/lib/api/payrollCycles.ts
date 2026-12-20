@@ -18,6 +18,9 @@ export interface PayrollCycleSummaryDto {
   totalOvertimeAmount: number
   totalWelfareAmount: number
   totalBonusAmount: number
+  isNewest?: boolean
+  isRecent?: boolean
+  pendingActionCount?: number
 }
 
 export interface PayrollCycleFilters {
@@ -53,6 +56,19 @@ export interface PayrollDepartmentEntrySummaryDto {
   approvedAt?: string | null
   rejectionReason?: string | null
   notes?: string | null
+  cycleTitle?: string
+  cycleCode?: string
+  processType?: string
+  fiscalYear?: number
+  fiscalMonth?: number
+  cycleStatus?: string
+  cycleDeadline?: string | null
+  cycleCreatedAt?: string | null
+  currentWorkflowStepKey?: string | null
+  currentWorkflowStepTitle?: string | null
+  isNewest?: boolean
+  isRecent?: boolean
+  isActionRequired?: boolean
 }
 
 export interface PayrollCycleDetailDto {
@@ -125,6 +141,31 @@ export interface PayrollDepartmentEntryDto {
   totalOvertimeAmount: number
   totalWelfareAmount: number
   totalBonusAmount: number
+  currentWorkflowStepKey?: string | null
+  currentWorkflowStepTitle?: string | null
+  currentWorkflowStepOrder?: number | null
+  nextWorkflowStepKey?: string | null
+  nextWorkflowStepTitle?: string | null
+  canCurrentUserReview?: boolean
+  workflowTrail?: Array<{
+    stepKey: string
+    title: string
+    stepOrder: number
+    isEnabled: boolean
+    state: 'completed' | 'current' | 'skipped' | 'upcoming'
+  }>
+  validationRules?: {
+    id?: string
+    maxOvertimeHoursStandard: number
+    maxOvertimeHoursLabor: number
+    enableMinOvertimeThreshold: boolean
+    minOvertimeHoursThreshold: number
+    requireIntegerOvertime: boolean
+    maxWelfarePercentage: number
+    enableMinWelfareThreshold: boolean
+    minWelfarePercentageThreshold: number
+    updatedAt?: string
+  } | null
   items: PayrollEmployeeItemDto[]
 }
 

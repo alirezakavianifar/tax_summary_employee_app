@@ -106,32 +106,41 @@ public class PayrollEmployeeItem
         string? officerNotes,
         bool isExcluded,
         bool isRatedProcess,
-        double? adjustedBonusAmount = null)
+        double? adjustedBonusAmount = null,
+        PayrollValidationRules? rules = null)
     {
-        // 1. Validation for Welfare Rate (Max 100%, disallowed 1 through 29)
+        var maxWelfare = rules?.MaxWelfarePercentage ?? PayrollBusinessRules.MaxWelfarePercentage;
+        var maxOtStandard = rules?.MaxOvertimeHoursStandard ?? PayrollBusinessRules.MaxOvertimeHoursStandard;
+        var maxOtLabor = rules?.MaxOvertimeHoursLabor ?? PayrollBusinessRules.MaxOvertimeHoursLabor;
+
+        // 1. Validation for Welfare Rate
         if (adjustedWelfareRate.HasValue)
         {
-            if (adjustedWelfareRate.Value < 0 || adjustedWelfareRate.Value > PayrollBusinessRules.MaxWelfarePercentage)
+            if (adjustedWelfareRate.Value < 0 || adjustedWelfareRate.Value > maxWelfare)
             {
                 throw new ArgumentException(
-                    $"حداکثر درصد رفاهی مجاز {PayrollBusinessRules.MaxWelfarePercentage}٪ می‌باشد. مقدار وارد شده: {adjustedWelfareRate.Value}٪",
+                    $"حداکثر درصد رفاهی مجاز {maxWelfare}٪ می‌باشد. مقدار وارد شده: {adjustedWelfareRate.Value}٪",
                     nameof(adjustedWelfareRate));
             }
 
-            if (adjustedWelfareRate.Value > 0 && adjustedWelfareRate.Value < PayrollBusinessRules.MinWelfarePercentageThreshold)
+            if (rules?.EnableMinWelfareThreshold == true &&
+                adjustedWelfareRate.Value > 0 &&
+                adjustedWelfareRate.Value < rules.MinWelfarePercentageThreshold)
             {
                 throw new ArgumentException(
-                    $"درصد رفاهی نمی‌تواند بین ۱ تا ۲۹ باشد. مقدار مجاز صفر یا حداقل {PayrollBusinessRules.MinWelfarePercentageThreshold}٪ می‌باشد. مقدار وارد شده: {adjustedWelfareRate.Value}٪",
+                    $"درصد رفاهی نمی‌تواند بین ۱ تا {rules.MinWelfarePercentageThreshold - 1} باشد. مقدار مجاز صفر یا حداقل {rules.MinWelfarePercentageThreshold}٪ می‌باشد. مقدار وارد شده: {adjustedWelfareRate.Value}٪",
                     nameof(adjustedWelfareRate));
             }
         }
 
-        // 2. Validation for Overtime (Max 120h for labor, 175h for standard, disallowed 1 through 29)
+        // 2. Validation for Overtime
         if (adjustedOvertimeRate.HasValue)
         {
-            var maxAllowedOvertime = MaxOvertimeLimit ?? (IsLaborPosition
-                ? PayrollBusinessRules.MaxOvertimeHoursLabor
-                : PayrollBusinessRules.MaxOvertimeHoursStandard);
+            var maxAllowedOvertime = IsLaborPosition ? maxOtLabor : maxOtStandard;
+            if (rules == null && MaxOvertimeLimit.HasValue)
+            {
+                maxAllowedOvertime = MaxOvertimeLimit.Value;
+            }
 
             if (adjustedOvertimeRate.Value < 0 || adjustedOvertimeRate.Value > maxAllowedOvertime)
             {
@@ -141,10 +150,20 @@ public class PayrollEmployeeItem
                     nameof(adjustedOvertimeRate));
             }
 
-            if (adjustedOvertimeRate.Value > 0 && adjustedOvertimeRate.Value < PayrollBusinessRules.MinOvertimeHoursThreshold)
+            if (rules?.RequireIntegerOvertime == true &&
+                Math.Abs(adjustedOvertimeRate.Value - Math.Truncate(adjustedOvertimeRate.Value)) > 1e-9)
             {
                 throw new ArgumentException(
-                    $"ساعت اضافه کار نمی‌تواند بین ۱ تا ۲۹ باشد. مقدار مجاز صفر یا حداقل {PayrollBusinessRules.MinOvertimeHoursThreshold} ساعت می‌باشد. مقدار وارد شده: {adjustedOvertimeRate.Value}",
+                    $"ساعت اضافه کار باید عدد صحیح باشد. مقدار وارد شده: {adjustedOvertimeRate.Value}",
+                    nameof(adjustedOvertimeRate));
+            }
+
+            if (rules?.EnableMinOvertimeThreshold == true &&
+                adjustedOvertimeRate.Value > 0 &&
+                adjustedOvertimeRate.Value < rules.MinOvertimeHoursThreshold)
+            {
+                throw new ArgumentException(
+                    $"ساعت اضافه کار نمی‌تواند بین ۱ تا {rules.MinOvertimeHoursThreshold - 1} باشد. مقدار مجاز صفر یا حداقل {rules.MinOvertimeHoursThreshold} ساعت می‌باشد. مقدار وارد شده: {adjustedOvertimeRate.Value}",
                     nameof(adjustedOvertimeRate));
             }
         }

@@ -26,6 +26,9 @@ public class PayrollDepartmentEntryConfiguration : IEntityTypeConfiguration<Payr
         builder.Property(d => d.Notes)
             .HasMaxLength(1000);
 
+        builder.Property(d => d.CurrentWorkflowStepKey)
+            .HasMaxLength(64);
+
         builder.HasOne(d => d.SubmittedBy)
             .WithMany()
             .HasForeignKey(d => d.SubmittedByUserId)

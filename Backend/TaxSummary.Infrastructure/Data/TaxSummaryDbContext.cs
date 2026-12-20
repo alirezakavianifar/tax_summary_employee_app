@@ -23,6 +23,9 @@ public class TaxSummaryDbContext : DbContext
     public DbSet<PayrollRun> PayrollRuns => Set<PayrollRun>();
     public DbSet<PayrollCycle> PayrollCycles => Set<PayrollCycle>();
     public DbSet<PayrollDepartmentEntry> PayrollDepartmentEntries => Set<PayrollDepartmentEntry>();
+    public DbSet<PayrollWorkflowStep> PayrollWorkflowSteps => Set<PayrollWorkflowStep>();
+    public DbSet<PayrollDepartmentApprovalAction> PayrollDepartmentApprovalActions => Set<PayrollDepartmentApprovalAction>();
+    public DbSet<PayrollValidationRules> PayrollValidationRules => Set<PayrollValidationRules>();
     public DbSet<PayrollEmployeeItem> PayrollEmployeeItems => Set<PayrollEmployeeItem>();
     public DbSet<Office> Offices => Set<Office>();
     public DbSet<UserOffice> UserOffices => Set<UserOffice>();

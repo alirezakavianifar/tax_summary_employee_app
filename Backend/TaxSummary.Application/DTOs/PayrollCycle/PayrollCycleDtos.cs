@@ -19,6 +19,11 @@ public class PayrollCycleSummaryDto
     public double TotalOvertimeAmount { get; set; }
     public double TotalWelfareAmount { get; set; }
     public double TotalBonusAmount { get; set; }
+
+    // Freshness & actionability indicators
+    public bool IsNewest { get; set; }
+    public bool IsRecent { get; set; }
+    public int PendingActionCount { get; set; }
 }
 
 public class PayrollCycleDetailDto
@@ -74,6 +79,21 @@ public class PayrollDepartmentEntrySummaryDto
     public DateTime? ApprovedAt { get; set; }
     public string? RejectionReason { get; set; }
     public string? Notes { get; set; }
+
+    // Cycle context & freshness indicators
+    public string CycleTitle { get; set; } = string.Empty;
+    public string CycleCode { get; set; } = string.Empty;
+    public string ProcessType { get; set; } = string.Empty;
+    public int FiscalYear { get; set; }
+    public int FiscalMonth { get; set; }
+    public string CycleStatus { get; set; } = string.Empty;
+    public DateTime? CycleDeadline { get; set; }
+    public DateTime? CycleCreatedAt { get; set; }
+    public string? CurrentWorkflowStepKey { get; set; }
+    public string? CurrentWorkflowStepTitle { get; set; }
+    public bool IsNewest { get; set; }
+    public bool IsRecent { get; set; }
+    public bool IsActionRequired { get; set; }
 }
 
 public class PayrollDepartmentEntryDto
@@ -104,6 +124,17 @@ public class PayrollDepartmentEntryDto
     public double TotalOvertimeAmount { get; set; }
     public double TotalWelfareAmount { get; set; }
     public double TotalBonusAmount { get; set; }
+
+    // Dynamic role-tree workflow metadata
+    public string? CurrentWorkflowStepKey { get; set; }
+    public string? CurrentWorkflowStepTitle { get; set; }
+    public int? CurrentWorkflowStepOrder { get; set; }
+    public string? NextWorkflowStepKey { get; set; }
+    public string? NextWorkflowStepTitle { get; set; }
+    public bool CanCurrentUserReview { get; set; }
+    public List<PayrollWorkflowStepStatusDto> WorkflowTrail { get; set; } = new();
+    public PayrollValidationRulesDto? ValidationRules { get; set; }
+
     public List<PayrollEmployeeItemDto> Items { get; set; } = new();
 }
 

@@ -32,6 +32,10 @@ public class PayrollDepartmentEntry
     public string? RejectionReason { get; private set; }
     public string? Notes { get; private set; }
 
+    // Dynamic workflow routing state (nullable for backward compatibility)
+    public string? CurrentWorkflowStepKey { get; private set; }
+    public int? CurrentWorkflowStepOrder { get; private set; }
+
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
 
@@ -41,6 +45,7 @@ public class PayrollDepartmentEntry
     public User? DeputyApprovedBy { get; private set; }
     public User? ApprovedBy { get; private set; }
     public ICollection<PayrollEmployeeItem> Items { get; private set; } = new List<PayrollEmployeeItem>();
+    public ICollection<PayrollDepartmentApprovalAction> ApprovalActions { get; private set; } = new List<PayrollDepartmentApprovalAction>();
 
     private PayrollDepartmentEntry() { }
 
@@ -116,6 +121,22 @@ public class PayrollDepartmentEntry
         UpdatedAt = DateTime.UtcNow;
     }
 
+    public void RouteToStep(string stepKey, int stepOrder, string legacyStatus)
+    {
+        CurrentWorkflowStepKey = stepKey;
+        CurrentWorkflowStepOrder = stepOrder;
+        Status = legacyStatus;
+        RejectionReason = null;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    public void ClearWorkflowStep()
+    {
+        CurrentWorkflowStepKey = null;
+        CurrentWorkflowStepOrder = null;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
     public void Reject(string reason)
     {
         if (string.IsNullOrWhiteSpace(reason))
@@ -127,6 +148,8 @@ public class PayrollDepartmentEntry
         DeputyApprovedAt = null;
         ApprovedByUserId = null;
         ApprovedAt = null;
+        CurrentWorkflowStepKey = null;
+        CurrentWorkflowStepOrder = null;
         UpdatedAt = DateTime.UtcNow;
     }
 

@@ -63,6 +63,8 @@ public static class DbInitializer
 
         // Seed Tax Refund Workflow Steps
         await SeedRefundWorkflowStepsAsync(context);
+        await SeedPayrollWorkflowStepsAsync(context);
+        await SeedPayrollValidationRulesAsync(context);
 
         // Seed and synchronize Offices and UserOffices
         await SeedOfficesAndUserOfficesAsync(context);
@@ -957,6 +959,122 @@ public static class DbInitializer
         }
 
         await context.SaveChangesAsync();
+    }
+
+    private static async Task SeedPayrollWorkflowStepsAsync(TaxSummaryDbContext context)
+    {
+        if (!context.Database.IsInMemory())
+        {
+            await context.Database.ExecuteSqlRawAsync(@"
+                CREATE TABLE IF NOT EXISTS PayrollWorkflowSteps (
+                    Id TEXT PRIMARY KEY NOT NULL,
+                    StepKey TEXT NOT NULL,
+                    Title TEXT NOT NULL,
+                    Description TEXT NULL,
+                    StepOrder INTEGER NOT NULL,
+                    IsEnabled INTEGER NOT NULL,
+                    IsMandatory INTEGER NOT NULL,
+                    AllowedRoles TEXT NOT NULL,
+                    UpdatedByUserId TEXT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS IX_PayrollWorkflowSteps_StepKey ON PayrollWorkflowSteps (StepKey);
+                CREATE INDEX IF NOT EXISTS IX_PayrollWorkflowSteps_StepOrder ON PayrollWorkflowSteps (StepOrder);
+
+                CREATE TABLE IF NOT EXISTS PayrollDepartmentApprovalActions (
+                    Id TEXT PRIMARY KEY NOT NULL,
+                    PayrollDepartmentEntryId TEXT NOT NULL,
+                    ActionType TEXT NOT NULL,
+                    FromStepKey TEXT NULL,
+                    ToStepKey TEXT NULL,
+                    PerformedByUserId TEXT NULL,
+                    PerformedByRole TEXT NULL,
+                    Notes TEXT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    FOREIGN KEY (PayrollDepartmentEntryId) REFERENCES PayrollDepartmentEntries (Id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS IX_PayrollDepartmentApprovalActions_EntryId ON PayrollDepartmentApprovalActions (PayrollDepartmentEntryId);
+            ");
+
+            // Ensure nullable columns exist on existing PayrollDepartmentEntries table
+            var conn = context.Database.GetDbConnection();
+            var wasOpen = conn.State == System.Data.ConnectionState.Open;
+            if (!wasOpen) await conn.OpenAsync();
+            try
+            {
+                var existingCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                using (var cmd = conn.CreateCommand())
+                {
+                    cmd.CommandText = "PRAGMA table_info('PayrollDepartmentEntries');";
+                    using var reader = await cmd.ExecuteReaderAsync();
+                    while (await reader.ReadAsync())
+                    {
+                        existingCols.Add(reader.GetString(1));
+                    }
+                }
+
+                if (!existingCols.Contains("CurrentWorkflowStepKey"))
+                {
+                    using var alter = conn.CreateCommand();
+                    alter.CommandText = "ALTER TABLE PayrollDepartmentEntries ADD COLUMN CurrentWorkflowStepKey TEXT NULL;";
+                    await alter.ExecuteNonQueryAsync();
+                }
+
+                if (!existingCols.Contains("CurrentWorkflowStepOrder"))
+                {
+                    using var alter = conn.CreateCommand();
+                    alter.CommandText = "ALTER TABLE PayrollDepartmentEntries ADD COLUMN CurrentWorkflowStepOrder INTEGER NULL;";
+                    await alter.ExecuteNonQueryAsync();
+                }
+            }
+            finally
+            {
+                if (!wasOpen) await conn.CloseAsync();
+            }
+        }
+
+        var defaults = TaxSummary.Domain.Common.DefaultPayrollWorkflowSteps.GetDefaults();
+        foreach (var def in defaults)
+        {
+            var existing = await context.PayrollWorkflowSteps
+                .FirstOrDefaultAsync(s => s.StepKey == def.StepKey);
+            if (existing == null)
+            {
+                await context.PayrollWorkflowSteps.AddAsync(def);
+            }
+        }
+
+        await context.SaveChangesAsync();
+    }
+
+    private static async Task SeedPayrollValidationRulesAsync(TaxSummaryDbContext context)
+    {
+        if (!context.Database.IsInMemory())
+        {
+            await context.Database.ExecuteSqlRawAsync(@"
+                CREATE TABLE IF NOT EXISTS PayrollValidationRules (
+                    Id TEXT PRIMARY KEY NOT NULL,
+                    MaxOvertimeHoursStandard REAL NOT NULL,
+                    MaxOvertimeHoursLabor REAL NOT NULL,
+                    EnableMinOvertimeThreshold INTEGER NOT NULL,
+                    MinOvertimeHoursThreshold REAL NOT NULL,
+                    RequireIntegerOvertime INTEGER NOT NULL,
+                    MaxWelfarePercentage REAL NOT NULL,
+                    EnableMinWelfareThreshold INTEGER NOT NULL,
+                    MinWelfarePercentageThreshold REAL NOT NULL,
+                    UpdatedByUserId TEXT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NOT NULL
+                );
+            ");
+        }
+
+        if (!await context.PayrollValidationRules.AnyAsync())
+        {
+            await context.PayrollValidationRules.AddAsync(PayrollValidationRules.CreateDefault());
+            await context.SaveChangesAsync();
+        }
     }
 
     private static async Task SyncEmployeePhotosFromDiskAsync(TaxSummaryDbContext context)

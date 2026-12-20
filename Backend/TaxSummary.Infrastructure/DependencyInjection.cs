@@ -106,6 +106,8 @@ public static class DependencyInjection
         // Register Refund Workflow Settings Services
         services.AddScoped<IRefundWorkflowSettingsRepository, RefundWorkflowSettingsRepository>();
         services.AddScoped<IRefundWorkflowSettingsService, RefundWorkflowSettingsService>();
+        services.AddScoped<IPayrollWorkflowSettingsService, PayrollWorkflowSettingsService>();
+        services.AddScoped<IPayrollValidationRulesService, PayrollValidationRulesService>();
 
         // Register Personnel & User Excel Import Service
         services.AddScoped<IPersonnelImportService, PersonnelImportService>();

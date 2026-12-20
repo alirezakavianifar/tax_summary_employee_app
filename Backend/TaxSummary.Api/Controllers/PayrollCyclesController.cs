@@ -215,7 +215,7 @@ public class PayrollCyclesController : ControllerBase
     /// Review (Approve or Reject) department entry
     /// </summary>
     [HttpPost("departments/{departmentEntryId:guid}/review")]
-    [Authorize(Roles = "Admin,Manager,OfficeHead,GroupHead,Expert")]
+    [Authorize]
     [ProducesResponseType(typeof(PayrollDepartmentEntryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PayrollDepartmentEntryDto>> ReviewDepartment(
