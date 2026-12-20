@@ -45,25 +45,23 @@ public class TaxStatementExcelParser
 
         try
         {
-            List<List<string>> aoa;
             var ext = Path.GetExtension(fileName).ToLowerInvariant();
 
             if (ext == ".csv")
             {
                 using var reader = new StreamReader(workStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
                 var text = await reader.ReadToEndAsync(ct);
-                aoa = ParseCsv(text);
-            }
-            else if (ext == ".xlsx")
-            {
-                aoa = ReadXlsxAsArrayOfArrays(workStream);
-            }
-            else
-            {
-                throw new InvalidOperationException("فرمت فایل اکسل/CSV پشتیبانی نمی‌شود. صرفاً فایل‌های xlsx و csv مجاز هستند.");
+                var csvRows = ParseCsv(text);
+                return MapRowsToResults(csvRows, splitByTaxpayer);
             }
 
-            return MapArrayToResults(aoa, splitByTaxpayer);
+            if (ext == ".xlsx")
+            {
+                var xlsxRows = StreamXlsxRows(workStream);
+                return MapRowsToResults(xlsxRows, splitByTaxpayer);
+            }
+
+            throw new InvalidOperationException("فرمت فایل اکسل/CSV پشتیبانی نمی‌شود. صرفاً فایل‌های xlsx و csv مجاز هستند.");
         }
         finally
         {
@@ -72,7 +70,7 @@ public class TaxStatementExcelParser
         }
     }
 
-    private static List<List<string>> ReadXlsxAsArrayOfArrays(Stream stream)
+    private static IEnumerable<object?[]> StreamXlsxRows(Stream stream)
     {
         stream.Position = 0;
         var sheets = MiniExcel.GetSheetNames(stream).ToList();
@@ -80,27 +78,22 @@ public class TaxStatementExcelParser
             throw new InvalidOperationException("هیچ برگه کاری (Worksheet) در فایل اکسل یافت نشد.");
 
         stream.Position = 0;
-        var rawRows = stream.Query(sheetName: sheets[0], useHeaderRow: false).ToList();
-        var aoa = new List<List<string>>(rawRows.Count);
-
-        foreach (var rowObj in rawRows)
+        foreach (var rowObj in stream.Query(sheetName: sheets[0], useHeaderRow: false))
         {
             if (rowObj is not IDictionary<string, object> dict) continue;
-            var rowList = new List<string>(dict.Count);
+            var arr = new object?[dict.Count];
+            int idx = 0;
             foreach (var kv in dict)
             {
-                rowList.Add(kv.Value?.ToString()?.Trim() ?? string.Empty);
+                arr[idx++] = kv.Value;
             }
-            aoa.Add(rowList);
+            yield return arr;
         }
-
-        return aoa;
     }
 
-    private static List<List<string>> ParseCsv(string text)
+    private static IEnumerable<object?[]> ParseCsv(string text)
     {
-        var aoa = new List<List<string>>();
-        var row = new List<string>();
+        var row = new List<object?>();
         var cell = new StringBuilder();
         bool inQuotes = false;
 
@@ -140,8 +133,8 @@ public class TaxStatementExcelParser
                 else if (c == '\n')
                 {
                     row.Add(cell.ToString());
-                    aoa.Add(row);
-                    row = new List<string>();
+                    yield return row.ToArray();
+                    row = new List<object?>();
                     cell.Clear();
                 }
                 else if (c != '\r')
@@ -154,30 +147,54 @@ public class TaxStatementExcelParser
         if (cell.Length > 0 || row.Count > 0)
         {
             row.Add(cell.ToString());
-            aoa.Add(row);
+            yield return row.ToArray();
         }
-
-        return aoa;
     }
 
-    private static List<ParsedStatementResult> MapArrayToResults(List<List<string>> aoa, bool splitByTaxpayer)
+    private static bool IsHeaderRow(List<string> normRow)
     {
-        if (aoa.Count == 0)
+        var hasDebtType = normRow.Contains("نوع بدهی") || normRow.Contains("نگاشت نوع بدهی");
+        var hasAmount = normRow.Contains("مبلغ") ||
+                        normRow.Contains("مبلغ قابل پرداخت") ||
+                        normRow.Contains("بدهکار") ||
+                        normRow.Contains("بدهکار (ریال)");
+        return hasDebtType && hasAmount;
+    }
+
+    private static List<ParsedStatementResult> MapRowsToResults(IEnumerable<object?[]> rowStream, bool splitByTaxpayer)
+    {
+        using var enumerator = rowStream.GetEnumerator();
+        if (!enumerator.MoveNext())
             throw new InvalidOperationException("فایل بارگذاری‌شده خالی است.");
 
-        int headerIdx = 0;
-        for (int i = 0; i < Math.Min(aoa.Count, 25); i++)
+        // Buffer up to 25 initial rows to detect the header row without loading the entire workbook.
+        var headBuffer = new List<object?[]> { enumerator.Current };
+        int headerIdx = -1;
+
+        var firstNorm = headBuffer[0].Select(v => TaxDebtCalculationEngine.Norm(v?.ToString())).ToList();
+        if (IsHeaderRow(firstNorm))
         {
-            var normRow = aoa[i].Select(TaxDebtCalculationEngine.Norm).ToList();
-            if (normRow.Contains("نوع بدهی") &&
-                (normRow.Contains("مبلغ") || normRow.Contains("بدهکار") || normRow.Contains("بدهکار (ریال)")))
+            headerIdx = 0;
+        }
+        else
+        {
+            while (headBuffer.Count < 25 && enumerator.MoveNext())
             {
-                headerIdx = i;
-                break;
+                var r = enumerator.Current;
+                headBuffer.Add(r);
+                var normRow = r.Select(v => TaxDebtCalculationEngine.Norm(v?.ToString())).ToList();
+                if (IsHeaderRow(normRow))
+                {
+                    headerIdx = headBuffer.Count - 1;
+                    break;
+                }
             }
         }
 
-        var hdr = aoa[headerIdx].Select(TaxDebtCalculationEngine.Norm).ToList();
+        if (headerIdx < 0)
+            headerIdx = 0;
+
+        var hdr = headBuffer[headerIdx].Select(v => TaxDebtCalculationEngine.Norm(v?.ToString())).ToList();
         int FindCol(params string[] names)
         {
             foreach (var n in names)
@@ -188,58 +205,76 @@ public class TaxStatementExcelParser
             return -1;
         }
 
-        int cDebtType = FindCol("نوع بدهی");
-        int cTxnType = FindCol("نوع تراکنش", "منشاء");
-        int cYear = FindCol("سال مالیاتی", "سال");
+        // Prioritize Persian mapped label columns ("نگاشت ...") over raw English code columns.
+        int cDebtType = FindCol("نگاشت نوع بدهی", "نوع بدهی");
+        int cTxnType = FindCol("نگاشت نوع تراکنش", "نوع تراکنش", "منشاء");
+        int cYear = FindCol("سال مالیاتی", "سال عملکرد", "سال");
         int cPeriod = FindCol("دوره زمانی", "دوره");
-        int cDesc = FindCol("شرح پرداخت", "مرجع مالیات", "توضیحات");
-        int cEntity = FindCol("موجودیت", "شعبه");
+        int cDesc = FindCol("شرح پرداخت", "مرجع مالیات", "توضیحات", "توضیح");
+        int cEntity = FindCol("موجودیت", "نگاشت موجودیت تراکنش", "شعبه", "موجودیت تراکنش", "کد شعبه");
         int cTxnId = FindCol("شناسه تراکنش");
-        int cDir = FindCol("شاخص بدهکاری/بستانکاری", "شاخص بدهکاری / بستانکاری", "ماهیت");
-        int cAmount = FindCol("مبلغ");
+        int cDir = FindCol(
+            "شاخص بدهکاری/بستانکاری",
+            "شاخص بدهکاری / بستانکاری",
+            "نگاشت بدهکاری یا بستانکاری",
+            "بدهکاری یا بستانکاری",
+            "ماهیت");
+        int cAmount = FindCol("مبلغ", "مبلغ قابل پرداخت");
         int cDebitCol = FindCol("بدهکار", "بدهکار (ریال)");
         int cCreditCol = FindCol("بستانکار", "بستانکار (ریال)");
         int cValueDate = FindCol("تاریخ ارزش", "تاریخ");
         int cApplyDate = FindCol("تاریخ اعمال");
-        int cSettleMark = FindCol("نشان تسویه");
+        int cSettleMark = FindCol("نشان تسویه", "نگاشت فلگ تسویه", "فلگ تسویه");
         int cSettleDate = FindCol("تاریخ تسویه");
-        int cNationalId = FindCol("شناسه ملی", "شماره ملی", "کد ملی", "شناسه ملی/شماره ملی", "تین سنیم مودی", "کد/شناسه ملی", "NationalId", "TaxpayerId");
+        int cNationalId = FindCol(
+            "شناسه ملی",
+            "شماره ملی",
+            "کد ملی",
+            "شناسه ملی/شماره ملی",
+            "تین سنیم مودی",
+            "کد/شناسه ملی",
+            "NationalId",
+            "TaxpayerId");
         int cEntityId = FindCol("شناسه موجودیت");
-        int cTaxpayerName = FindCol("نام مؤدی", "نام مودی", "نام شرکت", "نام شخص حقوقی", "TaxpayerName", "CompanyName");
-        int cTaxSource = FindCol("منبع مالیاتی", "نام منبع", "منبع", "TaxSource", "SourceName");
+        int cTaxpayerName = FindCol("نام مؤدی", "نام مودی", "نام کامل", "نام شرکت", "نام شخص حقوقی", "TaxpayerName", "CompanyName");
+        int cTaxSource = FindCol("منبع مالیاتی", "نگاشت منبع مالیات", "نام منبع", "منبع مالیات", "منبع", "TaxSource", "SourceName");
+        int cTaxOffice = FindCol("نام اداره امور سنیم", "نگاشت اداره تراکنش", "اداره امور مالیاتی");
 
         if (cAmount < 0 && cDebitCol < 0 && cCreditCol < 0)
-            throw new InvalidOperationException("ستون «مبلغ» (یا ستون‌های «بدهکار»/«بستانکار») در فایل پیدا نشد.");
+            throw new InvalidOperationException("ستون «مبلغ» / «مبلغ قابل پرداخت» (یا ستون‌های «بدهکار»/«بستانکار») در فایل پیدا نشد.");
 
-        string GetCell(List<string> r, int idx) =>
-            idx >= 0 && idx < r.Count && !string.IsNullOrWhiteSpace(r[idx]) && !string.Equals(r[idx].Trim(), "nan", StringComparison.OrdinalIgnoreCase)
-                ? r[idx].Trim()
-                : "-";
+        static object? GetRaw(object?[] r, int idx) =>
+            idx >= 0 && idx < r.Length ? r[idx] : null;
+
+        static string GetCell(object?[] r, int idx)
+        {
+            if (idx < 0 || idx >= r.Length || r[idx] == null) return "-";
+            var s = r[idx]!.ToString()?.Trim();
+            if (string.IsNullOrWhiteSpace(s) || string.Equals(s, "nan", StringComparison.OrdinalIgnoreCase))
+                return "-";
+            return s;
+        }
 
         var entries = new List<TaxStatementEntryDto>();
+        string? firstTaxOffice = null;
         int order = 1;
 
-        for (int i = headerIdx + 1; i < aoa.Count; i++)
+        void ProcessRow(object?[] r)
         {
-            var r = aoa[i];
             decimal amt = 0m;
             string dir = "debit";
 
             if (cAmount >= 0)
             {
-                amt = cAmount < r.Count ? TaxDebtCalculationEngine.ParseNum(r[cAmount]) : 0m;
-                if (amt == 0m) continue;
-
-                var dNorm = TaxDebtCalculationEngine.Norm(cDir >= 0 && cDir < r.Count ? r[cDir] : string.Empty);
-                if (dNorm.Contains("بدهکار", StringComparison.Ordinal)) dir = "debit";
-                else if (dNorm.Contains("بستانکار", StringComparison.Ordinal)) dir = "credit";
-                else dir = amt >= 0 ? "debit" : "credit";
+                amt = cAmount < r.Length ? TaxDebtCalculationEngine.ParseNum(r[cAmount]) : 0m;
+                if (amt == 0m) return;
+                dir = TaxDebtCalculationEngine.NormalizeDirection(GetCell(r, cDir), amt);
             }
             else
             {
-                var dr = cDebitCol >= 0 && cDebitCol < r.Count ? TaxDebtCalculationEngine.ParseNum(r[cDebitCol]) : 0m;
-                var cr = cCreditCol >= 0 && cCreditCol < r.Count ? TaxDebtCalculationEngine.ParseNum(r[cCreditCol]) : 0m;
-                if (dr == 0m && cr == 0m) continue;
+                var dr = cDebitCol >= 0 && cDebitCol < r.Length ? TaxDebtCalculationEngine.ParseNum(r[cDebitCol]) : 0m;
+                var cr = cCreditCol >= 0 && cCreditCol < r.Length ? TaxDebtCalculationEngine.ParseNum(r[cCreditCol]) : 0m;
+                if (dr == 0m && cr == 0m) return;
                 if (dr > 0m)
                 {
                     amt = dr;
@@ -279,6 +314,11 @@ public class TaxStatementExcelParser
 
             var rowName = cTaxpayerName >= 0 ? GetCell(r, cTaxpayerName) : "-";
             var rowSource = cTaxSource >= 0 ? GetCell(r, cTaxSource) : "-";
+            if (firstTaxOffice == null && cTaxOffice >= 0)
+            {
+                var office = GetCell(r, cTaxOffice);
+                if (office != "-") firstTaxOffice = office;
+            }
 
             entries.Add(new TaxStatementEntryDto
             {
@@ -290,10 +330,10 @@ public class TaxStatementExcelParser
                 Desc = desc,
                 Entity = GetCell(r, cEntity),
                 TxnId = GetCell(r, cTxnId),
-                ValueDate = TaxDebtCalculationEngine.ToEnglishDigits(GetCell(r, cValueDate)),
-                ApplyDate = TaxDebtCalculationEngine.ToEnglishDigits(GetCell(r, cApplyDate)),
+                ValueDate = TaxDebtCalculationEngine.NormalizeDateToJalali(GetRaw(r, cValueDate)),
+                ApplyDate = TaxDebtCalculationEngine.NormalizeDateToJalali(GetRaw(r, cApplyDate)),
                 SettleMark = GetCell(r, cSettleMark),
-                SettleDate = TaxDebtCalculationEngine.ToEnglishDigits(GetCell(r, cSettleDate)),
+                SettleDate = TaxDebtCalculationEngine.NormalizeDateToJalali(GetRaw(r, cSettleDate)),
                 Dir = dir,
                 Amount = amt,
                 Debit = effectiveDir == "debit" ? absAmt : 0m,
@@ -304,8 +344,27 @@ public class TaxStatementExcelParser
             });
         }
 
+        // Process any data rows that were already buffered after headerIdx
+        for (int i = headerIdx + 1; i < headBuffer.Count; i++)
+            ProcessRow(headBuffer[i]);
+
+        // Stream remaining rows directly from the enumerator
+        while (enumerator.MoveNext())
+            ProcessRow(enumerator.Current);
+
         if (entries.Count == 0)
             throw new InvalidOperationException("هیچ ردیف تراکنش معتبری در فایل یافت نشد.");
+
+        static string? ResolveDominantSource(IEnumerable<TaxStatementEntryDto> list)
+        {
+            var top = list
+                .Select(e => e.RowTaxSource)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .GroupBy(s => s!, StringComparer.Ordinal)
+                .OrderByDescending(g => g.Count())
+                .FirstOrDefault();
+            return top?.Key;
+        }
 
         var distinctNids = entries
             .Select(e => e.RowNationalId)
@@ -319,7 +378,7 @@ public class TaxStatementExcelParser
             var singleNid = distinctNids.FirstOrDefault();
             var singleName = entries.Select(e => e.RowTaxpayerName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))
                              ?? "پرونده مالیاتی بارگذاری‌شده";
-            var singleSource = entries.Select(e => e.RowTaxSource).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+            var singleSource = ResolveDominantSource(entries);
             if (singleNid != null)
             {
                 foreach (var e in entries) e.RowNationalId ??= singleNid;
@@ -332,7 +391,7 @@ public class TaxStatementExcelParser
                     NationalId: singleNid,
                     EconomicCode: null,
                     TaxSource: singleSource,
-                    TaxOffice: null,
+                    TaxOffice: firstTaxOffice,
                     Entries: entries,
                     Warnings: new List<string>())
             };
@@ -358,14 +417,14 @@ public class TaxStatementExcelParser
             var nid = key == "__UNASSIGNED__" ? null : key;
             var name = bucketEntries.Select(e => e.RowTaxpayerName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))
                        ?? (nid != null ? $"پرونده مؤدی ({nid})" : "پرونده مالیاتی (بدون شناسه)");
-            var src = bucketEntries.Select(e => e.RowTaxSource).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+            var src = ResolveDominantSource(bucketEntries);
 
             results.Add(new ParsedStatementResult(
                 TaxpayerName: name,
                 NationalId: nid,
                 EconomicCode: null,
                 TaxSource: src,
-                TaxOffice: null,
+                TaxOffice: firstTaxOffice,
                 Entries: bucketEntries,
                 Warnings: new List<string>()));
         }

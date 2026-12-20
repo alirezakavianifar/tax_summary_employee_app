@@ -29,24 +29,24 @@ public class TaxDebtAnalysisService : ITaxDebtAnalysisService
 
     private static readonly Dictionary<string, string[]> CanonicalSqlAliases = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["debtType"] = new[] { "نوع بدهی", "DebtType", "debt_type", "DebtTitle" },
-        ["txnType"] = new[] { "نوع تراکنش", "منشاء", "TxnType", "txn_type", "TransactionType", "Origin" },
-        ["year"] = new[] { "سال مالیاتی", "سال", "TaxYear", "FiscalYear", "Year", "tax_year" },
+        ["debtType"] = new[] { "نگاشت نوع بدهی", "نوع بدهی", "DebtType", "debt_type", "DebtTitle" },
+        ["txnType"] = new[] { "نگاشت نوع تراکنش", "نوع تراکنش", "منشاء", "TxnType", "txn_type", "TransactionType", "Origin" },
+        ["year"] = new[] { "سال مالیاتی", "سال عملکرد", "سال", "TaxYear", "FiscalYear", "Year", "tax_year" },
         ["period"] = new[] { "دوره زمانی", "دوره", "Period", "TaxPeriod", "period" },
-        ["amount"] = new[] { "مبلغ", "Amount", "amount", "TotalAmount" },
+        ["amount"] = new[] { "مبلغ", "مبلغ قابل پرداخت", "Amount", "amount", "TotalAmount" },
         ["debit"] = new[] { "بدهکار", "بدهکاری", "بدهکار (ریال)", "Debit", "debit", "DebitAmount" },
         ["credit"] = new[] { "بستانکار", "بستانکاری", "بستانکار (ریال)", "Credit", "credit", "CreditAmount" },
-        ["dir"] = new[] { "شاخص بدهکاری/بستانکاری", "شاخص بدهکاری / بستانکاری", "ماهیت", "Direction", "Dir", "Side" },
+        ["dir"] = new[] { "شاخص بدهکاری/بستانکاری", "شاخص بدهکاری / بستانکاری", "نگاشت بدهکاری یا بستانکاری", "بدهکاری یا بستانکاری", "ماهیت", "Direction", "Dir", "Side" },
         ["valueDate"] = new[] { "تاریخ ارزش", "تاریخ", "ValueDate", "value_date", "Date" },
         ["applyDate"] = new[] { "تاریخ اعمال", "ApplyDate", "apply_date" },
-        ["settleMark"] = new[] { "نشان تسویه", "SettleMark", "settle_mark", "IsSettled" },
+        ["settleMark"] = new[] { "نشان تسویه", "نگاشت فلگ تسویه", "فلگ تسویه", "SettleMark", "settle_mark", "IsSettled" },
         ["settleDate"] = new[] { "تاریخ تسویه", "SettleDate", "settle_date" },
-        ["desc"] = new[] { "شرح پرداخت", "مرجع مالیات", "توضیحات", "Description", "Desc", "PaymentDesc" },
-        ["entity"] = new[] { "موجودیت", "شعبه", "Entity", "Branch", "entity" },
+        ["desc"] = new[] { "شرح پرداخت", "مرجع مالیات", "توضیحات", "توضیح", "Description", "Desc", "PaymentDesc" },
+        ["entity"] = new[] { "موجودیت", "نگاشت موجودیت تراکنش", "شعبه", "موجودیت تراکنش", "کد شعبه", "Entity", "Branch", "entity" },
         ["txnId"] = new[] { "شناسه تراکنش", "TxnId", "TransactionId", "txn_id", "Id" },
-        ["taxpayerName"] = new[] { "نام مؤدی", "نام مودی", "نام شرکت", "نام شخص حقوقی", "TaxpayerName", "CompanyName" },
+        ["taxpayerName"] = new[] { "نام مؤدی", "نام مودی", "نام کامل", "نام شرکت", "نام شخص حقوقی", "TaxpayerName", "CompanyName" },
         ["nationalId"] = new[] { "شناسه ملی", "شماره ملی", "کد ملی", "تین سنیم مودی", "NationalId", "TaxpayerId" },
-        ["taxSource"] = new[] { "منبع مالیاتی", "نام منبع", "TaxSource", "SourceName" }
+        ["taxSource"] = new[] { "منبع مالیاتی", "نگاشت منبع مالیات", "نام منبع", "منبع مالیات", "TaxSource", "SourceName" }
     };
 
     public TaxDebtAnalysisService(
@@ -1102,13 +1102,7 @@ public class TaxDebtAnalysisService : ITaxDebtAnalysisService
                 amt = TaxDebtCalculationEngine.ParseNum(GetMappedRaw(row, "amount"));
                 if (amt == 0m) continue;
 
-                var dNorm = TaxDebtCalculationEngine.Norm(GetMapped(row, "dir"));
-                if (dNorm.Contains("بدهکار", StringComparison.Ordinal) || dNorm.Equals("debit", StringComparison.OrdinalIgnoreCase) || dNorm.Equals("dr", StringComparison.OrdinalIgnoreCase))
-                    dir = "debit";
-                else if (dNorm.Contains("بستانکار", StringComparison.Ordinal) || dNorm.Equals("credit", StringComparison.OrdinalIgnoreCase) || dNorm.Equals("cr", StringComparison.OrdinalIgnoreCase))
-                    dir = "credit";
-                else
-                    dir = amt >= 0m ? "debit" : "credit";
+                dir = TaxDebtCalculationEngine.NormalizeDirection(GetMapped(row, "dir"), amt);
             }
             else
             {
@@ -1150,10 +1144,10 @@ public class TaxDebtAnalysisService : ITaxDebtAnalysisService
                 Desc = OrDash(GetMapped(row, "desc")),
                 Entity = OrDash(GetMapped(row, "entity")),
                 TxnId = OrDash(GetMapped(row, "txnId")),
-                ValueDate = TaxDebtCalculationEngine.ToEnglishDigits(OrDash(GetMapped(row, "valueDate"))),
-                ApplyDate = TaxDebtCalculationEngine.ToEnglishDigits(OrDash(GetMapped(row, "applyDate"))),
+                ValueDate = TaxDebtCalculationEngine.NormalizeDateToJalali(GetMappedRaw(row, "valueDate")),
+                ApplyDate = TaxDebtCalculationEngine.NormalizeDateToJalali(GetMappedRaw(row, "applyDate")),
                 SettleMark = OrDash(GetMapped(row, "settleMark")),
-                SettleDate = TaxDebtCalculationEngine.ToEnglishDigits(OrDash(GetMapped(row, "settleDate"))),
+                SettleDate = TaxDebtCalculationEngine.NormalizeDateToJalali(GetMappedRaw(row, "settleDate")),
                 Dir = dir,
                 Amount = amt,
                 Debit = effDir == "debit" ? absAmt : 0m,

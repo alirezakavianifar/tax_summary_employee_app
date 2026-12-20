@@ -25,12 +25,14 @@ public class TaxDebtModuleTests
         _output = output;
     }
 
-    private static string FindSamplePath(string fileName)
+    private static string FindSamplePath(string fileName, string? subDir = "new_module")
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null)
         {
-            var candidate = Path.Combine(dir.FullName, "sample_data", "new_module", fileName);
+            var candidate = string.IsNullOrEmpty(subDir)
+                ? Path.Combine(dir.FullName, "sample_data", fileName)
+                : Path.Combine(dir.FullName, "sample_data", subDir, fileName);
             if (File.Exists(candidate)) return candidate;
             dir = dir.Parent;
         }
@@ -154,6 +156,61 @@ public class TaxDebtModuleTests
         pkg.Workbook.Worksheets.Count.Should().BeGreaterThanOrEqualTo(2);
         pkg.Workbook.Worksheets["خلاصه تجمیعی"].Should().NotBeNull();
         pkg.Workbook.Worksheets["ریز تراکنش‌ها"].Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Engine_ShouldNormalizeDatesDirectionsAndSettlementFlags()
+    {
+        TaxDebtCalculationEngine.NormalizeDateToJalali("1402/05/10").Should().Be("1402/05/10");
+        TaxDebtCalculationEngine.NormalizeDateToJalali("۱۴۰۳/۰۱/۰۵").Should().Be("1403/01/05");
+        TaxDebtCalculationEngine.NormalizeDateToJalali(new DateTime(2018, 12, 9)).Should().Be("1397/09/18");
+        TaxDebtCalculationEngine.NormalizeDateToJalali(43443d).Should().Be("1397/09/18");
+        TaxDebtCalculationEngine.NormalizeDateToJalali("12/09/2018 00:00:00").Should().Be("1397/09/18");
+        TaxDebtCalculationEngine.NormalizeDateToJalali("-").Should().Be("-");
+        TaxDebtCalculationEngine.NormalizeDateToJalali(null).Should().Be("-");
+
+        TaxDebtCalculationEngine.NormalizeDirection("DT", 100m).Should().Be("debit");
+        TaxDebtCalculationEngine.NormalizeDirection("CT", 100m).Should().Be("credit");
+        TaxDebtCalculationEngine.NormalizeDirection("بدهکاری", -10m).Should().Be("debit");
+        TaxDebtCalculationEngine.NormalizeDirection("بستانکاری", 10m).Should().Be("credit");
+
+        TaxDebtCalculationEngine.HasSettlement("Y").Should().BeTrue();
+        TaxDebtCalculationEngine.HasSettlement("بله").Should().BeTrue();
+        TaxDebtCalculationEngine.HasSettlement("N").Should().BeFalse();
+        TaxDebtCalculationEngine.HasSettlement("خیر").Should().BeFalse();
+        TaxDebtCalculationEngine.HasSettlement("no").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExcelParser_ShouldParseRealPalayeshSanim53ColumnExport()
+    {
+        var path = FindSamplePath("پالایش.xlsx", subDir: null);
+        var parser = new TaxStatementExcelParser();
+
+        await using var fs = File.OpenRead(path);
+        var parsed = await parser.ParseAsync(fs, "پالایش.xlsx");
+
+        parsed.Entries.Should().HaveCount(14576);
+        parsed.NationalId.Should().Be("14003570909");
+        parsed.TaxpayerName.Should().Be("پالایش نفت آبادان");
+        parsed.TaxOffice.Should().NotBeNullOrWhiteSpace();
+        parsed.TaxSource.Should().Be("عوارض آلاینده های محیط زیست");
+
+        // Ensure mapped Persian labels were chosen over raw English codes (TAXLB / ASSESS)
+        parsed.Entries.Should().NotContain(e => e.DebtType == "TAXLB");
+        parsed.Entries.Should().NotContain(e => e.TxnType == "ASSESS");
+        parsed.Entries.Should().Contain(e => e.DebtType == "مالیات");
+        parsed.Entries.Should().Contain(e => e.TxnType == "ارزیابی");
+        parsed.Entries.Should().Contain(e => e.Dir == "debit");
+        parsed.Entries.Should().Contain(e => e.Dir == "credit");
+
+        // Ensure Gregorian Excel dates were converted to valid Jalali dates
+        var firstEntry = parsed.Entries[0];
+        TaxDebtCalculationEngine.ParseJalali(firstEntry.ValueDate).Should().NotBeNull();
+        firstEntry.ValueDate.Should().Be("1397/09/18");
+
+        parsed.Entries.Sum(e => e.Debit).Should().BeGreaterThan(0);
+        parsed.Entries.Sum(e => e.Credit).Should().BeGreaterThan(0);
     }
 
     [Fact]

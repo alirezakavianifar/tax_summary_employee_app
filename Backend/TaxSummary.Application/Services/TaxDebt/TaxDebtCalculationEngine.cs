@@ -110,7 +110,58 @@ public class TaxDebtCalculationEngine
     {
         var s = Norm(v);
         if (string.IsNullOrEmpty(s)) return false;
-        return s is not ("-" or "—" or "ندارد" or "خیر" or "0" or "false" or "نه");
+        return s.ToLowerInvariant() is not ("-" or "—" or "ندارد" or "خیر" or "0" or "false" or "نه" or "n" or "no");
+    }
+
+    public static string NormalizeDirection(string? raw, decimal amount)
+    {
+        var dNorm = Norm(raw);
+        if (dNorm.Contains("بدهکار", StringComparison.Ordinal) ||
+            dNorm.Equals("debit", StringComparison.OrdinalIgnoreCase) ||
+            dNorm.Equals("dr", StringComparison.OrdinalIgnoreCase) ||
+            dNorm.Equals("dt", StringComparison.OrdinalIgnoreCase))
+            return "debit";
+
+        if (dNorm.Contains("بستانکار", StringComparison.Ordinal) ||
+            dNorm.Equals("credit", StringComparison.OrdinalIgnoreCase) ||
+            dNorm.Equals("cr", StringComparison.OrdinalIgnoreCase) ||
+            dNorm.Equals("ct", StringComparison.OrdinalIgnoreCase))
+            return "credit";
+
+        return amount >= 0m ? "debit" : "credit";
+    }
+
+    public static string ToJalaliString(DateTime dt) =>
+        $"{PersianCal.GetYear(dt):0000}/{PersianCal.GetMonth(dt):00}/{PersianCal.GetDayOfMonth(dt):00}";
+
+    public static string NormalizeDateToJalali(object? raw)
+    {
+        if (raw == null || raw == DBNull.Value) return "-";
+        if (raw is DateTime dt) return ToJalaliString(dt);
+        if (raw is DateTimeOffset dto) return ToJalaliString(dto.LocalDateTime);
+
+        if (raw is double or float or decimal or long or int)
+        {
+            var num = Convert.ToDouble(raw, CultureInfo.InvariantCulture);
+            if (double.IsFinite(num) && num >= 20000 && num <= 80000)
+                return ToJalaliString(DateTime.FromOADate(num));
+        }
+
+        var str = ToEnglishDigits(raw.ToString()).Trim();
+        if (string.IsNullOrEmpty(str) || str == "-" || str.Equals("nan", StringComparison.OrdinalIgnoreCase))
+            return "-";
+
+        if (ParseJalali(str) is { } jd) return jd.Format();
+
+        if (DateTime.TryParse(str, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var parsedDt) &&
+            parsedDt.Year >= 1900 && parsedDt.Year <= 2150)
+            return ToJalaliString(parsedDt);
+
+        if (double.TryParse(str, NumberStyles.Any, CultureInfo.InvariantCulture, out var serial) &&
+            double.IsFinite(serial) && serial >= 20000 && serial <= 80000)
+            return ToJalaliString(DateTime.FromOADate(serial));
+
+        return str;
     }
 
     public static string ClassifyCredit(TaxStatementEntryDto r)
