@@ -667,10 +667,10 @@ export default function StandardReportsCatalogPage() {
   }, [categories, isAdmin, inactiveCount])
 
   return (
-    <div className={isHeaderExpanded ? 'space-y-6' : 'space-y-3'} dir="rtl">
+    <div className="space-y-3" dir="rtl">
       {/* Page Header (Collapsible) */}
       {isHeaderExpanded ? (
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="bg-white px-4 py-2.5 rounded-xl border border-slate-200/90 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           {isEditingHeader && isAdmin ? (
             <form onSubmit={handleSaveHeader} className="flex-1 min-w-0 space-y-2.5">
               <div className="flex items-center gap-2">
@@ -741,10 +741,13 @@ export default function StandardReportsCatalogPage() {
             </form>
           ) : (
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-black text-slate-800 tracking-tight flex items-center gap-2 min-w-0">
-                  <FileSpreadsheet className="w-6 h-6 text-amber-600 shrink-0" />
-                  <span>{catalogTitle}</span>
+              <div className="flex items-center gap-1.5">
+                <h1
+                  className="text-base sm:text-lg font-black text-slate-800 tracking-tight flex items-center gap-2 min-w-0"
+                  title={catalogSubtitle ? `${catalogTitle} — ${catalogSubtitle}` : catalogTitle}
+                >
+                  <FileSpreadsheet className="w-5 h-5 text-amber-600 shrink-0" />
+                  <span className="truncate">{catalogTitle}</span>
                 </h1>
                 {isAdmin && (
                   <IconTooltipAction
@@ -757,11 +760,6 @@ export default function StandardReportsCatalogPage() {
                   </IconTooltipAction>
                 )}
               </div>
-              {catalogSubtitle && (
-                <p className="text-xs text-slate-500 mt-1">
-                  {catalogSubtitle}
-                </p>
-              )}
             </div>
           )}
 
@@ -914,24 +912,20 @@ export default function StandardReportsCatalogPage() {
         onCategoriesChanged={handleCategoriesChanged}
       />
 
-      {/* Admin Freshness & Expiration Alert Summary Banner */}
+      {/* Admin Freshness & Expiration Alert Summary Banner (Slim Single-Line) */}
       {isAdmin && needsUpdateCount > 0 && !isAlertBannerDismissed && (
-        <div className="bg-gradient-to-l from-amber-50 via-rose-50/60 to-white border border-amber-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-2 rounded-xl bg-amber-100 text-amber-700 border border-amber-200 shrink-0">
-              <BellRing className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-black text-slate-800">
-                پایش سلامت کاتالوگ: {toPersianDigits(needsUpdateCount)} گزارش فعال در آستانه قدیمی‌شدن یا انقضای اعتبار هستند
-              </p>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                می‌توانید داده‌های اکسل را جایگزین کنید، ستون‌های SQL Server را همگام‌سازی نمایید، یا گزارش‌های تاریخی را معاف کنید.
-              </p>
-            </div>
+        <div
+          className="bg-gradient-to-l from-amber-50 via-rose-50/50 to-white border border-amber-200 rounded-xl px-3 py-1.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shadow-2xs"
+          title="می‌توانید داده‌های اکسل را جایگزین کنید، ستون‌های SQL Server را همگام‌سازی نمایید، یا گزارش‌های تاریخی را معاف کنید."
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <BellRing className="w-4 h-4 text-amber-600 shrink-0" />
+            <p className="text-xs font-bold text-slate-800 truncate">
+              پایش سلامت: {toPersianDigits(needsUpdateCount)} گزارش فعال در آستانه قدیمی‌شدن یا انقضای اعتبار هستند
+            </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {selectedSource !== -2 && (
               <button
                 type="button"
@@ -939,17 +933,17 @@ export default function StandardReportsCatalogPage() {
                   setSelectedSource(-2)
                   setSortBy('oldest_refresh')
                 }}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-600 text-white hover:bg-amber-700 transition-colors shadow-2xs cursor-pointer"
+                className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-600 text-white hover:bg-amber-700 transition-colors shadow-2xs cursor-pointer whitespace-nowrap"
               >
-                نمایش گزارش‌های نیازمند بروزرسانی
+                نمایش
               </button>
             )}
             <button
               type="button"
               onClick={() => setIsPolicyModalOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Settings className="w-3.5 h-3.5 text-amber-600" />
+              <Settings className="w-3 h-3 text-amber-600" />
               <span>تنظیمات آستانه</span>
             </button>
             <button

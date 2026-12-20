@@ -374,12 +374,11 @@ export function InlineCategoryPillsBar({
     }
   }
 
-  const containerClass =
-    barConfig.shape === 'segmented'
-      ? 'flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/80 text-xs'
-      : barConfig.layout === 'scroll'
-      ? 'flex items-center gap-2 overflow-x-auto pb-1.5 text-xs'
-      : 'flex flex-wrap items-center gap-2 text-xs'
+  const containerClass = isEditMode
+    ? 'flex flex-wrap items-center gap-2 text-xs'
+    : barConfig.shape === 'segmented'
+    ? 'flex flex-nowrap items-center gap-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200/80 text-xs overflow-x-auto whitespace-nowrap'
+    : 'flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 text-xs whitespace-nowrap'
 
   const allTabIconComp = barConfig.allTabIcon ? resolveMenuIcon(barConfig.allTabIcon) : null
   const AllTabIcon = allTabIconComp

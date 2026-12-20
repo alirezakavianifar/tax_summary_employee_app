@@ -108,6 +108,7 @@ export default function PayrollCyclesPage() {
   const [isTitleManual, setIsTitleManual] = useState(false)
   const [deadline, setDeadline] = useState('')
   const [notes, setNotes] = useState('')
+  const [showFilters, setShowFilters] = useState(false)
 
   // Live Modal Cycle Code Preview & Duplicate check
   const samePeriodExistingCycles = useMemo(() => {
@@ -421,45 +422,45 @@ export default function PayrollCyclesPage() {
 
   return (
     <ProtectedRoute requiredModule="module_payroll">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-              <Calendar className="w-7 h-7 text-primary-600" />
-              مدیریت مشارکتی دوره‌های محاسبه حقوق و اضافه کار
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+        {/* Row 1: Compact Single-Line Header */}
+        <div className="flex flex-wrap lg:flex-nowrap justify-between items-center gap-3 mb-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Calendar className="w-5 h-5 text-primary-600 shrink-0" />
+            <h1
+              className="text-lg sm:text-xl font-bold text-gray-900 truncate"
+              title="تعریف دوره‌های ماهانه، ارسال برخط اطلاعات به ادارات و تجمیع نهایی کاربرگ‌ها"
+            >
+              دوره‌های محاسبه حقوق و اضافه کار
             </h1>
-            <p className="text-sm text-gray-500 mt-1">
-              تعریف دوره‌های ماهانه، ارسال برخط اطلاعات به ادارات و تجمیع نهایی کاربرگ‌ها
-            </p>
           </div>
 
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-2 shrink-0">
             {isAdmin && (
               <Link
                 href="/admin/menu-settings?highlight=action_payroll_create_cycle"
-                className="inline-flex items-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-3 py-2 rounded-lg font-medium shadow-xs transition-colors text-xs"
+                className="inline-flex items-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-2.5 py-1.5 rounded-lg font-medium transition-colors text-xs whitespace-nowrap"
                 title="پیکربندی دسترسی نقش‌ها به تعریف دوره جدید"
               >
-                <Shield className="w-4 h-4 text-purple-600" />
+                <Shield className="w-3.5 h-3.5 text-purple-600" />
                 <span>پیکربندی دسترسی</span>
               </Link>
             )}
 
             <Link
               href="/payroll/my-department"
-              className="inline-flex items-center gap-2 bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 px-4 py-2 rounded-lg font-medium shadow-sm transition-colors text-sm"
+              className="inline-flex items-center gap-1.5 bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 px-3 py-1.5 rounded-lg font-medium transition-colors text-xs whitespace-nowrap"
             >
-              <Building2 className="w-4 h-4 text-primary-600" />
-              ورود به کارپوشه اداره من
+              <Building2 className="w-3.5 h-3.5 text-primary-600" />
+              کارپوشه اداره من
             </Link>
 
             {canCreateCycle && (
               <button
                 onClick={openNewCycleModal}
-                className="inline-flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg font-medium shadow-sm transition-colors text-sm"
+                className="inline-flex items-center gap-1.5 bg-primary-600 hover:bg-primary-700 text-white px-3.5 py-1.5 rounded-lg font-bold shadow-xs transition-colors text-xs whitespace-nowrap"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5" />
                 تعریف دوره جدید
               </button>
             )}
@@ -468,300 +469,268 @@ export default function PayrollCyclesPage() {
 
         {/* Administrative Period Creation Suspension Notice */}
         {isCreationSuspended && (
-          <div className="mb-6 p-4 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl flex items-center justify-between text-xs font-medium shadow-xs animate-in fade-in">
+          <div className="mb-3 px-3.5 py-2 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl flex items-center justify-between text-xs font-medium">
             <div className="flex items-center gap-2">
-              <Lock className="w-4 h-4 text-amber-600 flex-shrink-0" />
+              <Lock className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
               <span>
                 امکان تعریف دوره جدید در حال حاضر توسط مدیر ارشد غیرفعال (مسدود) شده است.
-                {isAdmin && ' (شما به عنوان مدیر ارشد می‌توانید از دکمه پیکربندی دسترسی، وضعیت را مجدداً فعال نمایید)'}
+                {isAdmin && ' (از دکمه پیکربندی دسترسی فعال نمایید)'}
               </span>
             </div>
             {isAdmin && (
               <Link
                 href="/admin/menu-settings?highlight=action_payroll_create_cycle"
-                className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors shrink-0 mr-3"
+                className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-bold transition-colors shrink-0 mr-3"
               >
-                مدیریت و رفع مسدودی
+                مدیریت
               </Link>
             )}
           </div>
         )}
 
         {error && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg flex items-center gap-2 text-sm">
-            <AlertCircle className="w-5 h-5 flex-shrink-0" />
+          <div className="mb-3 px-3.5 py-2 bg-red-50 border border-red-200 text-red-700 rounded-lg flex items-center gap-2 text-xs">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
             {error}
           </div>
         )}
 
-        {/* KPI Summary Statistics Ribbon */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          {/* Card 1: Total Cycles */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500">کل دوره‌های پردازش</p>
-              <div className="flex items-baseline gap-2 mt-1">
-                <span className="text-2xl font-bold text-gray-900">{formatNumber(stats.totalCycles)}</span>
-                <span className="text-xs text-gray-400">دوره</span>
-              </div>
-            </div>
-            <div className="w-11 h-11 bg-primary-50 rounded-xl flex items-center justify-center text-primary-600">
-              <Calendar className="w-5 h-5" />
-            </div>
+        {/* Row 2: Compact Inline KPI Summary Strip */}
+        <div className="bg-white rounded-xl border border-gray-200 px-4 py-2 shadow-2xs mb-3 flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5 text-xs">
+          <div className="flex items-center gap-1.5">
+            <Calendar className="w-3.5 h-3.5 text-primary-600" />
+            <span className="text-gray-500">کل دوره‌ها:</span>
+            <strong className="text-gray-900 font-bold">{formatNumber(stats.totalCycles)}</strong>
           </div>
-
-          {/* Card 2: Open Cycles */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500">در حال دریافت و فعال</p>
-              <div className="flex items-baseline gap-2 mt-1">
-                <span className="text-2xl font-bold text-blue-600">{formatNumber(stats.openCycles)}</span>
-                <span className="text-xs text-blue-500">دوره جاری</span>
-              </div>
-            </div>
-            <div className="w-11 h-11 bg-blue-50 rounded-xl flex items-center justify-center text-blue-600">
-              <Clock className="w-5 h-5" />
-            </div>
+          <div className="hidden sm:block h-4 w-px bg-gray-200" />
+          <div className="flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-blue-600" />
+            <span className="text-gray-500">فعال:</span>
+            <strong className="text-blue-600 font-bold">{formatNumber(stats.openCycles)}</strong>
           </div>
-
-          {/* Card 3: Overall Department Submission Rate */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500">پیشرفت تجمیعی ادارات</p>
-              <div className="flex items-baseline gap-2 mt-1">
-                <span className="text-2xl font-bold text-emerald-600">
-                  {formatNumber(stats.overallSubmissionRate)}٪
-                </span>
-                <span className="text-xs text-gray-400">
-                  ({formatNumber(stats.submittedDepts)} از {formatNumber(stats.totalDepts)})
-                </span>
-              </div>
-            </div>
-            <div className="w-11 h-11 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-600">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
+          <div className="hidden sm:block h-4 w-px bg-gray-200" />
+          <div className="flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="text-gray-500">پیشرفت ادارات:</span>
+            <strong className="text-emerald-600 font-bold">{formatNumber(stats.overallSubmissionRate)}٪</strong>
+            <span className="text-gray-400">({formatNumber(stats.submittedDepts)} از {formatNumber(stats.totalDepts)})</span>
           </div>
-
-          {/* Card 4: Total Employees Covered */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500">مجموع کارکنان تحت پوشش</p>
-              <div className="flex items-baseline gap-2 mt-1">
-                <span className="text-2xl font-bold text-purple-600">{formatNumber(stats.totalEmployees)}</span>
-                <span className="text-xs text-gray-400">نفر</span>
-              </div>
-            </div>
-            <div className="w-11 h-11 bg-purple-50 rounded-xl flex items-center justify-center text-purple-600">
-              <Users className="w-5 h-5" />
-            </div>
+          <div className="hidden sm:block h-4 w-px bg-gray-200" />
+          <div className="flex items-center gap-1.5">
+            <Users className="w-3.5 h-3.5 text-purple-600" />
+            <span className="text-gray-500">کارکنان:</span>
+            <strong className="text-purple-600 font-bold">{formatNumber(stats.totalEmployees)}</strong>
+            <span className="text-gray-400">نفر</span>
           </div>
         </div>
 
-        {/* Two-Tab Switcher: Active vs بایگانی */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-          <div className="inline-flex rounded-xl border border-gray-200 bg-white p-1 shadow-2xs gap-1 w-fit">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('active')
-                if (filterStatus === 'Finalized') setFilterStatus('ALL')
-              }}
-              className={`px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
-                activeTab === 'active'
-                  ? 'bg-primary-600 text-white shadow-xs'
-                  : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>دوره‌های جدید و فعال</span>
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
-                  activeTab === 'active' ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-800'
+        {/* Row 3: Combined Tabs + Search + Collapsible Filter Toggle */}
+        <div className="bg-white rounded-xl border border-gray-200 p-2 shadow-2xs mb-4">
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2">
+            {/* Two-Tab Switcher: Active vs بایگانی */}
+            <div className="inline-flex rounded-lg bg-gray-100 p-0.5 gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('active')
+                  if (filterStatus === 'Finalized') setFilterStatus('ALL')
+                }}
+                className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                  activeTab === 'active'
+                    ? 'bg-primary-600 text-white shadow-2xs'
+                    : 'text-gray-600 hover:text-gray-900'
                 }`}
               >
-                {formatNumber(activeCycleCount)}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('archive')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
-                activeTab === 'archive'
-                  ? 'bg-slate-700 text-white shadow-xs'
-                  : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
-              }`}
-            >
-              <Archive className="w-3.5 h-3.5" />
-              <span>بایگانی دوره‌های قبلی</span>
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
-                  activeTab === 'archive' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>جدید و فعال</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                    activeTab === 'active' ? 'bg-white/25 text-white' : 'bg-blue-100 text-blue-800'
+                  }`}
+                >
+                  {formatNumber(activeCycleCount)}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('archive')}
+                className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                  activeTab === 'archive'
+                    ? 'bg-slate-700 text-white shadow-2xs'
+                    : 'text-gray-600 hover:text-gray-900'
                 }`}
               >
-                {formatNumber(archivedCycleCount)}
-              </span>
-            </button>
-          </div>
-
-          {activeTab === 'archive' && (
-            <div className="px-3.5 py-2 rounded-xl bg-gray-100 border border-gray-200 text-gray-600 text-xs flex items-center gap-2 font-medium">
-              <Archive className="w-3.5 h-3.5 text-gray-500 shrink-0" />
-              <span>این بخش صرفاً شامل دوره‌های قبلی، تکمیل‌شده یا بایگانی‌شده است.</span>
+                <Archive className="w-3.5 h-3.5" />
+                <span>بایگانی</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                    activeTab === 'archive' ? 'bg-white/25 text-white' : 'bg-gray-200 text-gray-700'
+                  }`}
+                >
+                  {formatNumber(archivedCycleCount)}
+                </span>
+              </button>
             </div>
-          )}
-        </div>
 
-        {/* Search & Filter Toolbar */}
-        <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs mb-6">
-          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
             {/* Search Input */}
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="جستجو بر اساس عنوان دوره، شناسه یکتا (PAY-...)، کاربر ثبت‌کننده..."
-                className="w-full pr-9 pl-8 py-2 text-xs md:text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:outline-none placeholder:text-gray-400"
+                placeholder="جستجو با عنوان، شناسه (PAY-...) یا کاربر..."
+                className="w-full pr-8 pl-7 py-1.5 text-xs border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:outline-none placeholder:text-gray-400"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5"
+                  className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5"
                   title="پاک کردن متن جستجو"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
 
-            {/* Filters Group */}
-            <div className="flex items-center gap-2 flex-wrap text-xs">
-              {/* Year Filter */}
-              <select
-                value={filterYear}
-                onChange={(e) => setFilterYear(e.target.value)}
-                className="border border-gray-300 rounded-lg px-2.5 py-2 text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none cursor-pointer"
-                title="فیلتر سال مالی"
-              >
-                <option value="ALL">همه سال‌ها</option>
-                {availableYears.map((y) => (
-                  <option key={y} value={y.toString()}>
-                    سال {y}
-                  </option>
-                ))}
-              </select>
-
-              {/* Month Filter */}
-              <select
-                value={filterMonth}
-                onChange={(e) => setFilterMonth(e.target.value)}
-                className="border border-gray-300 rounded-lg px-2.5 py-2 text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none cursor-pointer"
-                title="فیلتر ماه مالی"
-              >
-                <option value="ALL">همه ماه‌ها</option>
-                {PERSIAN_MONTH_NAMES.map((name, i) => (
-                  <option key={i + 1} value={(i + 1).toString()}>
-                    {name} ({i + 1})
-                  </option>
-                ))}
-              </select>
-
-              {/* Process Type Filter */}
-              <select
-                value={filterProcessType}
-                onChange={(e) => setFilterProcessType(e.target.value)}
-                className="border border-gray-300 rounded-lg px-2.5 py-2 text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none cursor-pointer"
-                title="نوع فرآیند"
-              >
-                <option value="ALL">همه انواع فرآیند</option>
-                <option value="OvertimeWelfareRated">اضافه کار و رفاهی (نرخی)</option>
-                <option value="OvertimeWelfareMonetary">اضافه کار و رفاهی مبلغی</option>
-                <option value="HalfPercentBonus">پاداش نیم درصد</option>
-              </select>
-
-              {/* Status Filter */}
-              <select
-                value={filterStatus}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setFilterStatus(val)
-                  if (val === 'Finalized') setActiveTab('archive')
-                }}
-                className="border border-gray-300 rounded-lg px-2.5 py-2 text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none cursor-pointer"
-                title="وضعیت دوره"
-              >
-                <option value="ALL">همه وضعیت‌ها</option>
-                {canManageAnyDraft && (
-                  <option value="Draft">پیش‌نویس (تنظیم اولیه)</option>
-                )}
-                <option value="OpenForSubmission">در حال دریافت اطلاعات</option>
-                <option value="UnderReview">در حال بررسی</option>
-                <option value="Finalized">نهایی شده</option>
-              </select>
-
-              {/* Sort By */}
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-                className="border border-gray-300 rounded-lg px-2.5 py-2 text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none cursor-pointer"
-                title="مرتب‌سازی بر اساس"
-              >
-                <option value="createdAt">تاریخ ثبت</option>
-                <option value="fiscalPeriod">دوره مالی (سال/ماه)</option>
-                <option value="title">عنوان دوره</option>
-                <option value="cycleCode">شناسه یکتا (Cycle Code)</option>
-              </select>
-
-              {/* Sort Order Button */}
+            {/* Right Controls: Filter Toggle & Refresh */}
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setSortDescending(!sortDescending)}
-                className={`p-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-600 transition-colors ${
-                  !sortDescending ? 'bg-primary-50 text-primary-600 border-primary-300' : ''
+                onClick={() => setShowFilters((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  showFilters || isFilterActive
+                    ? 'bg-primary-50 text-primary-700 border-primary-300'
+                    : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
                 }`}
-                title={sortDescending ? 'نزولی (جدیدترین به قدیمی‌ترین)' : 'صعودی (قدیمی‌ترین به جدیدترین)'}
               >
-                <ArrowUpDown className="w-4 h-4" />
+                <Filter className="w-3.5 h-3.5" />
+                <span>فیلترها</span>
+                {isFilterActive && <span className="w-2 h-2 rounded-full bg-primary-600" />}
               </button>
 
-              {/* Refresh Button */}
               <button
                 type="button"
                 onClick={loadCycles}
                 disabled={loading}
-                className="p-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-600 transition-colors disabled:opacity-50"
+                className="p-1.5 rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-600 transition-colors disabled:opacity-50"
                 title="بروزرسانی داده‌ها"
               >
-                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               </button>
-
-              {/* Reset Filters */}
-              {isFilterActive && (
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="px-2.5 py-2 rounded-lg text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors flex items-center gap-1"
-                  title="پاک کردن تمامی فیلترها و بازنشانی"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  پاکسازی فیلترها
-                </button>
-              )}
             </div>
           </div>
 
-          {/* Results Counter Bar */}
-          <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-100 text-xs text-gray-500">
-            <span>
-              نمایش <strong className="text-gray-800 font-semibold">{formatNumber(filteredCycles.length)}</strong> دوره از مجموع{' '}
-              <strong className="text-gray-800 font-semibold">{formatNumber(cycles.length)}</strong> دوره ثبت شده
-            </span>
-            {isFilterActive && (
-              <span className="text-primary-600 font-medium">فیلترهای جستجو فعال هستند</span>
-            )}
-          </div>
+          {activeTab === 'archive' && (
+            <div className="mt-2 px-3 py-1.5 rounded-lg bg-gray-50 border border-gray-200 text-gray-600 text-[11px] flex items-center gap-1.5 font-medium">
+              <Archive className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+              <span>این بخش صرفاً شامل دوره‌های قبلی، تکمیل‌شده یا بایگانی‌شده است.</span>
+            </div>
+          )}
+
+          {/* Collapsible Secondary Filters */}
+          {showFilters && (
+            <div className="mt-2 pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  value={filterYear}
+                  onChange={(e) => setFilterYear(e.target.value)}
+                  className="border border-gray-300 rounded-lg px-2 py-1.5 text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none cursor-pointer"
+                  title="فیلتر سال مالی"
+                >
+                  <option value="ALL">همه سال‌ها</option>
+                  {availableYears.map((y) => (
+                    <option key={y} value={y.toString()}>
+                      سال {y}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={filterMonth}
+                  onChange={(e) => setFilterMonth(e.target.value)}
+                  className="border border-gray-300 rounded-lg px-2 py-1.5 text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none cursor-pointer"
+                  title="فیلتر ماه مالی"
+                >
+                  <option value="ALL">همه ماه‌ها</option>
+                  {PERSIAN_MONTH_NAMES.map((name, i) => (
+                    <option key={i + 1} value={(i + 1).toString()}>
+                      {name} ({i + 1})
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={filterProcessType}
+                  onChange={(e) => setFilterProcessType(e.target.value)}
+                  className="border border-gray-300 rounded-lg px-2 py-1.5 text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none cursor-pointer"
+                  title="نوع فرآیند"
+                >
+                  <option value="ALL">همه انواع فرآیند</option>
+                  <option value="OvertimeWelfareRated">اضافه کار و رفاهی (نرخی)</option>
+                  <option value="OvertimeWelfareMonetary">اضافه کار و رفاهی مبلغی</option>
+                  <option value="HalfPercentBonus">پاداش نیم درصد</option>
+                </select>
+
+                <select
+                  value={filterStatus}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setFilterStatus(val)
+                    if (val === 'Finalized') setActiveTab('archive')
+                  }}
+                  className="border border-gray-300 rounded-lg px-2 py-1.5 text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none cursor-pointer"
+                  title="وضعیت دوره"
+                >
+                  <option value="ALL">همه وضعیت‌ها</option>
+                  {canManageAnyDraft && <option value="Draft">پیش‌نویس</option>}
+                  <option value="OpenForSubmission">در حال دریافت</option>
+                  <option value="UnderReview">در حال بررسی</option>
+                  <option value="Finalized">نهایی شده</option>
+                </select>
+
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  className="border border-gray-300 rounded-lg px-2 py-1.5 text-xs text-gray-700 bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none cursor-pointer"
+                  title="مرتب‌سازی بر اساس"
+                >
+                  <option value="createdAt">تاریخ ثبت</option>
+                  <option value="fiscalPeriod">دوره مالی</option>
+                  <option value="title">عنوان دوره</option>
+                  <option value="cycleCode">شناسه یکتا</option>
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => setSortDescending(!sortDescending)}
+                  className={`p-1.5 rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-600 transition-colors ${
+                    !sortDescending ? 'bg-primary-50 text-primary-600 border-primary-300' : ''
+                  }`}
+                  title={sortDescending ? 'نزولی' : 'صعودی'}
+                >
+                  <ArrowUpDown className="w-3.5 h-3.5" />
+                </button>
+
+                {isFilterActive && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="px-2 py-1.5 rounded-lg text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors flex items-center gap-1"
+                  >
+                    <X className="w-3 h-3" />
+                    پاکسازی
+                  </button>
+                )}
+              </div>
+
+              <span className="text-[11px] text-gray-500">
+                نمایش <strong className="text-gray-800">{formatNumber(filteredCycles.length)}</strong> از{' '}
+                <strong className="text-gray-800">{formatNumber(cycles.length)}</strong> دوره
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Cycles List */}
