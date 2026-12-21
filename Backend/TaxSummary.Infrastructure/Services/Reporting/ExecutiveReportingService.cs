@@ -266,6 +266,8 @@ public class ExecutiveReportingService : IExecutiveReportingService
 
             sw.Stop();
 
+            await EnrichRowsWithSrsPointsIfEnabledAsync(report, columns, rows, ct);
+
             // Audit log execution asynchronously (fire & forget style safe handling)
             try
             {
@@ -2334,6 +2336,133 @@ public class ExecutiveReportingService : IExecutiveReportingService
             ShowTaxpayerDrilldownTab = cleanViewSettings?.ShowTaxpayerDrilldownTab ?? false,
             ActorType = actorType
         };
+    }
+
+    private async Task EnrichRowsWithSrsPointsIfEnabledAsync(
+        ReportDefinition report,
+        List<ReportColumnMetadataDto> columns,
+        List<Dictionary<string, object?>> rows,
+        CancellationToken ct)
+    {
+        if (rows.Count == 0) return;
+
+        try
+        {
+            var viewSettings = ParseViewSettingsFromJson(report.ConfigurationJson);
+            var sourceKind = DetermineSourceKind(report);
+            var resolved = ResolveCapabilities(report, sourceKind, report.ConfigurationJson, viewSettings);
+            if (!resolved.ShowPerformanceTab) return;
+
+            var ruleEntity = await _db.AuditorEvaluationRuleSets
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.IsActive, ct);
+            if (ruleEntity == null) return;
+
+            var rules = AuditorPerformanceService.MapRuleSetToDto(ruleEntity);
+            var reportSrsConfig = viewSettings?.SrsMetricsConfig is { Enabled: true } cfg ? cfg : null;
+            rules = AuditorPerformanceService.ApplyReportSrsOverrides(rules, reportSrsConfig);
+
+            var allowedTags = (rules.MajorCasesTag ?? "300Parvande, 100Parvande")
+                .Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(t => t.Trim())
+                .Where(t => !string.IsNullOrEmpty(t))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (allowedTags.Count == 0)
+            {
+                allowedTags.Add("300Parvande");
+                allowedTags.Add("100Parvande");
+            }
+
+            var semanticCols = columns.Select(c => new CustomDatasetColumnDto
+            {
+                FieldName = c.FieldName,
+                PersianLabel = c.PersianLabel,
+                OriginalHeader = c.PersianLabel,
+                DataType = c.DataType
+            }).ToList();
+
+            var mapper = SemanticAuditFieldMapper.FromColumns(semanticCols);
+            var isOfficeMode = string.Equals(resolved.ActorType, "office", StringComparison.OrdinalIgnoreCase);
+            var groupingField = isOfficeMode ? mapper.OfficeNameField : mapper.AuditorNameField;
+            if (string.IsNullOrWhiteSpace(groupingField)) return;
+
+            var top300Tins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (mapper.ImportanceTypeField != null && mapper.TaxpayerTinField != null)
+            {
+                foreach (var r in rows)
+                {
+                    if (r.TryGetValue(mapper.ImportanceTypeField, out var impObj) &&
+                        impObj != null &&
+                        allowedTags.Contains(impObj.ToString()!.Trim()) &&
+                        r.TryGetValue(mapper.TaxpayerTinField, out var tinObj) &&
+                        tinObj != null &&
+                        !string.IsNullOrWhiteSpace(tinObj.ToString()))
+                    {
+                        top300Tins.Add(tinObj.ToString()!.Trim());
+                    }
+                }
+            }
+
+            if (top300Tins.Count == 0)
+            {
+                var dbMajorTins = await _db.SanimAuditAssessments
+                    .AsNoTracking()
+                    .Where(s => s.ImportanceType != null && !string.IsNullOrWhiteSpace(s.TaxpayerTin))
+                    .Select(s => new { s.TaxpayerTin, s.ImportanceType })
+                    .ToListAsync(ct);
+
+                foreach (var item in dbMajorTins)
+                {
+                    if (item.ImportanceType != null && allowedTags.Contains(item.ImportanceType.Trim()))
+                    {
+                        top300Tins.Add(item.TaxpayerTin.Trim());
+                    }
+                }
+            }
+
+            // Append synthetic computed column near the front (after PK/ID if present)
+            if (!columns.Any(c => string.Equals(c.FieldName, "_srsTotalPoints", StringComparison.OrdinalIgnoreCase)))
+            {
+                var insertIdx = Math.Min(1, columns.Count);
+                columns.Insert(insertIdx, new ReportColumnMetadataDto
+                {
+                    FieldName = "_srsTotalPoints",
+                    PersianLabel = "امتیاز ردیف (SRS)",
+                    DataType = "decimal",
+                    HasAggregateSum = false,
+                    Aggregate = "none",
+                    Alignment = "center",
+                    IsSortable = false,
+                    IsVisible = true,
+                    DisplayOrder = 0
+                });
+            }
+
+            foreach (var row in rows)
+            {
+                object? GetField(string fieldName) =>
+                    row.TryGetValue(fieldName, out var v) ? v : null;
+
+                var caseRecord = AuditorPerformanceService.MapRowToAuditorCaseRecord(
+                    GetField, mapper, groupingField, isOfficeMode);
+
+                if (caseRecord == null)
+                {
+                    row["_srsTotalPoints"] = 0m;
+                    row["_srsBreakdown"] = null;
+                    continue;
+                }
+
+                var breakdown = AuditorPerformanceService.EvaluateSingleCaseSrs(
+                    caseRecord, rules, top300Tins, allowedTags, reportSrsConfig);
+                row["_srsTotalPoints"] = breakdown.NetPoints;
+                row["_srsBreakdown"] = breakdown;
+            }
+        }
+        catch
+        {
+            // Never break report execution if optional SRS row enrichment fails
+        }
     }
 
     internal static void PopulateDtoMetadata(

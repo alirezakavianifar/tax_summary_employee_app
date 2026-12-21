@@ -473,7 +473,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         return Result.Success(cases);
     }
 
-    private static AuditorCaseRecord? MapRowToAuditorCaseRecord(
+    internal static AuditorCaseRecord? MapRowToAuditorCaseRecord(
         Func<string, object?> getField,
         SemanticAuditFieldMapper mapper,
         string groupingField,
@@ -1183,7 +1183,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         }
     }
 
-    private static SrsRuleSetConfigDto MapRuleSetToDto(AuditorEvaluationRuleSet ruleSet)
+    internal static SrsRuleSetConfigDto MapRuleSetToDto(AuditorEvaluationRuleSet ruleSet)
     {
         var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
         var weights = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, decimal>>>(ruleSet.WeightsMatrixJson, options)
@@ -1578,6 +1578,108 @@ public class AuditorPerformanceService : IAuditorPerformanceService
 
             return "BusinessIncome";
         }
+    }
+
+    private static readonly Dictionary<string, string> SrsCategoryLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Corporate300"] = "۳۰۰ پرونده مهم حقوقی",
+        ["CorporateOther"] = "سایر اشخاص حقوقی",
+        ["Vat300"] = "ارزش افزوده پرونده‌های مهم",
+        ["VatLegalOther"] = "ارزش افزوده سایر حقوقی",
+        ["BusinessIncome"] = "مشاغل / اشخاص حقیقی",
+        ["VatIndividual"] = "ارزش افزوده اشخاص حقیقی",
+        ["PropertyTax"] = "مالیات بر املاک"
+    };
+
+    private static readonly (string Code, string Title, bool IsNegative)[] SrsIndicatorsMeta =
+    {
+        ("AssessmentsIssued", "تعداد برگ تشخیص صادره", false),
+        ("FinalizedAssessments", "تعداد پرونده‌های قطعی شده", false),
+        ("TaxpayerAcceptance", "تمکین و قبولی برگ تشخیص", false),
+        ("Article238Agreements", "توافقات موضوع ماده ۲۳۸", false),
+        ("AssessmentGrowth", "رشد تشخیص نسبت به ابراز", false),
+        ("TaxAdjustment", "تعدیل مالیات قطعی نسبت به تشخیصی", true),
+        ("IssuanceSpeed", "سرعت صدور برگ تشخیص از مرحله ۲", false),
+        ("FinalizationSpeed", "سرعت قطعیت پرونده از مرحله ۲", false)
+    };
+
+    public static SrsRowScoreBreakdownDto EvaluateSingleCaseSrs(
+        AuditorCaseRecord item,
+        SrsRuleSetConfigDto rules,
+        HashSet<string> top300Tins,
+        HashSet<string> allowedTags,
+        ReportSrsMetricsConfigDto? reportSrsConfig = null)
+    {
+        var category = ClassifyTaxCase(item, top300Tins, allowedTags);
+        var catLabel = SrsCategoryLabels.TryGetValue(category, out var lbl) ? lbl : category;
+
+        var categoryAllowed = reportSrsConfig == null || reportSrsConfig.EnabledCategories.Count == 0 ||
+                              reportSrsConfig.EnabledCategories.Contains(category, StringComparer.OrdinalIgnoreCase);
+
+        var breakdown = new SrsRowScoreBreakdownDto
+        {
+            CategoryCode = category,
+            CategoryLabel = catLabel
+        };
+
+        if (!categoryAllowed)
+            return breakdown;
+
+        var singleCaseList = new List<AuditorCaseRecord> { item };
+        decimal positiveTotal = 0m;
+        decimal deductionTotal = 0m;
+
+        foreach (var meta in SrsIndicatorsMeta)
+        {
+            if (reportSrsConfig != null && reportSrsConfig.EnabledIndicators.Count > 0 &&
+                !reportSrsConfig.EnabledIndicators.Contains(meta.Code, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var indWeights = rules.WeightsMatrix.TryGetValue(meta.Code, out var wMap)
+                ? wMap
+                : new Dictionary<string, decimal>();
+            var weight = indWeights.TryGetValue(category, out var w) ? w : 0m;
+
+            var detail = CalculateIndicatorCategoryDetail(meta.Code, category, singleCaseList, weight, rules);
+
+            var hasDelayPenalty = detail.DeductionPoints.HasValue && detail.DeductionPoints.Value > 0;
+            if (detail.CaseCount == 0 && detail.Points == 0m && !hasDelayPenalty)
+                continue;
+
+            if (meta.IsNegative || detail.Points < 0m)
+            {
+                deductionTotal += Math.Abs(detail.Points);
+            }
+            else
+            {
+                positiveTotal += detail.Points;
+            }
+
+            if (hasDelayPenalty)
+            {
+                deductionTotal += detail.DeductionPoints!.Value;
+            }
+
+            breakdown.Indicators.Add(new SrsRowIndicatorContributionDto
+            {
+                IndicatorCode = meta.Code,
+                IndicatorTitle = meta.Title,
+                IsNegative = meta.IsNegative,
+                Weight = detail.Weight,
+                Points = detail.Points,
+                DeductionPoints = detail.DeductionPoints,
+                ActualDays = detail.AvgActualDays,
+                AllowedDays = detail.AllowedDays,
+                DelayDays = detail.DelayDays
+            });
+        }
+
+        breakdown.PositivePoints = Math.Round(positiveTotal, 2);
+        breakdown.DeductionPoints = Math.Round(deductionTotal, 2);
+        breakdown.NetPoints = Math.Round(positiveTotal - deductionTotal, 2);
+        return breakdown;
     }
 
     public static SrsIndicatorCategoryDetailDto CalculateIndicatorCategoryDetail(

@@ -158,3 +158,26 @@ public class AuditorCaseRecord
     public string? ImportanceType { get; set; }
 }
 
+public class SrsRowIndicatorContributionDto
+{
+    public string IndicatorCode { get; set; } = string.Empty;
+    public string IndicatorTitle { get; set; } = string.Empty;
+    public bool IsNegative { get; set; }
+    public decimal Weight { get; set; }
+    public decimal Points { get; set; }
+    public decimal? DeductionPoints { get; set; }
+    public double? ActualDays { get; set; }
+    public int? AllowedDays { get; set; }
+    public double? DelayDays { get; set; }
+}
+
+public class SrsRowScoreBreakdownDto
+{
+    public string CategoryCode { get; set; } = string.Empty;
+    public string CategoryLabel { get; set; } = string.Empty;
+    public decimal PositivePoints { get; set; }
+    public decimal DeductionPoints { get; set; }
+    public decimal NetPoints { get; set; }
+    public List<SrsRowIndicatorContributionDto> Indicators { get; set; } = new();
+}
+

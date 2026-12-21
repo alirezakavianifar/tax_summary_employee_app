@@ -21,6 +21,7 @@ import {
   WrapText,
   Rows3,
   Pencil,
+  X,
 } from 'lucide-react'
 import { toPersianDigits } from '@/lib/jalali'
 import { getSemanticBadgeClass } from '@/lib/constants/reportVisuals'
@@ -96,6 +97,10 @@ export function DynamicDataTable({
   accentDataBarClass = 'bg-amber-500/15',
 }: DynamicDataTableProps) {
   const [selectedAuditor, setSelectedAuditor] = useState<string | null>(null)
+  const [selectedSrsBreakdown, setSelectedSrsBreakdown] = useState<{
+    breakdown: any
+    rowNumber: number
+  } | null>(null)
   const [internalFullscreen, setInternalFullscreen] = useState(false)
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false)
   const [canUseBrowserFullscreen, setCanUseBrowserFullscreen] = useState(false)
@@ -172,7 +177,9 @@ export function DynamicDataTable({
     }
   }
 
-  const visibleColumns = columns.filter((c) => c.isVisible !== false)
+  const visibleColumns = columns.filter(
+    (c) => c.isVisible !== false && c.fieldName !== '_srsBreakdown'
+  )
 
   const isNonGroupedDigitsField = (col: ReportColumnMetadata, val?: any) => {
     const dt = col.dataType?.toLowerCase()
@@ -628,7 +635,38 @@ export function DynamicDataTable({
                               />
                             )}
                             <span className="relative z-[1]">
-                              {formatCellValue(rawVal, col)}
+                              {col.fieldName === '_srsTotalPoints' ? (() => {
+                                const pts = Number(rawVal ?? 0)
+                                const bd = row['_srsBreakdown']
+                                const isPos = pts > 0
+                                const isNeg = pts < 0
+                                const badgeClass = isPos
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                  : isNeg
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                                  : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+                                const label = isPos
+                                  ? `+${toPersianDigits(pts.toFixed(1))}`
+                                  : toPersianDigits(pts.toFixed(1))
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      if (bd) {
+                                        setSelectedSrsBreakdown({ breakdown: bd, rowNumber })
+                                      }
+                                    }}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-extrabold border transition-colors cursor-pointer tabular-nums ${badgeClass}`}
+                                    title={bd ? 'مشاهده جزئیات امتیاز این ردیف (SRS)' : 'امتیاز صفر'}
+                                  >
+                                    <Award className="w-3 h-3 shrink-0" />
+                                    <span dir="ltr">{label}</span>
+                                  </button>
+                                )
+                              })() : (
+                                formatCellValue(rawVal, col)
+                              )}
                             </span>
                           </td>
                         )
@@ -758,6 +796,125 @@ export function DynamicDataTable({
             auditorName={selectedAuditor}
             onClose={() => setSelectedAuditor(null)}
           />
+        )}
+
+        {/* Per-Row SRS Transparency Breakdown Modal */}
+        {selectedSrsBreakdown && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+            onClick={() => setSelectedSrsBreakdown(null)}
+          >
+            <div
+              className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Award className="w-4 h-4 text-amber-400" />
+                  <div>
+                    <h4 className="text-sm font-extrabold">
+                      جزئیات امتیاز SRS ردیف {toPersianDigits(selectedSrsBreakdown.rowNumber)}
+                    </h4>
+                    <p className="text-[11px] text-slate-300">
+                      دسته مالیاتی: {selectedSrsBreakdown.breakdown.categoryLabel || selectedSrsBreakdown.breakdown.categoryCode}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSrsBreakdown(null)}
+                  className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 max-h-[60vh] overflow-y-auto">
+                {(!selectedSrsBreakdown.breakdown.indicators ||
+                  selectedSrsBreakdown.breakdown.indicators.length === 0) ? (
+                  <div className="py-8 text-center text-xs text-slate-500">
+                    هیچ شاخصی از بخشنامه SRS برای این پرونده فعال نشده است.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {selectedSrsBreakdown.breakdown.indicators.map((ind: any, idx: number) => {
+                      const pts = Number(ind.points ?? 0)
+                      const ded = Number(ind.deductionPoints ?? 0)
+                      return (
+                        <div
+                          key={`${ind.indicatorCode}-${idx}`}
+                          className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-start justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-800">{ind.indicatorTitle}</div>
+                            <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap gap-x-2">
+                              <span>ضریب: {toPersianDigits(ind.weight)}</span>
+                              {ind.actualDays != null && ind.allowedDays != null && (
+                                <span>
+                                  مدت: {toPersianDigits(ind.actualDays)} / مجاز: {toPersianDigits(ind.allowedDays)} روز
+                                </span>
+                              )}
+                              {ind.delayDays != null && ind.delayDays > 0 && (
+                                <span className="text-rose-600 font-semibold">
+                                  تأخیر: {toPersianDigits(ind.delayDays)} روز
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="text-left shrink-0 tabular-nums">
+                            <div
+                              dir="ltr"
+                              className={`font-extrabold ${
+                                pts < 0 || ind.isNegative
+                                  ? 'text-rose-600'
+                                  : pts > 0
+                                  ? 'text-emerald-700'
+                                  : 'text-slate-600'
+                              }`}
+                            >
+                              {pts > 0 && !ind.isNegative ? `+${toPersianDigits(pts.toFixed(1))}` : toPersianDigits(pts.toFixed(1))}
+                            </div>
+                            {ded > 0 && (
+                              <div dir="ltr" className="text-[10px] font-bold text-rose-600">
+                                جریمه: -{toPersianDigits(ded.toFixed(2))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="px-5 py-3 bg-slate-100 border-t border-slate-200 flex items-center justify-between text-xs">
+                <div className="flex items-center gap-3">
+                  <span className="text-emerald-700 font-bold">
+                    مثبت: +{toPersianDigits(Number(selectedSrsBreakdown.breakdown.positivePoints ?? 0).toFixed(1))}
+                  </span>
+                  <span className="text-rose-600 font-bold">
+                    کسورات: -{toPersianDigits(Number(selectedSrsBreakdown.breakdown.deductionPoints ?? 0).toFixed(1))}
+                  </span>
+                </div>
+                <div className="font-extrabold text-slate-900">
+                  خالص ردیف:{' '}
+                  <span
+                    dir="ltr"
+                    className={
+                      Number(selectedSrsBreakdown.breakdown.netPoints ?? 0) > 0
+                        ? 'text-emerald-700'
+                        : Number(selectedSrsBreakdown.breakdown.netPoints ?? 0) < 0
+                        ? 'text-rose-600'
+                        : 'text-slate-700'
+                    }
+                  >
+                    {Number(selectedSrsBreakdown.breakdown.netPoints ?? 0) > 0 ? '+' : ''}
+                    {toPersianDigits(Number(selectedSrsBreakdown.breakdown.netPoints ?? 0).toFixed(1))}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

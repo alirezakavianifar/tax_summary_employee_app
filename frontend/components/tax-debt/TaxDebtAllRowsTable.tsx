@@ -1,7 +1,7 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
-import { Download, Search } from 'lucide-react'
+import React, { useMemo, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Search } from 'lucide-react'
 import { toPersianDigits } from '@/lib/jalali'
 import { classifyCredit, displayDebtType, fmtFaDate, fmtFaNum, normText } from '@/lib/taxDebtEngine'
 import type { TaxStatementEntry } from '@/types/taxDebt'
@@ -23,6 +23,9 @@ export function TaxDebtAllRowsTable({
   const [txnFilter, setTxnFilter] = useState('')
   const [dirFilter, setDirFilter] = useState<'' | 'debit' | 'credit'>('')
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(50)
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
 
   const txnTypes = useMemo(
     () =>
@@ -47,11 +50,30 @@ export function TaxDebtAllRowsTable({
     })
   }, [entries, yearFilter, txnFilter, dirFilter, search])
 
-  let sumDr = 0
-  let sumCr = 0
-  for (const r of filtered) {
-    sumDr += r.debit
-    sumCr += r.credit
+  const { sumDr, sumCr } = useMemo(() => {
+    let dr = 0
+    let cr = 0
+    for (const r of filtered) {
+      dr += r.debit
+      cr += r.credit
+    }
+    return { sumDr: dr, sumCr: cr }
+  }, [filtered])
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const startIdx = (safePage - 1) * pageSize
+  const endIdx = Math.min(startIdx + pageSize, filtered.length)
+
+  const paginatedRows = useMemo(
+    () => filtered.slice(startIdx, startIdx + pageSize),
+    [filtered, startIdx, pageSize]
+  )
+
+  const goToPage = (target: number) => {
+    const clamped = Math.max(1, Math.min(target, totalPages))
+    setPage(clamped)
+    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   return (
@@ -77,7 +99,10 @@ export function TaxDebtAllRowsTable({
           <label className="text-[11.5px] font-bold text-slate-500">سال مالیاتی</label>
           <select
             value={yearFilter}
-            onChange={(e) => setYearFilter(e.target.value)}
+            onChange={(e) => {
+              setYearFilter(e.target.value)
+              setPage(1)
+            }}
             className="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-blue-500 focus:outline-none"
           >
             <option value="">همه سنوات</option>
@@ -93,7 +118,10 @@ export function TaxDebtAllRowsTable({
           <label className="text-[11.5px] font-bold text-slate-500">نوع تراکنش</label>
           <select
             value={txnFilter}
-            onChange={(e) => setTxnFilter(e.target.value)}
+            onChange={(e) => {
+              setTxnFilter(e.target.value)
+              setPage(1)
+            }}
             className="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-blue-500 focus:outline-none"
           >
             <option value="">همه انواع</option>
@@ -109,7 +137,10 @@ export function TaxDebtAllRowsTable({
           <label className="text-[11.5px] font-bold text-slate-500">ماهیت</label>
           <select
             value={dirFilter}
-            onChange={(e) => setDirFilter(e.target.value as '' | 'debit' | 'credit')}
+            onChange={(e) => {
+              setDirFilter(e.target.value as '' | 'debit' | 'credit')
+              setPage(1)
+            }}
             className="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-blue-500 focus:outline-none"
           >
             <option value="">همه (بدهکاری و بستانکاری)</option>
@@ -125,7 +156,10 @@ export function TaxDebtAllRowsTable({
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                setPage(1)
+              }}
               placeholder="عبارت مورد نظر..."
               className="w-full pr-8 pl-3 py-2 text-xs border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-blue-500 focus:outline-none"
             />
@@ -133,7 +167,10 @@ export function TaxDebtAllRowsTable({
         </div>
       </div>
 
-      <div className="overflow-auto max-h-[70vh] print:max-h-none print:overflow-visible">
+      <div
+        ref={scrollContainerRef}
+        className="overflow-auto max-h-[70vh] print:max-h-none print:overflow-visible"
+      >
         <table className="w-full border-separate border-spacing-0 text-xs sm:text-sm">
           <thead>
             <tr className="bg-[#e8eef6] text-slate-800 text-xs font-extrabold">
@@ -160,12 +197,13 @@ export function TaxDebtAllRowsTable({
                 </td>
               </tr>
             ) : (
-              filtered.map((r, i) => {
+              paginatedRows.map((r, i) => {
                 const isCr = r.credit > 0
                 const cat = isCr ? classifyCredit(r) : null
+                const absoluteIdx = startIdx + i + 1
                 return (
-                  <tr key={`${r.rowOrder}-${i}`} className="even:bg-slate-50/70 hover:bg-blue-50/60">
-                    <td className="py-3 px-2.5 border-b border-slate-200 text-center">{toPersianDigits(i + 1)}</td>
+                  <tr key={`${r.rowOrder}-${absoluteIdx}`} className="even:bg-slate-50/70 hover:bg-blue-50/60">
+                    <td className="py-3 px-2.5 border-b border-slate-200 text-center">{toPersianDigits(absoluteIdx)}</td>
                     <td className="py-3 px-2.5 border-b border-slate-200 text-center">{toPersianDigits(r.year)}</td>
                     <td className="py-3 px-2.5 border-b border-slate-200 text-center">{toPersianDigits(r.period)}</td>
                     <td className="py-3 px-3 border-b border-slate-200 text-right font-bold text-slate-900">
@@ -243,6 +281,78 @@ export function TaxDebtAllRowsTable({
           )}
         </table>
       </div>
+
+      {/* Pagination Footer */}
+      {filtered.length > 0 && (
+        <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
+          <div className="text-slate-600 font-medium">
+            نمایش{' '}
+            <strong className="text-slate-900">{toPersianDigits((startIdx + 1).toLocaleString('fa-IR'))}</strong> تا{' '}
+            <strong className="text-slate-900">{toPersianDigits(endIdx.toLocaleString('fa-IR'))}</strong> از{' '}
+            <strong className="text-slate-900">{toPersianDigits(filtered.length.toLocaleString('fa-IR'))}</strong> سند
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => goToPage(1)}
+              disabled={safePage <= 1}
+              className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 transition-colors"
+              title="صفحه اول"
+            >
+              <ChevronsRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => goToPage(safePage - 1)}
+              disabled={safePage <= 1}
+              className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 transition-colors"
+              title="صفحه قبلی"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+            <span className="px-3 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 font-bold">
+              صفحه {toPersianDigits(safePage.toLocaleString('fa-IR'))} از{' '}
+              {toPersianDigits(totalPages.toLocaleString('fa-IR'))}
+            </span>
+            <button
+              type="button"
+              onClick={() => goToPage(safePage + 1)}
+              disabled={safePage >= totalPages}
+              className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 transition-colors"
+              title="صفحه بعدی"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => goToPage(totalPages)}
+              disabled={safePage >= totalPages}
+              className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 transition-colors"
+              title="صفحه آخر"
+            >
+              <ChevronsLeft className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-slate-600 font-semibold">نمایش در هر صفحه:</span>
+            <select
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value))
+                setPage(1)
+              }}
+              className="px-2 py-1 text-xs font-bold bg-white border border-slate-300 rounded focus:outline-none focus:border-blue-500"
+            >
+              <option value={50}>{toPersianDigits(50)}</option>
+              <option value={100}>{toPersianDigits(100)}</option>
+              <option value={250}>{toPersianDigits(250)}</option>
+              <option value={500}>{toPersianDigits(500)}</option>
+            </select>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
