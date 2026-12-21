@@ -33,6 +33,9 @@ public static class DefaultMenuSettings
             MenuSetting.Create("action_payroll_history", "تاریخچه و آرشیو محاسبات", "/payroll/history", "module_payroll", "History", true, false, 6, "مشاهده سوابق خروجی‌های دوره‌های پیشین", null, AllGeneralRoles),
             MenuSetting.Create("action_admin_payroll_workflow", "تنظیمات گردش کار و درخت نقش‌ها", "/admin/payroll-workflow", "module_payroll", "GitFork", true, true, 7, "پیکربندی سلسله‌مراتب نقش‌ها و تعیین دریافت‌کنندگان لیست حقوق و اضافه کار", null, AdminOnlyRoles),
             MenuSetting.Create("action_admin_payroll_rules", "قوانین و محدودیت‌های حقوق و اضافه کار", "/admin/payroll-rules", "module_payroll", "SlidersHorizontal", true, true, 8, "تنظیم پویای سقف‌ها و حداقل‌های مجاز ساعت اضافه کار و درصد رفاهی", null, AdminOnlyRoles),
+            MenuSetting.Create("action_payroll_export_master_multi", "دانلود اکسل تجمیعی کلیه ادارات (چندبرگی)", "/payroll/cycles/export-master-multi", "module_payroll", "FileSpreadsheet", true, true, 9, "تعیین نقش‌های مجاز به مشاهده و دریافت خروجی اکسل چندبرگی کلیه ادارات", null, AdminOnlyRoles),
+            MenuSetting.Create("action_payroll_export_master_single", "دانلود اکسل تک‌شیت (همه ادارات)", "/payroll/cycles/export-master-single", "module_payroll", "FileSpreadsheet", true, true, 10, "تعیین نقش‌های مجاز به مشاهده و دریافت خروجی اکسل تک‌شیت کلیه ادارات", null, AdminOnlyRoles),
+            MenuSetting.Create("action_payroll_export_master_pivot", "دانلود اکسل خلاصه / پیوت ادارات", "/payroll/cycles/export-master-pivot", "module_payroll", "BarChart3", true, true, 11, "تعیین نقش‌های مجاز به مشاهده و دریافت گزارش خلاصه گروه‌بندی‌شده (پیوت) ادارات", null, AdminOnlyRoles),
 
             // 4. Tax Refund Module & Actions
             MenuSetting.Create("module_tax_refund", "استرداد مالیات", "/refunds", null, "Scale", true, false, 4, "سامانه جامع استرداد مالیات اضافه دریافتی موضوع مواد ۲۴۲ و ۲۴۳", null, AllGeneralRoles, "purple", "دادرسی و حقوقی مالیاتی"),

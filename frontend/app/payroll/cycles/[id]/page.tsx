@@ -16,6 +16,7 @@ import {
 import { PROCESS_TYPE_LABELS } from '@/lib/api/payroll'
 import { toPersianDigits } from '@/lib/jalali'
 import SendToOfficesModal from '@/components/payroll/SendToOfficesModal'
+import { IconTooltipAction } from '@/components/reporting/IconTooltipAction'
 import {
   Calendar,
   Building2,
@@ -38,7 +39,42 @@ import {
   Percent,
   Sparkles,
   Check,
+  Shield,
+  Table2,
+  BarChart3,
+  Wallet,
+  Eye,
+  EyeOff,
+  Save,
+  RotateCcw,
+  X,
 } from 'lucide-react'
+import type { PayrollCycleTableConfigDto } from '@/lib/api/payrollCycles'
+
+const DEFAULT_TABLE_CONFIG: PayrollCycleTableConfigDto = {
+  columns: [
+    { key: 'departmentName', label: 'نام اداره / کاربرگ', visible: true },
+    { key: 'status', label: 'وضعیت', visible: true },
+    { key: 'employeeCount', label: 'تعداد نفرات', visible: true },
+    { key: 'baseBudgetCap', label: 'سقف اضافه کار (ریال)', visible: true },
+    { key: 'baseWelfareCap', label: 'سقف رفاهی (ریال)', visible: true },
+    { key: 'totalOvertime', label: 'جمع اضافه کار (ریال)', visible: true },
+    { key: 'totalWelfare', label: 'جمع رفاهی (ریال)', visible: true },
+    { key: 'totalBonus', label: 'جمع پاداش تخصیصی (ریال)', visible: true },
+    { key: 'submissions', label: 'ارسال و تاییدات', visible: true },
+    { key: 'actions', label: 'عملیات', visible: true },
+  ],
+  overtimeKpi: { label: 'اضافه کار', sourceColumn: 'totalOvertime' },
+  welfareKpi: { label: 'رفاهی', sourceColumn: 'totalWelfare' },
+}
+
+const KPI_SOURCE_OPTIONS = [
+  { value: 'totalOvertime', label: 'جمع اضافه کار (ریال)' },
+  { value: 'totalWelfare', label: 'جمع رفاهی (ریال)' },
+  { value: 'baseOvertimeCap', label: 'سقف اضافه کار (ریال)' },
+  { value: 'baseWelfareCap', label: 'سقف رفاهی (ریال)' },
+  { value: 'combinedOtWelfare', label: 'مجموع اضافه کار و رفاهی' },
+]
 
 function formatNumber(v: number | null | undefined): string {
   if (v == null) return '—'
@@ -60,6 +96,10 @@ export default function CycleDetailPage() {
   const [sendingToOffices, setSendingToOffices] = useState(false)
   const [isSendConfirmOpen, setIsSendConfirmOpen] = useState(false)
   const [successBanner, setSuccessBanner] = useState<string | null>(null)
+  const [tableConfig, setTableConfig] = useState<PayrollCycleTableConfigDto>(DEFAULT_TABLE_CONFIG)
+  const [configDraft, setConfigDraft] = useState<PayrollCycleTableConfigDto>(DEFAULT_TABLE_CONFIG)
+  const [isEditingColumns, setIsEditingColumns] = useState(false)
+  const [savingTableConfig, setSavingTableConfig] = useState(false)
 
   // Adjust Total Amounts Modal state
   const [isAdjustTotalsOpen, setIsAdjustTotalsOpen] = useState(false)
@@ -99,22 +139,120 @@ export default function CycleDetailPage() {
     if (cycleId) {
       loadCycle()
     }
+    payrollCyclesApi
+      .getTableConfig()
+      .then((cfg) => {
+        if (cfg?.columns?.length) {
+          // Ensure newly introduced default columns (e.g. baseWelfareCap) are present
+          const mergedCols = [...cfg.columns]
+          for (const defCol of DEFAULT_TABLE_CONFIG.columns) {
+            if (!mergedCols.some((c) => c.key === defCol.key)) {
+              mergedCols.push(defCol)
+            }
+          }
+          const merged = { ...cfg, columns: mergedCols }
+          setTableConfig(merged)
+          setConfigDraft(merged)
+        }
+      })
+      .catch(() => {})
   }, [cycleId])
 
-  const handleExportMasterExcel = async () => {
+  const getCol = (key: string) => {
+    const active = isEditingColumns ? configDraft : tableConfig
+    return (
+      active.columns.find((c) => c.key === key) ||
+      DEFAULT_TABLE_CONFIG.columns.find((c) => c.key === key)!
+    )
+  }
+
+  const isColVisible = (key: string) => {
+    if (key === 'departmentName' || key === 'actions') return true
+    if (isEditingColumns) return true // show all while editing so hidden ones can be restored in place
+    return getCol(key).visible
+  }
+
+  const updateColLabel = (key: string, label: string) => {
+    setConfigDraft((prev) => ({
+      ...prev,
+      columns: prev.columns.map((c) => (c.key === key ? { ...c, label } : c)),
+    }))
+  }
+
+  const toggleColVisible = (key: string) => {
+    if (key === 'departmentName' || key === 'actions') return
+    setConfigDraft((prev) => ({
+      ...prev,
+      columns: prev.columns.map((c) => (c.key === key ? { ...c, visible: !c.visible } : c)),
+    }))
+  }
+
+  const handleSaveTableConfig = async () => {
+    setSavingTableConfig(true)
+    try {
+      const saved = await payrollCyclesApi.saveTableConfig(configDraft)
+      setTableConfig(saved)
+      setConfigDraft(saved)
+      setIsEditingColumns(false)
+    } catch (err: any) {
+      alert(err?.response?.data?.error || err.message || 'خطا در ذخیره تنظیمات ستون‌ها')
+    } finally {
+      setSavingTableConfig(false)
+    }
+  }
+
+  const computeKpiValue = (sourceColumn: string) => {
+    const list = cycle?.departmentEntries ?? []
+    switch (sourceColumn) {
+      case 'totalOvertime':
+        return list.reduce((s, d) => s + (d.totalOvertimeAmount || 0), 0)
+      case 'totalWelfare':
+        return list.reduce((s, d) => s + (d.totalWelfareAmount || 0), 0)
+      case 'baseOvertimeCap':
+        return list.reduce((s, d) => s + (d.baseOvertimeCap ?? 0), 0)
+      case 'baseWelfareCap':
+        return list.reduce((s, d) => s + (d.baseWelfareCap ?? 0), 0)
+      case 'combinedOtWelfare':
+        return list.reduce((s, d) => s + (d.totalOvertimeAmount || 0) + (d.totalWelfareAmount || 0), 0)
+      default:
+        return 0
+    }
+  }
+
+  const handleExportMasterExcel = async (singleSheet = false) => {
     setExporting(true)
     try {
-      const blob = await payrollCyclesApi.exportMasterExcel(cycleId)
+      const blob = await payrollCyclesApi.exportMasterExcel(cycleId, singleSheet)
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `payroll_master_${cycle?.title || 'cycle'}_${new Date().toISOString().slice(0, 10)}.xlsx`
+      const suffix = singleSheet ? 'تک_شیت' : 'چندبرگی'
+      a.download = `payroll_master_${suffix}_${cycle?.title || 'cycle'}_${new Date().toISOString().slice(0, 10)}.xlsx`
       document.body.appendChild(a)
       a.click()
       window.URL.revokeObjectURL(url)
       document.body.removeChild(a)
     } catch (err: any) {
       alert('خطا در دریافت فایل اکسل تجمیعی: ' + (err.message || ''))
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const handleExportPivotExcel = async () => {
+    setExporting(true)
+    try {
+      const blob = await payrollCyclesApi.exportPivotExcel(cycleId)
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `payroll_pivot_${cycle?.title || 'cycle'}_${new Date().toISOString().slice(0, 10)}.xlsx`
+      document.body.appendChild(a)
+      a.click()
+      window.URL.revokeObjectURL(url)
+      document.body.removeChild(a)
+    } catch (err: any) {
+      alert('خطا در دریافت فایل اکسل خلاصه / پیوت: ' + (err.message || ''))
     } finally {
       setExporting(false)
     }
@@ -183,6 +321,9 @@ export default function CycleDetailPage() {
     isActionVisible('/payroll/cycles/create', 'module_payroll')
   const isDraft = cycle?.status === 'Draft'
   const canTweak = canManageCycles && (isDraft || isAdmin)
+  const canExportMasterMulti = isAdmin || isActionVisible('action_payroll_export_master_multi', 'module_payroll')
+  const canExportMasterSingle = isAdmin || isActionVisible('action_payroll_export_master_single', 'module_payroll')
+  const canExportMasterPivot = isAdmin || isActionVisible('action_payroll_export_master_pivot', 'module_payroll')
 
   const canReview =
     user?.role === 'Admin' ||
@@ -248,7 +389,14 @@ export default function CycleDetailPage() {
   const totalEmployees = cycle.departmentEntries.reduce((sum, d) => sum + d.employeeCount, 0)
   const totalOvertime = cycle.departmentEntries.reduce((sum, d) => sum + d.totalOvertimeAmount, 0)
   const totalWelfare = cycle.departmentEntries.reduce((sum, d) => sum + d.totalWelfareAmount, 0)
+  const totalOvertimeCap = Math.round(
+    cycle.departmentEntries.reduce((sum, d) => sum + (d.baseOvertimeCap ?? 0), 0)
+  )
+  const totalWelfareCap = Math.round(
+    cycle.departmentEntries.reduce((sum, d) => sum + (d.baseWelfareCap ?? 0), 0)
+  )
   const totalBonus = cycle.departmentEntries.reduce((sum, d) => sum + (d.totalBonusAmount || 0), 0)
+  const totalBonusCap = cycle.departmentEntries.reduce((sum, d) => sum + (d.baseBonusCap ?? 0), 0)
 
   const handleConfirmSendToOffices = async () => {
     if (!cycle) return
@@ -270,8 +418,8 @@ export default function CycleDetailPage() {
 
   const openAdjustTotalsModal = (tab: 'overtime' | 'welfare' | 'both' = 'both') => {
     setAdjustActiveTab(tab)
-    setTargetOtInput(totalOvertime > 0 ? totalOvertime.toString() : '')
-    setTargetWfInput(totalWelfare > 0 ? totalWelfare.toString() : '')
+    setTargetOtInput(totalOvertimeCap > 0 ? totalOvertimeCap.toString() : '')
+    setTargetWfInput(totalWelfareCap > 0 ? totalWelfareCap.toString() : '')
     setOtPercentInput('')
     setWfPercentInput('')
     setIsAdjustTotalsOpen(true)
@@ -344,15 +492,15 @@ export default function CycleDetailPage() {
 
   return (
     <ProtectedRoute>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
         {/* Breadcrumb / Top bar */}
-        <div className="flex items-center gap-2 text-sm text-gray-500 mb-6">
+        <div className="flex items-center gap-2 text-xs text-gray-500 mb-2.5">
           <Link href="/payroll/cycles" className="hover:text-primary-600 flex items-center gap-1">
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="w-3.5 h-3.5" />
             فهرست دوره‌های محاسبه
           </Link>
           <span>/</span>
-          <span className="text-gray-900 font-medium">{cycle.title}</span>
+          <span className="text-gray-900 font-medium truncate">{cycle.title}</span>
         </div>
 
         {/* Success Banner Notification */}
@@ -407,33 +555,35 @@ export default function CycleDetailPage() {
                   <SlidersHorizontal className="w-3.5 h-3.5 text-amber-700" />
                   تعدیل مبالغ کل دوره
                 </button>
-                <button
+                <IconTooltipAction
+                  size="md"
+                  tooltipPlacement="bottom"
+                  label="ارسال به ادارات"
                   onClick={() => setIsSendConfirmOpen(true)}
                   disabled={sendingToOffices}
-                  className="inline-flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-xl font-bold shadow-sm transition-all text-xs whitespace-nowrap disabled:opacity-50"
+                  className="bg-primary-600 hover:bg-primary-700 text-white shadow-sm disabled:opacity-50"
                 >
                   {sendingToOffices ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  ارسال به ادارات
-                </button>
+                </IconTooltipAction>
               </div>
             )}
           </div>
         )}
 
-        {/* Main Header */}
-        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm mb-8">
-          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 pb-6 border-b border-gray-100">
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <span className="text-xs font-semibold text-primary-700 bg-primary-50 px-2.5 py-0.5 rounded">
+        {/* Compact Main Header & Inline KPI Strip */}
+        <div className="bg-white rounded-xl border border-gray-200 px-4 py-3 shadow-xs mb-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pb-2.5 border-b border-gray-100">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-lg sm:text-xl font-bold text-gray-900 truncate">{cycle.title}</h1>
+                <span className="text-[11px] font-semibold text-primary-700 bg-primary-50 px-2 py-0.5 rounded whitespace-nowrap">
                   {PROCESS_TYPE_LABELS[cycle.processType] || cycle.processType}
                 </span>
-                <span className={`text-xs font-medium px-3 py-1 rounded-full border ${statusInfo.color}`}>
+                <span className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border whitespace-nowrap ${statusInfo.color}`}>
                   {statusInfo.label}
                 </span>
               </div>
-              <h1 className="text-2xl font-bold text-gray-900">{cycle.title}</h1>
-              <p className="text-sm text-gray-500 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p className="text-[11px] text-gray-500 mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                 <span>دوره مالی: {formatNumber(cycle.fiscalMonth)} / {toPersianDigits(cycle.fiscalYear)}</span>
                 <span>|</span>
                 <span>ایجادکننده: {cycle.createdByUsername}</span>
@@ -442,132 +592,204 @@ export default function CycleDetailPage() {
                 {cycle.deadline && (
                   <>
                     <span>|</span>
-                    <span className="text-amber-600 font-semibold bg-amber-50 px-2 py-0.5 rounded border border-amber-200 text-xs">
-                      مهلت ارسال ادارات: {new Date(cycle.deadline).toLocaleDateString('fa-IR')}
+                    <span className="text-amber-700 font-semibold bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200 text-[11px]">
+                      مهلت ارسال: {new Date(cycle.deadline).toLocaleDateString('fa-IR')}
                     </span>
                   </>
                 )}
               </p>
             </div>
 
-            {/* Action buttons */}
-            <div className="flex flex-wrap items-center gap-3">
+            {/* Action buttons — single crisp horizontal row */}
+            <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 shrink-0">
               {isDraft && canManageCycles && (
-                <button
+                <IconTooltipAction
+                  size="md"
+                  tooltipPlacement="bottom"
+                  label="ارسال به ادارات"
                   onClick={() => setIsSendConfirmOpen(true)}
                   disabled={sendingToOffices}
-                  className="inline-flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2.5 rounded-lg font-bold shadow-sm transition-all text-sm disabled:opacity-50"
+                  className="bg-primary-600 hover:bg-primary-700 text-white shadow-xs disabled:opacity-50"
                 >
                   {sendingToOffices ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  ارسال به ادارات
-                </button>
+                </IconTooltipAction>
               )}
 
               {canTweak && (
-                <button
+                <IconTooltipAction
+                  size="md"
+                  tooltipPlacement="bottom"
+                  label="تعدیل مبالغ کل دوره"
                   onClick={() => openAdjustTotalsModal('both')}
-                  className="inline-flex items-center gap-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 px-4 py-2.5 rounded-lg font-medium shadow-2xs transition-colors text-sm"
+                  className="bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-300"
                 >
-                  <SlidersHorizontal className="w-4 h-4 text-amber-600" />
-                  تعدیل مبالغ کل
-                </button>
+                  <SlidersHorizontal className="w-4 h-4" />
+                </IconTooltipAction>
               )}
 
-              <button
-                onClick={handleExportMasterExcel}
-                disabled={exporting}
-                className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-lg font-medium shadow-sm transition-colors text-sm disabled:opacity-50"
-              >
-                {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSpreadsheet className="w-4 h-4" />}
-                دانلود اکسل تجمیعی کلیه ادارات
-              </button>
+              {canExportMasterMulti && (
+                <IconTooltipAction
+                  size="md"
+                  tooltipPlacement="bottom"
+                  label="دانلود اکسل چندبرگی (هر اداره یک شیت)"
+                  onClick={() => handleExportMasterExcel(false)}
+                  disabled={exporting}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+                >
+                  {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSpreadsheet className="w-4 h-4" />}
+                </IconTooltipAction>
+              )}
+
+              {canExportMasterSingle && (
+                <IconTooltipAction
+                  size="md"
+                  tooltipPlacement="bottom"
+                  label="دانلود اکسل تک‌شیت (همه ادارات در یک شیت)"
+                  onClick={() => handleExportMasterExcel(true)}
+                  disabled={exporting}
+                  className="bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-300"
+                >
+                  {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Table2 className="w-4 h-4" />}
+                </IconTooltipAction>
+              )}
+
+              {canExportMasterPivot && (
+                <IconTooltipAction
+                  size="md"
+                  tooltipPlacement="bottom"
+                  label="دانلود اکسل خلاصه / پیوت (گروه‌بندی‌شده به تفکیک اداره)"
+                  onClick={handleExportPivotExcel}
+                  disabled={exporting}
+                  className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-300"
+                >
+                  {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <BarChart3 className="w-4 h-4" />}
+                </IconTooltipAction>
+              )}
+
+              {isAdmin && (
+                <IconTooltipAction
+                  size="md"
+                  tooltipPlacement="bottom"
+                  href="/admin/menu-settings?highlight=action_payroll_export_master_multi"
+                  label="تنظیم دسترسی نقش‌ها به دکمه‌های اکسل"
+                  className="bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200"
+                >
+                  <Shield className="w-4 h-4" />
+                </IconTooltipAction>
+              )}
 
               {canManageCycles && !isDraft && cycle.status !== 'Finalized' && (
                 <button
                   onClick={handleFinalizeCycle}
                   disabled={finalizing}
-                  className="inline-flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2.5 rounded-lg font-medium shadow-sm transition-colors text-sm disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 bg-primary-600 hover:bg-primary-700 text-white px-3 py-1.5 rounded-lg font-medium shadow-xs transition-colors text-xs whitespace-nowrap disabled:opacity-50"
                 >
-                  {finalizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
-                  نهایی‌سازی و قفل دوره
+                  {finalizing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
+                  نهایی‌سازی دوره
                 </button>
               )}
             </div>
           </div>
 
-          {/* KPI Summary Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6">
-            <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
-              <span className="text-xs text-gray-500 block mb-1 flex items-center gap-1">
-                <Building2 className="w-3.5 h-3.5 text-primary-600" />
-                تعداد ادارات
-              </span>
-              <span className="text-xl font-bold text-gray-900">{formatNumber(totalDepts)} اداره</span>
-              <span className="text-xs text-emerald-600 block mt-1 font-medium">
-                {formatNumber(approvedDepts)} تایید نهایی / {formatNumber(deputyApprovedDepts)} تایید معاونت
+          {/* Inline KPI Summary Strip */}
+          <div className="pt-2.5 flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5 text-xs">
+            <div className="flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-primary-600" />
+              <span className="text-gray-500">ادارات:</span>
+              <strong className="text-gray-900 font-bold">{formatNumber(totalDepts)}</strong>
+              <span className="text-emerald-600 font-medium">
+                ({formatNumber(approvedDepts)} تایید نهایی / {formatNumber(deputyApprovedDepts)} معاونت)
               </span>
             </div>
 
-            <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
-              <span className="text-xs text-gray-500 block mb-1 flex items-center gap-1">
-                <Users className="w-3.5 h-3.5 text-primary-600" />
-                تعداد کل کارکنان
-              </span>
-              <span className="text-xl font-bold text-gray-900">{formatNumber(totalEmployees)} نفر</span>
-              <span className="text-xs text-gray-400 block mt-1">در کلیه واحدهای سازمانی</span>
+            <div className="hidden sm:block h-4 w-px bg-gray-200" />
+
+            <div className="flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-primary-600" />
+              <span className="text-gray-500">کارکنان:</span>
+              <strong className="text-gray-900 font-bold">{formatNumber(totalEmployees)} نفر</strong>
             </div>
+
+            <div className="hidden sm:block h-4 w-px bg-gray-200" />
 
             {isBonus ? (
-              <div className="bg-purple-50 rounded-xl p-4 border border-purple-100 col-span-2">
-                <span className="text-xs text-purple-700 block mb-1 flex items-center gap-1">
-                  <DollarSign className="w-3.5 h-3.5 text-purple-600" />
-                  مجموع مبلغ پاداش نیم درصد کلیه ادارات
-                </span>
-                <span className="text-xl font-bold text-purple-900">{formatNumber(totalBonus)} ریال</span>
-                <span className="text-xs text-purple-600 block mt-1">محاسبه شده بر اساس سقف‌های مصوب سمت‌ها</span>
-              </div>
-            ) : (
               <>
-                <div className="bg-gray-50 rounded-xl p-4 border border-gray-100 relative group hover:border-primary-200 transition-colors">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs text-gray-500 flex items-center gap-1">
-                      <DollarSign className="w-3.5 h-3.5 text-primary-600" />
-                      مجموع مبلغ اضافه کار
-                    </span>
-                    {canTweak && (
-                      <button
-                        onClick={() => openAdjustTotalsModal('overtime')}
-                        className="text-[11px] font-semibold text-primary-700 hover:text-primary-900 bg-primary-50 hover:bg-primary-100 border border-primary-200 px-2 py-0.5 rounded flex items-center gap-1 transition-colors"
-                        title="ویرایش و تعدیل مبلغ کل اضافه کار"
-                      >
-                        <Edit3 className="w-3 h-3" />
-                        تعدیل
-                      </button>
-                    )}
-                  </div>
-                  <span className="text-lg font-bold text-gray-900">{formatNumber(totalOvertime)} ریال</span>
-                  <span className="text-xs text-gray-400 block mt-1">محاسبه شده طبق ضرایب</span>
+                <div className="flex items-center gap-1.5">
+                  <DollarSign className="w-3.5 h-3.5 text-purple-600" />
+                  <span className="text-purple-700 font-medium">پاداش نیم درصد:</span>
+                  <strong className="text-purple-900 font-bold">{formatNumber(totalBonus)} ریال</strong>
                 </div>
 
-                <div className="bg-gray-50 rounded-xl p-4 border border-gray-100 relative group hover:border-primary-200 transition-colors">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs text-gray-500 flex items-center gap-1">
-                      <DollarSign className="w-3.5 h-3.5 text-primary-600" />
-                      مجموع مبلغ رفاهی
-                    </span>
-                    {canTweak && (
-                      <button
-                        onClick={() => openAdjustTotalsModal('welfare')}
-                        className="text-[11px] font-semibold text-primary-700 hover:text-primary-900 bg-primary-50 hover:bg-primary-100 border border-primary-200 px-2 py-0.5 rounded flex items-center gap-1 transition-colors"
-                        title="ویرایش و تعدیل مبلغ کل رفاهی"
-                      >
-                        <Edit3 className="w-3 h-3" />
-                        تعدیل
-                      </button>
-                    )}
-                  </div>
-                  <span className="text-lg font-bold text-gray-900">{formatNumber(totalWelfare)} ریال</span>
-                  <span className="text-xs text-gray-400 block mt-1">محاسبه شده طبق درصدها</span>
+                <div className="hidden sm:block h-4 w-px bg-gray-200" />
+
+                <div className="flex items-center gap-1.5">
+                  <Wallet className="w-3.5 h-3.5 text-indigo-600" />
+                  <span className="text-indigo-700 font-medium">جمع سقف بودجه:</span>
+                  <strong className="text-indigo-900 font-bold">{formatNumber(totalBonusCap)} ریال</strong>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <Wallet className="w-3.5 h-3.5 text-indigo-600" />
+                  <span className="text-indigo-700 font-medium">
+                    {getCol('baseBudgetCap').label.replace(/\s*\(ریال\)\s*$/, '')}:
+                  </span>
+                  <strong className="text-indigo-900 font-bold">
+                    {formatNumber(Math.round(computeKpiValue('baseOvertimeCap')))} ریال
+                  </strong>
+                </div>
+
+                <div className="hidden sm:block h-4 w-px bg-gray-200" />
+
+                <div className="flex items-center gap-1.5">
+                  <Wallet className="w-3.5 h-3.5 text-teal-600" />
+                  <span className="text-teal-700 font-medium">
+                    {getCol('baseWelfareCap').label.replace(/\s*\(ریال\)\s*$/, '')}:
+                  </span>
+                  <strong className="text-teal-900 font-bold">
+                    {formatNumber(Math.round(computeKpiValue('baseWelfareCap')))} ریال
+                  </strong>
+                </div>
+
+                <div className="hidden sm:block h-4 w-px bg-gray-200" />
+
+                <div className="flex items-center gap-1.5">
+                  <DollarSign className="w-3.5 h-3.5 text-primary-600" />
+                  <span className="text-gray-500">{tableConfig.overtimeKpi.label}:</span>
+                  <strong className="text-gray-900 font-bold">
+                    {formatNumber(computeKpiValue(tableConfig.overtimeKpi.sourceColumn))} ریال
+                  </strong>
+                  {canTweak && (
+                    <button
+                      onClick={() => openAdjustTotalsModal('overtime')}
+                      className="text-[10px] font-semibold text-primary-700 hover:text-primary-900 bg-primary-50 hover:bg-primary-100 border border-primary-200 px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 transition-colors"
+                      title="ویرایش و تعدیل مبلغ کل"
+                    >
+                      <Edit3 className="w-2.5 h-2.5" />
+                      تعدیل
+                    </button>
+                  )}
+                </div>
+
+                <div className="hidden sm:block h-4 w-px bg-gray-200" />
+
+                <div className="flex items-center gap-1.5">
+                  <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="text-gray-500">{tableConfig.welfareKpi.label}:</span>
+                  <strong className="text-gray-900 font-bold">
+                    {formatNumber(computeKpiValue(tableConfig.welfareKpi.sourceColumn))} ریال
+                  </strong>
+                  {canTweak && (
+                    <button
+                      onClick={() => openAdjustTotalsModal('welfare')}
+                      className="text-[10px] font-semibold text-primary-700 hover:text-primary-900 bg-primary-50 hover:bg-primary-100 border border-primary-200 px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 transition-colors"
+                      title="ویرایش و تعدیل مبلغ کل"
+                    >
+                      <Edit3 className="w-2.5 h-2.5" />
+                      تعدیل
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -576,12 +798,12 @@ export default function CycleDetailPage() {
 
 
         {/* Department Submissions Table */}
-        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="p-6 border-b border-gray-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-gray-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5">
             <div>
-              <div className="flex items-center gap-2 mb-1">
-                <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                  <Building2 className="w-5 h-5 text-primary-600" />
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-primary-600" />
                   کاربرگ‌ها و وضعیت ارسال ادارات
                 </h2>
               </div>
@@ -590,8 +812,31 @@ export default function CycleDetailPage() {
               </p>
             </div>
 
-            {/* Office Scope Indicator */}
+            {/* Office Scope Indicator + In-Place Column Config Toggle */}
             <div className="flex items-center gap-2">
+              {isAdmin && (
+                <IconTooltipAction
+                  size="sm"
+                  tooltipPlacement="bottom"
+                  label={isEditingColumns ? 'بستن ویرایش ستون‌ها' : 'تنظیم نام، نمایش و منبع شاخص‌های جدول'}
+                  onClick={() => {
+                    if (isEditingColumns) {
+                      setConfigDraft(tableConfig)
+                      setIsEditingColumns(false)
+                    } else {
+                      setConfigDraft(tableConfig)
+                      setIsEditingColumns(true)
+                    }
+                  }}
+                  className={
+                    isEditingColumns
+                      ? 'bg-primary-600 text-white border border-primary-600'
+                      : 'bg-white text-gray-600 hover:bg-primary-50 hover:text-primary-700 border border-gray-300'
+                  }
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                </IconTooltipAction>
+              )}
               {user?.role === 'Admin' ? (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 shadow-2xs">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
@@ -605,6 +850,113 @@ export default function CycleDetailPage() {
               )}
             </div>
           </div>
+
+          {/* Inline KPI Source-Column Binding Bar (Admin Edit Mode) */}
+          {isAdmin && isEditingColumns && (
+            <div className="px-4 py-2.5 bg-primary-50/70 border-b border-primary-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                {!isBonus && (
+                  <>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-primary-900">شاخص ۱:</span>
+                      <input
+                        type="text"
+                        value={configDraft.overtimeKpi.label}
+                        onChange={(e) =>
+                          setConfigDraft((p) => ({
+                            ...p,
+                            overtimeKpi: { ...p.overtimeKpi, label: e.target.value },
+                          }))
+                        }
+                        className="w-24 px-2 py-1 rounded border border-primary-300 bg-white text-xs font-bold"
+                      />
+                      <select
+                        value={configDraft.overtimeKpi.sourceColumn}
+                        onChange={(e) =>
+                          setConfigDraft((p) => ({
+                            ...p,
+                            overtimeKpi: { ...p.overtimeKpi, sourceColumn: e.target.value },
+                          }))
+                        }
+                        className="px-2 py-1 rounded border border-primary-300 bg-white text-xs"
+                      >
+                        {KPI_SOURCE_OPTIONS.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-emerald-900">شاخص ۲:</span>
+                      <input
+                        type="text"
+                        value={configDraft.welfareKpi.label}
+                        onChange={(e) =>
+                          setConfigDraft((p) => ({
+                            ...p,
+                            welfareKpi: { ...p.welfareKpi, label: e.target.value },
+                          }))
+                        }
+                        className="w-24 px-2 py-1 rounded border border-emerald-300 bg-white text-xs font-bold"
+                      />
+                      <select
+                        value={configDraft.welfareKpi.sourceColumn}
+                        onChange={(e) =>
+                          setConfigDraft((p) => ({
+                            ...p,
+                            welfareKpi: { ...p.welfareKpi, sourceColumn: e.target.value },
+                          }))
+                        }
+                        className="px-2 py-1 rounded border border-emerald-300 bg-white text-xs"
+                      >
+                        {KPI_SOURCE_OPTIONS.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
+                <span className="text-[11px] text-primary-800">
+                  نام هر ستون و آیکون چشم را مستقیماً در سرستون جدول ویرایش کنید.
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfigDraft(DEFAULT_TABLE_CONFIG)}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 font-bold inline-flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  پیش‌فرض
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfigDraft(tableConfig)
+                    setIsEditingColumns(false)
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 font-bold inline-flex items-center gap-1"
+                >
+                  <X className="w-3 h-3" />
+                  انصراف
+                </button>
+                <button
+                  type="button"
+                  disabled={savingTableConfig}
+                  onClick={handleSaveTableConfig}
+                  className="px-3 py-1 rounded-lg bg-primary-600 hover:bg-primary-700 text-white font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                >
+                  {savingTableConfig ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                  ذخیره
+                </button>
+              </div>
+            </div>
+          )}
 
           {cycle.departmentEntries.length === 0 ? (
             <div className="p-12 text-center bg-gray-50/50">
@@ -632,25 +984,55 @@ export default function CycleDetailPage() {
               <table className="w-full text-sm border-collapse text-right">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200 text-gray-600 text-xs font-semibold">
-                  <th className="px-6 py-3.5">نام اداره / کاربرگ</th>
-                  <th className="px-4 py-3.5">وضعیت</th>
-                  <th className="px-4 py-3.5">تعداد نفرات</th>
-                  {isBonus ? (
-                    <>
-                      <th className="px-4 py-3.5">سقف بودجه اداره (ریال)</th>
-                      <th className="px-4 py-3.5">جمع پاداش تخصیصی (ریال)</th>
-                    </>
-                  ) : (
-                    <>
-                      <th className="px-4 py-3.5">سقف بودجه مصوب (ریال)</th>
-                      <th className="px-4 py-3.5">جمع اضافه کار (ریال)</th>
-                      <th className="px-4 py-3.5">جمع رفاهی (ریال)</th>
-                    </>
-                  )}
-                  <th className="px-4 py-3.5">ارسال و تاییدات</th>
-                  <th className="px-6 py-3.5 text-center">عملیات</th>
-                </tr>
-              </thead>
+                    {([
+                      { key: 'departmentName', className: 'px-6 py-3.5', locked: true },
+                      { key: 'status', className: 'px-4 py-3.5', locked: false },
+                      { key: 'employeeCount', className: 'px-4 py-3.5', locked: false },
+                      { key: 'baseBudgetCap', className: 'px-4 py-3.5', locked: false },
+                      ...(isBonus
+                        ? [{ key: 'totalBonus', className: 'px-4 py-3.5', locked: false }]
+                        : [
+                            { key: 'baseWelfareCap', className: 'px-4 py-3.5', locked: false },
+                            { key: 'totalOvertime', className: 'px-4 py-3.5', locked: false },
+                            { key: 'totalWelfare', className: 'px-4 py-3.5', locked: false },
+                          ]),
+                      { key: 'submissions', className: 'px-4 py-3.5', locked: false },
+                      { key: 'actions', className: 'px-6 py-3.5 text-center', locked: true },
+                    ] as const).map((colDef) => {
+                      const col = getCol(colDef.key)
+                      if (!isColVisible(colDef.key)) return null
+                      return (
+                        <th
+                          key={colDef.key}
+                          className={`${colDef.className} ${isEditingColumns && !col.visible ? 'opacity-45 bg-gray-100' : ''}`}
+                        >
+                          {isEditingColumns ? (
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                value={col.label}
+                                onChange={(e) => updateColLabel(colDef.key, e.target.value)}
+                                className="w-full min-w-[90px] px-1.5 py-0.5 text-xs bg-white border border-primary-300 rounded focus:outline-none focus:ring-1 focus:ring-primary-500"
+                              />
+                              {!colDef.locked && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleColVisible(colDef.key)}
+                                  title={col.visible ? 'مخفی کردن ستون' : 'نمایش ستون'}
+                                  className="p-1 rounded hover:bg-gray-200 text-gray-600 shrink-0"
+                                >
+                                  {col.visible ? <Eye className="w-3.5 h-3.5 text-emerald-600" /> : <EyeOff className="w-3.5 h-3.5 text-gray-400" />}
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            col.label
+                          )}
+                        </th>
+                      )
+                    })}
+                  </tr>
+                </thead>
               <tbody className="divide-y divide-gray-200">
                 {cycle.departmentEntries.map((dept) => {
                   const deptStatus = DEPT_STATUS_LABELS[dept.status] || {
@@ -676,43 +1058,63 @@ export default function CycleDetailPage() {
                         )}
                       </td>
 
-                      <td className="px-4 py-4">
-                        <span
-                          className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${deptStatus.color}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${deptStatus.dot}`} />
-                          {deptStatus.label}
-                        </span>
-                      </td>
+                      {isColVisible('status') && (
+                        <td className={`px-4 py-4 ${isEditingColumns && !getCol('status').visible ? 'opacity-35' : ''}`}>
+                          <span
+                            className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${deptStatus.color}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${deptStatus.dot}`} />
+                            {deptStatus.label}
+                          </span>
+                        </td>
+                      )}
 
-                      <td className="px-4 py-4 text-gray-600 font-medium">
-                        {formatNumber(dept.employeeCount)} نفر
-                      </td>
+                      {isColVisible('employeeCount') && (
+                        <td className={`px-4 py-4 text-gray-600 font-medium ${isEditingColumns && !getCol('employeeCount').visible ? 'opacity-35' : ''}`}>
+                          {formatNumber(dept.employeeCount)} نفر
+                        </td>
+                      )}
 
                       {isBonus ? (
                         <>
-                          <td className="px-4 py-4 text-gray-600">
-                            {dept.baseBonusCap ? formatNumber(dept.baseBonusCap) : '—'}
-                          </td>
-                          <td className="px-4 py-4 font-semibold text-purple-900">
-                            {formatNumber(dept.totalBonusAmount)}
-                          </td>
+                          {isColVisible('baseBudgetCap') && (
+                            <td className={`px-4 py-4 text-gray-600 ${isEditingColumns && !getCol('baseBudgetCap').visible ? 'opacity-35' : ''}`}>
+                              {dept.baseBonusCap ? formatNumber(dept.baseBonusCap) : '—'}
+                            </td>
+                          )}
+                          {isColVisible('totalBonus') && (
+                            <td className={`px-4 py-4 font-semibold text-purple-900 ${isEditingColumns && !getCol('totalBonus').visible ? 'opacity-35' : ''}`}>
+                              {formatNumber(dept.totalBonusAmount)}
+                            </td>
+                          )}
                         </>
                       ) : (
                         <>
-                          <td className="px-4 py-4 text-gray-600">
-                            {dept.baseOvertimeCap ? formatNumber(dept.baseOvertimeCap) : '—'}
-                          </td>
-                          <td className="px-4 py-4 font-semibold text-gray-900">
-                            {formatNumber(dept.totalOvertimeAmount)}
-                          </td>
-                          <td className="px-4 py-4 font-semibold text-gray-900">
-                            {formatNumber(dept.totalWelfareAmount)}
-                          </td>
+                          {isColVisible('baseBudgetCap') && (
+                            <td className={`px-4 py-4 text-gray-600 ${isEditingColumns && !getCol('baseBudgetCap').visible ? 'opacity-35' : ''}`}>
+                              {dept.baseOvertimeCap ? formatNumber(dept.baseOvertimeCap) : '—'}
+                            </td>
+                          )}
+                          {isColVisible('baseWelfareCap') && (
+                            <td className={`px-4 py-4 text-gray-600 ${isEditingColumns && !getCol('baseWelfareCap').visible ? 'opacity-35' : ''}`}>
+                              {dept.baseWelfareCap ? formatNumber(dept.baseWelfareCap) : '—'}
+                            </td>
+                          )}
+                          {isColVisible('totalOvertime') && (
+                            <td className={`px-4 py-4 font-semibold text-gray-900 ${isEditingColumns && !getCol('totalOvertime').visible ? 'opacity-35' : ''}`}>
+                              {formatNumber(dept.totalOvertimeAmount)}
+                            </td>
+                          )}
+                          {isColVisible('totalWelfare') && (
+                            <td className={`px-4 py-4 font-semibold text-gray-900 ${isEditingColumns && !getCol('totalWelfare').visible ? 'opacity-35' : ''}`}>
+                              {formatNumber(dept.totalWelfareAmount)}
+                            </td>
+                          )}
                         </>
                       )}
 
-                      <td className="px-4 py-4 text-xs text-gray-500">
+                      {isColVisible('submissions') && (
+                        <td className={`px-4 py-4 text-xs text-gray-500 ${isEditingColumns && !getCol('submissions').visible ? 'opacity-35' : ''}`}>
                         {dept.submittedByUsername ? (
                           <div className="space-y-1">
                             <div>
@@ -738,91 +1140,100 @@ export default function CycleDetailPage() {
                         ) : (
                           <span className="text-gray-400">ارسال نشده</span>
                         )}
-                      </td>
+                        </td>
+                      )}
 
-                      <td className="px-6 py-4 text-center">
-                        <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                          <Link
+                      <td className="px-3 py-2.5 text-center">
+                        <div className="flex items-center justify-center gap-1 flex-nowrap">
+                          <IconTooltipAction
+                            size="sm"
+                            tooltipPlacement="top"
+                            label="بازبینی"
                             href={`/payroll/department/${dept.id}`}
-                            className="inline-flex items-center gap-1 text-xs bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-2.5 py-1.5 rounded font-medium shadow-sm transition-colors"
+                            className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 shadow-sm"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
-                            بازبینی
-                          </Link>
+                          </IconTooltipAction>
 
                           {canTweak && (
-                            <button
+                            <IconTooltipAction
+                              size="sm"
+                              tooltipPlacement="top"
+                              label="ویرایش مقادیر (سرانه پایه، اضافه کار و رفاهی)"
                               onClick={() => openDeptEditModal(dept)}
-                              className="inline-flex items-center gap-1 text-xs bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-1.5 rounded font-medium shadow-2xs transition-colors"
-                              title="ویرایش سرانه پایه، اضافه کار و رفاهی این اداره"
+                              className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs"
                             >
                               <SlidersHorizontal className="w-3.5 h-3.5 text-amber-700" />
-                              ویرایش مقادیر
-                            </button>
+                            </IconTooltipAction>
                           )}
 
                           {canReview && dept.status === 'Submitted' && (
                             <>
-                              <button
+                              <IconTooltipAction
+                                size="sm"
+                                tooltipPlacement="top"
+                                label="تایید معاونت و ارجاع به دفتر مدیریت"
                                 onClick={() => handleQuickApprove(dept.id, 'Deputy')}
-                                className="inline-flex items-center gap-1 text-xs bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-2.5 py-1.5 rounded font-medium transition-colors"
-                                title="تایید در مرحله معاونت اداره و ارجاع به دفتر مدیریت"
+                                className="bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
-                                تایید معاونت
-                              </button>
+                              </IconTooltipAction>
 
-                              <button
+                              <IconTooltipAction
+                                size="sm"
+                                tooltipPlacement="top"
+                                label="عدم تایید و عودت به رییس اداره"
                                 onClick={() => {
                                   setRejectingDept(dept)
                                   setRejectionReason('')
                                 }}
-                                className="inline-flex items-center gap-1 text-xs bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-2.5 py-1.5 rounded font-medium transition-colors"
-                                title="عدم تایید و عودت به رییس اداره"
+                                className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200"
                               >
                                 <XCircle className="w-3.5 h-3.5" />
-                                عودت
-                              </button>
+                              </IconTooltipAction>
                             </>
                           )}
 
                           {canReview && dept.status === 'DeputyApproved' && (
                             <>
-                              <button
+                              <IconTooltipAction
+                                size="sm"
+                                tooltipPlacement="top"
+                                label="تایید نهایی دفتر مدیریت"
                                 onClick={() => handleQuickApprove(dept.id, 'Manager')}
-                                className="inline-flex items-center gap-1 text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded font-medium transition-colors"
-                                title="تایید نهایی دفتر مدیریت"
+                                className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
-                                تایید مدیریت
-                              </button>
+                              </IconTooltipAction>
 
-                              <button
+                              <IconTooltipAction
+                                size="sm"
+                                tooltipPlacement="top"
+                                label="عدم تایید و عودت به اداره"
                                 onClick={() => {
                                   setRejectingDept(dept)
                                   setRejectionReason('')
                                 }}
-                                className="inline-flex items-center gap-1 text-xs bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-2.5 py-1.5 rounded font-medium transition-colors"
-                                title="عدم تایید و عودت به اداره"
+                                className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200"
                               >
                                 <XCircle className="w-3.5 h-3.5" />
-                                عودت
-                              </button>
+                              </IconTooltipAction>
                             </>
                           )}
 
                           {canReview && dept.status === 'Approved' && (
-                            <button
+                            <IconTooltipAction
+                              size="sm"
+                              tooltipPlacement="top"
+                              label="عودت پرونده جهت اصلاح مجدد"
                               onClick={() => {
                                 setRejectingDept(dept)
                                 setRejectionReason('')
                               }}
-                              className="inline-flex items-center gap-1 text-xs bg-gray-50 hover:bg-red-50 text-gray-500 hover:text-red-700 border border-gray-200 hover:border-red-200 px-2 py-1.5 rounded text-[11px] transition-colors"
-                              title="عودت پرونده جهت اصلاح مجدد"
+                              className="bg-gray-50 hover:bg-red-50 text-gray-500 hover:text-red-700 border border-gray-200 hover:border-red-200"
                             >
-                              <XCircle className="w-3 h-3" />
-                              عودت
-                            </button>
+                              <XCircle className="w-3.5 h-3.5" />
+                            </IconTooltipAction>
                           )}
                         </div>
                       </td>
@@ -910,7 +1321,7 @@ export default function CycleDetailPage() {
                       تعدیل مبالغ کل دوره محاسبه
                     </h3>
                     <p className="text-xs text-gray-500 mt-0.5">
-                      تنظیم ارقام اضافه کار و رفاهی و بازتوزیع تناسبی در کلیه ادارات
+                      تنظیم سقف بودجه اضافه کار و رفاهی و بازتوزیع تناسبی در کلیه ادارات
                     </p>
                   </div>
                 </div>
@@ -961,10 +1372,10 @@ export default function CycleDetailPage() {
                       <div className="flex items-center justify-between">
                         <label className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
                           <DollarSign className="w-4 h-4 text-primary-600" />
-                          مجموع مبلغ اضافه کار
+                          مجموع سقف بودجه اضافه کار
                         </label>
                         <span className="text-[11px] text-gray-500 font-medium">
-                          فعلی: {formatNumber(totalOvertime)}
+                          فعلی: {formatNumber(totalOvertimeCap)}
                         </span>
                       </div>
 
@@ -995,7 +1406,7 @@ export default function CycleDetailPage() {
                               setOtPercentInput(e.target.value)
                               const pct = parseFloat(e.target.value)
                               if (!isNaN(pct)) {
-                                const newTotal = Math.round(totalOvertime * (1 + pct / 100))
+                                const newTotal = Math.round(totalOvertimeCap * (1 + pct / 100))
                                 setTargetOtInput(newTotal.toString())
                               }
                             }}
@@ -1012,12 +1423,12 @@ export default function CycleDetailPage() {
                           <span
                             dir="ltr"
                             className={`font-semibold ${
-                              parseInt(targetOtInput.replace(/,/g, ''), 10) - totalOvertime >= 0
+                              parseInt(targetOtInput.replace(/,/g, ''), 10) - totalOvertimeCap >= 0
                                 ? 'text-emerald-600'
                                 : 'text-red-600'
                             }`}
                           >
-                            {(parseInt(targetOtInput.replace(/,/g, ''), 10) - totalOvertime).toLocaleString('fa-IR')}{' '}
+                            {(parseInt(targetOtInput.replace(/,/g, ''), 10) - totalOvertimeCap).toLocaleString('fa-IR')}{' '}
                             ریال
                           </span>
                         </div>
@@ -1031,10 +1442,10 @@ export default function CycleDetailPage() {
                       <div className="flex items-center justify-between">
                         <label className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
                           <DollarSign className="w-4 h-4 text-primary-600" />
-                          مجموع مبلغ رفاهی
+                          مجموع سقف بودجه رفاهی
                         </label>
                         <span className="text-[11px] text-gray-500 font-medium">
-                          فعلی: {formatNumber(totalWelfare)}
+                          فعلی: {formatNumber(totalWelfareCap)}
                         </span>
                       </div>
 
@@ -1065,7 +1476,7 @@ export default function CycleDetailPage() {
                               setWfPercentInput(e.target.value)
                               const pct = parseFloat(e.target.value)
                               if (!isNaN(pct)) {
-                                const newTotal = Math.round(totalWelfare * (1 + pct / 100))
+                                const newTotal = Math.round(totalWelfareCap * (1 + pct / 100))
                                 setTargetWfInput(newTotal.toString())
                               }
                             }}
@@ -1082,12 +1493,12 @@ export default function CycleDetailPage() {
                           <span
                             dir="ltr"
                             className={`font-semibold ${
-                              parseInt(targetWfInput.replace(/,/g, ''), 10) - totalWelfare >= 0
+                              parseInt(targetWfInput.replace(/,/g, ''), 10) - totalWelfareCap >= 0
                                 ? 'text-emerald-600'
                                 : 'text-red-600'
                             }`}
                           >
-                            {(parseInt(targetWfInput.replace(/,/g, ''), 10) - totalWelfare).toLocaleString('fa-IR')}{' '}
+                            {(parseInt(targetWfInput.replace(/,/g, ''), 10) - totalWelfareCap).toLocaleString('fa-IR')}{' '}
                             ریال
                           </span>
                         </div>

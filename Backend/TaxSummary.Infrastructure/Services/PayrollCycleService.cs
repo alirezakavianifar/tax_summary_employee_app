@@ -928,22 +928,36 @@ public class PayrollCycleService : IPayrollCycleService
         int headerRow = 4;
         if (isBonus)
         {
-            var cols = new[] { "شماره کارمند", "نام کارمند", "پست", "سرانه پاداش", "توضیحات" };
+            var cols = new[] { "شماره کارمند", "نام کارمند", "پست", "رده سمت", "سقف مصوب (ریال)", "مبلغ پاداش نیم درصد (ریال)", "توضیحات" };
             for (int c = 0; c < cols.Length; c++)
             {
-                ws.Cells[headerRow, c + 1].Value = cols[c];
-                ws.Cells[headerRow, c + 1].Style.Font.Bold = true;
+                var cell = ws.Cells[headerRow, c + 1];
+                cell.Value = cols[c];
+                cell.Style.Font.Bold = true;
             }
 
             int rowIdx = 5;
-            foreach (var item in dept.Items)
+            foreach (var item in dept.Items.OrderBy(i => i.PersonnelNumber))
             {
                 ws.Cells[rowIdx, 1].Value = item.PersonnelNumber;
                 ws.Cells[rowIdx, 2].Value = item.EmployeeName;
                 ws.Cells[rowIdx, 3].Value = item.PositionTitle ?? "حسابرس";
-                ws.Cells[rowIdx, 4].Value = item.BaseBonusAmount;
-                ws.Cells[rowIdx, 5].Value = item.OfficerNotes;
+                ws.Cells[rowIdx, 4].Value = PositionTier.GetDisplayName(item.PositionTier);
+                ws.Cells[rowIdx, 5].Value = item.MaxBonusLimit ?? item.BaseBonusAmount;
+                ws.Cells[rowIdx, 5].Style.Numberformat.Format = "#,##0";
+                ws.Cells[rowIdx, 6].Value = item.IsExcluded ? 0 : (item.AdjustedBonusAmount ?? 0);
+                ws.Cells[rowIdx, 6].Style.Numberformat.Format = "#,##0";
+                ws.Cells[rowIdx, 7].Value = item.IsExcluded ? "محروم / مستثنی" : item.OfficerNotes;
                 rowIdx++;
+            }
+
+            ws.Cells[rowIdx, 1].Value = "جمع کل";
+            ws.Cells[rowIdx, 1].Style.Font.Bold = true;
+            if (rowIdx > 5)
+            {
+                ws.Cells[rowIdx, 6].Formula = $"SUM(F5:F{rowIdx - 1})";
+                ws.Cells[rowIdx, 6].Style.Font.Bold = true;
+                ws.Cells[rowIdx, 6].Style.Numberformat.Format = "#,##0";
             }
         }
         else
@@ -957,7 +971,7 @@ public class PayrollCycleService : IPayrollCycleService
 
             var empLookup = await BuildEmployeeLookupAsync(cancellationToken);
             int rowIdx = 5;
-            foreach (var item in dept.Items)
+            foreach (var item in dept.Items.OrderBy(i => i.PersonnelNumber))
             {
                 empLookup.TryGetValue(item.PersonnelNumber.Trim(), out var emp);
                 ws.Cells[rowIdx, 1].Value = item.PersonnelNumber;
@@ -969,9 +983,23 @@ public class PayrollCycleService : IPayrollCycleService
                 ws.Cells[rowIdx, 7].Value = item.InitialWelfareRate;
                 ws.Cells[rowIdx, 8].Value = item.AdjustedWelfareRate;
                 ws.Cells[rowIdx, 9].Value = item.CalculatedOvertimeAmount;
+                ws.Cells[rowIdx, 9].Style.Numberformat.Format = "#,##0";
                 ws.Cells[rowIdx, 10].Value = item.CalculatedWelfareAmount;
-                ws.Cells[rowIdx, 11].Value = item.OfficerNotes;
+                ws.Cells[rowIdx, 10].Style.Numberformat.Format = "#,##0";
+                ws.Cells[rowIdx, 11].Value = item.IsExcluded ? "محروم / مستثنی" : item.OfficerNotes;
                 rowIdx++;
+            }
+
+            ws.Cells[rowIdx, 1].Value = "جمع کل";
+            ws.Cells[rowIdx, 1].Style.Font.Bold = true;
+            if (rowIdx > 5)
+            {
+                ws.Cells[rowIdx, 9].Formula = $"SUM(I5:I{rowIdx - 1})";
+                ws.Cells[rowIdx, 9].Style.Font.Bold = true;
+                ws.Cells[rowIdx, 9].Style.Numberformat.Format = "#,##0";
+                ws.Cells[rowIdx, 10].Formula = $"SUM(J5:J{rowIdx - 1})";
+                ws.Cells[rowIdx, 10].Style.Font.Bold = true;
+                ws.Cells[rowIdx, 10].Style.Numberformat.Format = "#,##0";
             }
         }
 
@@ -1019,6 +1047,7 @@ public class PayrollCycleService : IPayrollCycleService
 
     public async Task<byte[]> ExportMasterExcelAsync(
         Guid cycleId,
+        bool singleSheet = false,
         CancellationToken cancellationToken = default)
     {
         var cycle = await _cycleRepository.GetCycleByIdAsync(cycleId, includeDetails: true, cancellationToken);
@@ -1026,6 +1055,123 @@ public class PayrollCycleService : IPayrollCycleService
 
         using var package = new ExcelPackage();
         var isBonus = cycle.ProcessType == "HalfPercentBonus";
+
+        if (singleSheet)
+        {
+            var ws = package.Workbook.Worksheets.Add("تجمیعی همه ادارات");
+            ws.View.RightToLeft = true;
+
+            var headerText = isBonus
+                ? $"کاربرگ تجمیعی تک‌شیت پاداش نیم درصد — {cycle.Title}\r\nشامل اطلاعات کلیه ادارات در یک صفحه"
+                : $"کاربرگ تجمیعی تک‌شیت اضافه کار و رفاهی — {cycle.Title}\r\nشامل اطلاعات کلیه ادارات در یک صفحه";
+
+            var endCol = isBonus ? "H" : "K";
+            ws.Cells[$"A1:{endCol}3"].Merge = true;
+            ws.Cells["A1"].Value = headerText;
+            var headerCell = ws.Cells["A1"];
+            headerCell.Style.Font.Bold = true;
+            headerCell.Style.Font.Color.SetColor(isBonus ? Color.Purple : Color.DarkBlue);
+            headerCell.Style.WrapText = true;
+            headerCell.Style.VerticalAlignment = ExcelVerticalAlignment.Center;
+            headerCell.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+
+            int headerRow = 4;
+            int rowIdx = 5;
+
+            if (isBonus)
+            {
+                var cols = new[] { "اداره", "شماره کارمند", "نام کارمند", "پست", "رده سمت", "سرانه پاداش پایه", "مبلغ پاداش پرداختی", "توضیحات" };
+                for (int c = 0; c < cols.Length; c++)
+                {
+                    var cell = ws.Cells[headerRow, c + 1];
+                    cell.Value = cols[c];
+                    cell.Style.Font.Bold = true;
+                    cell.Style.Fill.PatternType = ExcelFillStyle.Solid;
+                    cell.Style.Fill.BackgroundColor.SetColor(Color.FromArgb(235, 241, 222));
+                }
+
+                foreach (var dept in cycle.DepartmentEntries.OrderBy(d => d.DepartmentName))
+                {
+                    foreach (var item in dept.Items.OrderBy(i => i.PersonnelNumber))
+                    {
+                        ws.Cells[rowIdx, 1].Value = dept.DepartmentName;
+                        ws.Cells[rowIdx, 2].Value = item.PersonnelNumber;
+                        ws.Cells[rowIdx, 3].Value = item.EmployeeName;
+                        ws.Cells[rowIdx, 4].Value = item.PositionTitle ?? "حسابرس";
+                        ws.Cells[rowIdx, 5].Value = PositionTier.GetDisplayName(item.PositionTier);
+                        ws.Cells[rowIdx, 6].Value = item.BaseBonusAmount;
+                        ws.Cells[rowIdx, 6].Style.Numberformat.Format = "#,##0";
+                        ws.Cells[rowIdx, 7].Value = item.AdjustedBonusAmount ?? 0;
+                        ws.Cells[rowIdx, 7].Style.Numberformat.Format = "#,##0";
+                        ws.Cells[rowIdx, 8].Value = item.IsExcluded ? "محروم / مستثنی" : item.OfficerNotes;
+                        rowIdx++;
+                    }
+                }
+
+                ws.Cells[rowIdx, 1].Value = "جمع کل";
+                ws.Cells[rowIdx, 1].Style.Font.Bold = true;
+                if (rowIdx > 5)
+                {
+                    ws.Cells[rowIdx, 6].Formula = $"SUM(F5:F{rowIdx - 1})";
+                    ws.Cells[rowIdx, 6].Style.Font.Bold = true;
+                    ws.Cells[rowIdx, 6].Style.Numberformat.Format = "#,##0";
+                    ws.Cells[rowIdx, 7].Formula = $"SUM(G5:G{rowIdx - 1})";
+                    ws.Cells[rowIdx, 7].Style.Font.Bold = true;
+                    ws.Cells[rowIdx, 7].Style.Numberformat.Format = "#,##0";
+                    ws.Cells[$"A{headerRow}:H{rowIdx - 1}"].AutoFilter = true;
+                }
+            }
+            else
+            {
+                var cols = new[] { "اداره", "شماره کارمند", "نام کارمند", "پست", "نرخ اضافه کار اولیه", "نرخ اضافه کار نهایی", "نرخ رفاهی اولیه", "نرخ رفاهی نهایی", "مبلغ اضافه کار", "مبلغ رفاهی", "وضعیت/توضیحات" };
+                for (int c = 0; c < cols.Length; c++)
+                {
+                    var cell = ws.Cells[headerRow, c + 1];
+                    cell.Value = cols[c];
+                    cell.Style.Font.Bold = true;
+                    cell.Style.Fill.PatternType = ExcelFillStyle.Solid;
+                    cell.Style.Fill.BackgroundColor.SetColor(Color.FromArgb(220, 230, 241));
+                }
+
+                foreach (var dept in cycle.DepartmentEntries.OrderBy(d => d.DepartmentName))
+                {
+                    foreach (var item in dept.Items.OrderBy(i => i.PersonnelNumber))
+                    {
+                        ws.Cells[rowIdx, 1].Value = dept.DepartmentName;
+                        ws.Cells[rowIdx, 2].Value = item.PersonnelNumber;
+                        ws.Cells[rowIdx, 3].Value = item.EmployeeName;
+                        ws.Cells[rowIdx, 4].Value = item.PositionTitle ?? "حسابرس";
+                        ws.Cells[rowIdx, 5].Value = item.InitialOvertimeRate;
+                        ws.Cells[rowIdx, 6].Value = item.AdjustedOvertimeRate;
+                        ws.Cells[rowIdx, 7].Value = item.InitialWelfareRate;
+                        ws.Cells[rowIdx, 8].Value = item.AdjustedWelfareRate;
+                        ws.Cells[rowIdx, 9].Value = item.CalculatedOvertimeAmount;
+                        ws.Cells[rowIdx, 9].Style.Numberformat.Format = "#,##0";
+                        ws.Cells[rowIdx, 10].Value = item.CalculatedWelfareAmount;
+                        ws.Cells[rowIdx, 10].Style.Numberformat.Format = "#,##0";
+                        ws.Cells[rowIdx, 11].Value = item.IsExcluded ? "محروم / مستثنی" : item.OfficerNotes;
+                        rowIdx++;
+                    }
+                }
+
+                ws.Cells[rowIdx, 1].Value = "جمع کل";
+                ws.Cells[rowIdx, 1].Style.Font.Bold = true;
+                if (rowIdx > 5)
+                {
+                    ws.Cells[rowIdx, 9].Formula = $"SUM(I5:I{rowIdx - 1})";
+                    ws.Cells[rowIdx, 9].Style.Font.Bold = true;
+                    ws.Cells[rowIdx, 9].Style.Numberformat.Format = "#,##0";
+                    ws.Cells[rowIdx, 10].Formula = $"SUM(J5:J{rowIdx - 1})";
+                    ws.Cells[rowIdx, 10].Style.Font.Bold = true;
+                    ws.Cells[rowIdx, 10].Style.Numberformat.Format = "#,##0";
+                    ws.Cells[$"A{headerRow}:K{rowIdx - 1}"].AutoFilter = true;
+                }
+            }
+
+            ws.View.FreezePanes(5, 1);
+            ws.Cells.AutoFitColumns();
+            return package.GetAsByteArray();
+        }
 
         foreach (var dept in cycle.DepartmentEntries.OrderBy(d => d.DepartmentName))
         {
@@ -1064,7 +1210,7 @@ public class PayrollCycleService : IPayrollCycleService
                     ws.Cells[rowIdx, 4].Value = item.PositionTitle ?? "حسابرس";
                     ws.Cells[rowIdx, 5].Value = PositionTier.GetDisplayName(item.PositionTier);
                     ws.Cells[rowIdx, 6].Value = item.BaseBonusAmount;
-                    ws.Cells[rowIdx, 7].Value = item.AdjustedBonusAmount ?? item.BaseBonusAmount;
+                    ws.Cells[rowIdx, 7].Value = item.AdjustedBonusAmount ?? 0;
                     ws.Cells[rowIdx, 8].Value = item.IsExcluded ? "محروم / مستثنی" : item.OfficerNotes;
                     rowIdx++;
                 }
@@ -1122,6 +1268,181 @@ public class PayrollCycleService : IPayrollCycleService
         return package.GetAsByteArray();
     }
 
+    public async Task<byte[]> ExportPivotExcelAsync(
+        Guid cycleId,
+        CancellationToken cancellationToken = default)
+    {
+        var cycle = await _cycleRepository.GetCycleByIdAsync(cycleId, includeDetails: true, cancellationToken);
+        if (cycle == null) throw new KeyNotFoundException("دوره محاسبه یافت نشد");
+
+        using var package = new ExcelPackage();
+        var isBonus = cycle.ProcessType == "HalfPercentBonus";
+        var ws = package.Workbook.Worksheets.Add("خلاصه تجمیعی ادارات");
+        ws.View.RightToLeft = true;
+
+        var endCol = "I";
+        var titleText = isBonus
+            ? $"گزارش خلاصه گروه‌بندی‌شده (پیوت) پاداش نیم درصد به تفکیک اداره — {cycle.Title}"
+            : $"گزارش خلاصه گروه‌بندی‌شده (پیوت) اضافه کار و رفاهی به تفکیک اداره — {cycle.Title}";
+
+        ws.Cells[$"A1:{endCol}3"].Merge = true;
+        ws.Cells["A1"].Value = titleText;
+        var headerCell = ws.Cells["A1"];
+        headerCell.Style.Font.Bold = true;
+        headerCell.Style.Font.Size = 12;
+        headerCell.Style.Font.Color.SetColor(isBonus ? Color.Purple : Color.DarkBlue);
+        headerCell.Style.WrapText = true;
+        headerCell.Style.VerticalAlignment = ExcelVerticalAlignment.Center;
+        headerCell.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+
+        int headerRow = 4;
+        int rowIdx = 5;
+
+        string MapStatusLabel(string status) => status switch
+        {
+            PayrollDepartmentStatus.Pending => "در انتظار تکمیل",
+            PayrollDepartmentStatus.Draft => "پیش‌نویس",
+            PayrollDepartmentStatus.Submitted => "ارسال شده",
+            PayrollDepartmentStatus.DeputyApproved => "تایید معاونت",
+            PayrollDepartmentStatus.Approved => "تایید نهایی",
+            PayrollDepartmentStatus.Rejected => "نیازمند اصلاح",
+            _ => status
+        };
+
+        if (isBonus)
+        {
+            var cols = new[]
+            {
+                "اداره",
+                "وضعیت",
+                "تعداد کل کارکنان",
+                "تعداد مشمولین",
+                "تعداد محروم/مستثنی",
+                "سقف بودجه اداره (ریال)",
+                "جمع پاداش تخصیصی (ریال)",
+                "مانده بودجه (ریال)",
+                "درصد تحقق بودجه"
+            };
+            for (int c = 0; c < cols.Length; c++)
+            {
+                var cell = ws.Cells[headerRow, c + 1];
+                cell.Value = cols[c];
+                cell.Style.Font.Bold = true;
+                cell.Style.Fill.PatternType = ExcelFillStyle.Solid;
+                cell.Style.Fill.BackgroundColor.SetColor(Color.FromArgb(237, 233, 254));
+            }
+
+            foreach (var dept in cycle.DepartmentEntries.OrderBy(d => d.DepartmentName))
+            {
+                var totalCount = dept.Items.Count;
+                var excludedCount = dept.Items.Count(i => i.IsExcluded);
+                var eligibleCount = totalCount - excludedCount;
+                var allocatedBonus = dept.Items.Where(i => !i.IsExcluded).Sum(i => i.AdjustedBonusAmount ?? 0);
+
+                ws.Cells[rowIdx, 1].Value = dept.DepartmentName;
+                ws.Cells[rowIdx, 2].Value = MapStatusLabel(dept.Status);
+                ws.Cells[rowIdx, 3].Value = totalCount;
+                ws.Cells[rowIdx, 4].Value = eligibleCount;
+                ws.Cells[rowIdx, 5].Value = excludedCount;
+                ws.Cells[rowIdx, 6].Value = dept.BaseBonusCap ?? 0;
+                ws.Cells[rowIdx, 6].Style.Numberformat.Format = "#,##0";
+                ws.Cells[rowIdx, 7].Value = allocatedBonus;
+                ws.Cells[rowIdx, 7].Style.Numberformat.Format = "#,##0";
+                ws.Cells[rowIdx, 8].Formula = $"F{rowIdx}-G{rowIdx}";
+                ws.Cells[rowIdx, 8].Style.Numberformat.Format = "#,##0";
+                ws.Cells[rowIdx, 9].Formula = $"IF(F{rowIdx}>0,G{rowIdx}/F{rowIdx},0)";
+                ws.Cells[rowIdx, 9].Style.Numberformat.Format = "0.0%";
+                rowIdx++;
+            }
+
+            ws.Cells[rowIdx, 1].Value = "جمع کل استان";
+            ws.Cells[rowIdx, 1].Style.Font.Bold = true;
+            if (rowIdx > 5)
+            {
+                for (int col = 3; col <= 8; col++)
+                {
+                    var colLetter = ((char)('A' + col - 1)).ToString();
+                    var cell = ws.Cells[rowIdx, col];
+                    cell.Formula = $"SUM({colLetter}5:{colLetter}{rowIdx - 1})";
+                    cell.Style.Font.Bold = true;
+                    cell.Style.Numberformat.Format = "#,##0";
+                }
+                ws.Cells[rowIdx, 9].Formula = $"IF(F{rowIdx}>0,G{rowIdx}/F{rowIdx},0)";
+                ws.Cells[rowIdx, 9].Style.Font.Bold = true;
+                ws.Cells[rowIdx, 9].Style.Numberformat.Format = "0.0%";
+                ws.Cells[$"A{headerRow}:I{rowIdx - 1}"].AutoFilter = true;
+            }
+        }
+        else
+        {
+            var cols = new[]
+            {
+                "اداره",
+                "وضعیت",
+                "تعداد کل کارکنان",
+                "تعداد مشمولین",
+                "سقف اضافه کار (ریال)",
+                "جمع اضافه کار (ریال)",
+                "سقف رفاهی (ریال)",
+                "جمع رفاهی (ریال)",
+                "جمع کل تخصیصی (ریال)"
+            };
+            for (int c = 0; c < cols.Length; c++)
+            {
+                var cell = ws.Cells[headerRow, c + 1];
+                cell.Value = cols[c];
+                cell.Style.Font.Bold = true;
+                cell.Style.Fill.PatternType = ExcelFillStyle.Solid;
+                cell.Style.Fill.BackgroundColor.SetColor(Color.FromArgb(224, 231, 255));
+            }
+
+            foreach (var dept in cycle.DepartmentEntries.OrderBy(d => d.DepartmentName))
+            {
+                var totalCount = dept.Items.Count;
+                var eligibleCount = dept.Items.Count(i => !i.IsExcluded);
+                var otCap = dept.GetEffectiveOvertimePriceCap() ?? dept.BaseOvertimeCap ?? 0;
+                var wfCap = dept.GetEffectiveWelfarePriceCap() ?? dept.BaseWelfareCap ?? 0;
+                var otSum = dept.Items.Where(i => !i.IsExcluded).Sum(i => i.GetEffectiveOvertimeAmount());
+                var wfSum = dept.Items.Where(i => !i.IsExcluded).Sum(i => i.GetEffectiveWelfareAmount());
+
+                ws.Cells[rowIdx, 1].Value = dept.DepartmentName;
+                ws.Cells[rowIdx, 2].Value = MapStatusLabel(dept.Status);
+                ws.Cells[rowIdx, 3].Value = totalCount;
+                ws.Cells[rowIdx, 4].Value = eligibleCount;
+                ws.Cells[rowIdx, 5].Value = otCap;
+                ws.Cells[rowIdx, 5].Style.Numberformat.Format = "#,##0";
+                ws.Cells[rowIdx, 6].Value = otSum;
+                ws.Cells[rowIdx, 6].Style.Numberformat.Format = "#,##0";
+                ws.Cells[rowIdx, 7].Value = wfCap;
+                ws.Cells[rowIdx, 7].Style.Numberformat.Format = "#,##0";
+                ws.Cells[rowIdx, 8].Value = wfSum;
+                ws.Cells[rowIdx, 8].Style.Numberformat.Format = "#,##0";
+                ws.Cells[rowIdx, 9].Formula = $"F{rowIdx}+H{rowIdx}";
+                ws.Cells[rowIdx, 9].Style.Numberformat.Format = "#,##0";
+                rowIdx++;
+            }
+
+            ws.Cells[rowIdx, 1].Value = "جمع کل استان";
+            ws.Cells[rowIdx, 1].Style.Font.Bold = true;
+            if (rowIdx > 5)
+            {
+                for (int col = 3; col <= 9; col++)
+                {
+                    var colLetter = ((char)('A' + col - 1)).ToString();
+                    var cell = ws.Cells[rowIdx, col];
+                    cell.Formula = $"SUM({colLetter}5:{colLetter}{rowIdx - 1})";
+                    cell.Style.Font.Bold = true;
+                    cell.Style.Numberformat.Format = "#,##0";
+                }
+                ws.Cells[$"A{headerRow}:I{rowIdx - 1}"].AutoFilter = true;
+            }
+        }
+
+        ws.View.FreezePanes(5, 1);
+        ws.Cells.AutoFitColumns();
+        return package.GetAsByteArray();
+    }
+
     public async Task<PayrollCycleDetailDto> SendCycleToOfficesAsync(
         Guid cycleId,
         Guid currentUserId,
@@ -1170,25 +1491,24 @@ public class PayrollCycleService : IPayrollCycleService
             if (d != null) depts.Add(d);
         }
 
-        var allItems = depts.SelectMany(d => d.Items).Where(i => !i.IsExcluded).ToList();
-        long currentTotalOvertime = allItems.Sum(i => i.GetEffectiveOvertimeAmount());
-        long currentTotalWelfare = allItems.Sum(i => i.GetEffectiveWelfareAmount());
+        long currentTotalOvertimeCap = depts.Sum(d => (long)Math.Round(d.BaseOvertimeCap ?? 0));
+        long currentTotalWelfareCap = depts.Sum(d => (long)Math.Round(d.BaseWelfareCap ?? 0));
 
         double overtimeFactor = 1.0;
         double welfareFactor = 1.0;
 
-        if (dto.TargetTotalOvertimeAmount.HasValue && dto.TargetTotalOvertimeAmount.Value > 0 && currentTotalOvertime > 0)
+        if (dto.TargetTotalOvertimeAmount.HasValue && dto.TargetTotalOvertimeAmount.Value > 0 && currentTotalOvertimeCap > 0)
         {
-            overtimeFactor = (double)dto.TargetTotalOvertimeAmount.Value / currentTotalOvertime;
+            overtimeFactor = (double)dto.TargetTotalOvertimeAmount.Value / currentTotalOvertimeCap;
         }
         else if (dto.OvertimeAdjustmentPercentage.HasValue)
         {
             overtimeFactor = 1.0 + (dto.OvertimeAdjustmentPercentage.Value / 100.0);
         }
 
-        if (dto.TargetTotalWelfareAmount.HasValue && dto.TargetTotalWelfareAmount.Value > 0 && currentTotalWelfare > 0)
+        if (dto.TargetTotalWelfareAmount.HasValue && dto.TargetTotalWelfareAmount.Value > 0 && currentTotalWelfareCap > 0)
         {
-            welfareFactor = (double)dto.TargetTotalWelfareAmount.Value / currentTotalWelfare;
+            welfareFactor = (double)dto.TargetTotalWelfareAmount.Value / currentTotalWelfareCap;
         }
         else if (dto.WelfareAdjustmentPercentage.HasValue)
         {
@@ -1310,7 +1630,7 @@ public class PayrollCycleService : IPayrollCycleService
             TotalEmployees = allItems.Count,
             TotalOvertimeAmount = allItems.Sum(i => i.GetEffectiveOvertimeAmount()),
             TotalWelfareAmount = allItems.Sum(i => i.GetEffectiveWelfareAmount()),
-            TotalBonusAmount = allItems.Sum(i => i.AdjustedBonusAmount ?? i.BaseBonusAmount ?? 0)
+            TotalBonusAmount = allItems.Sum(i => i.AdjustedBonusAmount ?? 0)
         };
     }
 
@@ -1332,7 +1652,7 @@ public class PayrollCycleService : IPayrollCycleService
             EmployeeCount = items.Count,
             TotalOvertimeAmount = items.Sum(i => i.GetEffectiveOvertimeAmount()),
             TotalWelfareAmount = items.Sum(i => i.GetEffectiveWelfareAmount()),
-            TotalBonusAmount = items.Sum(i => i.AdjustedBonusAmount ?? i.BaseBonusAmount ?? 0),
+            TotalBonusAmount = items.Sum(i => i.AdjustedBonusAmount ?? 0),
             SubmittedByUsername = d.SubmittedBy?.Username,
             SubmittedAt = d.SubmittedAt,
             DeputyApprovedByUsername = d.DeputyApprovedBy?.Username,
@@ -1491,7 +1811,7 @@ public class PayrollCycleService : IPayrollCycleService
             EmployeeCount = items.Count,
             TotalOvertimeAmount = items.Sum(i => i.GetEffectiveOvertimeAmount()),
             TotalWelfareAmount = items.Sum(i => i.GetEffectiveWelfareAmount()),
-            TotalBonusAmount = items.Sum(i => i.AdjustedBonusAmount ?? i.BaseBonusAmount ?? 0),
+            TotalBonusAmount = items.Sum(i => i.AdjustedBonusAmount ?? 0),
             CurrentWorkflowStepKey = currentStep?.StepKey ?? d.CurrentWorkflowStepKey,
             CurrentWorkflowStepTitle = currentStep?.Title,
             CurrentWorkflowStepOrder = currentStep?.StepOrder ?? d.CurrentWorkflowStepOrder,
@@ -1521,7 +1841,7 @@ public class PayrollCycleService : IPayrollCycleService
                     BaseOvertimeAmount = i.BaseOvertimeAmount,
                     BaseWelfareAmount = i.BaseWelfareAmount,
                     BaseBonusAmount = i.BaseBonusAmount,
-                    AdjustedBonusAmount = i.AdjustedBonusAmount ?? i.BaseBonusAmount,
+                    AdjustedBonusAmount = i.AdjustedBonusAmount ?? 0,
                     CalculatedOvertimeAmount = i.CalculatedOvertimeAmount,
                     CalculatedWelfareAmount = i.CalculatedWelfareAmount,
                     IsLaborPosition = i.IsLaborPosition,

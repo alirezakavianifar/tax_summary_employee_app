@@ -205,7 +205,7 @@ public class PayrollDepartmentEntry
         {
             if (BaseBonusCap.HasValue && BaseBonusCap.Value > 0)
             {
-                var totalBonus = nonExcluded.Sum(i => i.AdjustedBonusAmount ?? i.BaseBonusAmount ?? 0);
+                var totalBonus = nonExcluded.Sum(i => i.AdjustedBonusAmount ?? 0);
                 if (totalBonus > BaseBonusCap.Value)
                 {
                     throw new InvalidOperationException(

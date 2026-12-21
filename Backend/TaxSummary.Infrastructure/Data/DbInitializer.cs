@@ -65,6 +65,7 @@ public static class DbInitializer
         await SeedRefundWorkflowStepsAsync(context);
         await SeedPayrollWorkflowStepsAsync(context);
         await SeedPayrollValidationRulesAsync(context);
+        await SeedPayrollCycleTableConfigAsync(context);
 
         // Seed and synchronize Offices and UserOffices
         await SeedOfficesAndUserOfficesAsync(context);
@@ -1074,6 +1075,21 @@ public static class DbInitializer
         {
             await context.PayrollValidationRules.AddAsync(PayrollValidationRules.CreateDefault());
             await context.SaveChangesAsync();
+        }
+    }
+
+    private static async Task SeedPayrollCycleTableConfigAsync(TaxSummaryDbContext context)
+    {
+        if (!context.Database.IsInMemory())
+        {
+            await context.Database.ExecuteSqlRawAsync(@"
+                CREATE TABLE IF NOT EXISTS PayrollCycleTableConfigs (
+                    Id TEXT PRIMARY KEY NOT NULL,
+                    ConfigJson TEXT NOT NULL,
+                    UpdatedByUserId TEXT NULL,
+                    UpdatedAt TEXT NOT NULL
+                );
+            ");
         }
     }
 

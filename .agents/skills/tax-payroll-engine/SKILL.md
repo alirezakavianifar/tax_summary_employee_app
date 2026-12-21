@@ -22,10 +22,15 @@ description: >-
 
 ## 3. Excel Ingestion & EPPlus 7 Export
 - **Ingestion**: Sanitize strings with `FormulaInjectionSanitizer` (`=`, `@`, `+`, `-`) and validate national IDs/personnel numbers against `taxsummary.db`.
-- **EPPlus 7 Export (`IPayrollExcelExportService`)**: Set `worksheet.View.RightToLeft = true`, use live Excel formulas (`SUM`, `AVERAGE`, `IF`) for totals, and format Rials as `#,##0` and hours as `0.0`.
+- **EPPlus 7 Export (`IPayrollExcelExportService` / `PayrollCycleService.ExportMasterExcelAsync`)**: Set `worksheet.View.RightToLeft = true`, use live Excel formulas (`SUM`, `AVERAGE`, `IF`) for totals, and format Rials as `#,##0` and hours as `0.0`.
+- **Master Export Modes (`GET /api/payroll/cycles/{id}/export-master?singleSheet=false|true`)**:
+  - `singleSheet=false` (default): multi-sheet workbook (one worksheet per office).
+  - `singleSheet=true`: single consolidated RTL worksheet (`تجمیعی همه ادارات`) with all offices sorted by office & personnel number, AutoFilter, frozen header row (`row 4`), `#,##0` Rial formatting, and live `SUM(...)` grand totals.
+- **Dynamic Export RBAC**: Both buttons are independently controlled via `MenuSettings` (default: `Admin` only) — `action_payroll_export_master_multi` and `action_payroll_export_master_single` — enforced dynamically in `PayrollCyclesController.ExportMasterExcel` and gated via `isActionVisible(...)` on `/payroll/cycles/[id]`.
 
-## 4. Endpoints, Pages, Freshness & Archive Tabs
-- **Controllers**: `PayrollCyclesController.cs` (`/api/payrollcycles`), `PayrollWorkflowSettingsController.cs` (`/api/payroll-workflow-settings`), `PayrollValidationRulesController.cs` (`/api/payroll-validation-rules`).
+## 4. Endpoints, Pages, Freshness, Archive Tabs & Compact Layout
+- **Controllers**: `PayrollCyclesController.cs` (`/api/payroll/cycles`), `PayrollWorkflowSettingsController.cs` (`/api/payroll-workflow-settings`), `PayrollValidationRulesController.cs` (`/api/payroll-validation-rules`).
 - **Freshness & `بایگانی` Tabs**: `PayrollCycleSummaryDto` and `PayrollDepartmentEntrySummaryDto` compute `IsNewest`, `IsRecent`, `IsActionRequired`, and `PendingActionCount` (no DB migration). Both `/payroll/my-department` and `/payroll/cycles` separate newest active lists from old/completed/superseded items via a dedicated **`بایگانی`** tab (`PayrollFreshnessBadge.tsx`).
+- **Compact Above-the-Fold UI**: Keep list/catalog headers compact (single-line title + inline actions, compact KPI strip, combined tabs + search + collapsible `فیلترها`, single-row scrollable category pills) so primary cards stay visible above the fold at `1366×768`.
 - **Frontend Pages**: `frontend/app/payroll/page.tsx`, `cycles/page.tsx`, `cycles/[id]/page.tsx`, `my-department/page.tsx`, `department/[id]/page.tsx`, `admin/payroll-workflow/page.tsx`, `admin/payroll-rules/page.tsx`.
-- **Menu Registration Checklist**: New payroll/admin pages must be added to **all three** places: `DefaultMenuSettings.cs`, `frontend/lib/modules/portalRegistry.ts`, and `frontend/contexts/MenuSettingsContext.tsx` (`ACTION_ROUTE_MAP`).
+- **Menu Registration Checklist**: New payroll/admin pages/actions must be registered in `DefaultMenuSettings.cs`, `frontend/contexts/MenuSettingsContext.tsx` (`ACTION_ROUTE_MAP`), and (for sidebar items) `frontend/lib/modules/portalRegistry.ts`.

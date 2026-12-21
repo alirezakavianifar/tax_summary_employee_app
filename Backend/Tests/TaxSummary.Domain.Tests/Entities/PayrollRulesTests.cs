@@ -330,11 +330,40 @@ public class PayrollRulesTests
         dept.Items.Add(item1);
         dept.Items.Add(item2);
 
+        // Unedited items default to 0 and must not trigger cap violation
+        dept.ValidateDepartmentLimits("HalfPercentBonus");
+
+        // Explicitly enter bonus amounts exceeding the 100,000,000 cap
+        item1.UpdateAdjustments(null, null, null, false, false, adjustedBonusAmount: 60000000);
+        item2.UpdateAdjustments(null, null, null, false, false, adjustedBonusAmount: 50000000);
+
         // Act & Assert: Total = 110,000,000 > 100,000,000 cap
         var ex = Assert.Throws<InvalidOperationException>(() =>
             dept.ValidateDepartmentLimits("HalfPercentBonus"));
 
         Assert.Contains("مجموع پاداش نیم درصد", ex.Message);
+    }
+
+    [Fact]
+    public void GetEffectiveAmounts_UneditedItems_DefaultToZero()
+    {
+        var item = PayrollEmployeeItem.Create(
+            Guid.NewGuid(),
+            "9001",
+            "کارمند پیش‌فرض",
+            initialOvertimeRate: 40,
+            initialWelfareRate: 60,
+            baseOvertimeAmount: 200000,
+            baseWelfareAmount: 50000000
+        );
+
+        Assert.Equal(0, item.GetEffectiveOvertimeAmount());
+        Assert.Equal(0, item.GetEffectiveWelfareAmount());
+
+        item.UpdateAdjustments(10, 20, null, false, isRatedProcess: true);
+
+        Assert.Equal(2000000, item.GetEffectiveOvertimeAmount());
+        Assert.Equal(10000000, item.GetEffectiveWelfareAmount());
     }
 
     [Fact]
@@ -477,9 +506,9 @@ public class PayrollRulesTests
         Assert.Equal(0, item.CalculatedOvertimeAmount);
         Assert.Equal(0, item.CalculatedWelfareAmount);
 
-        // But effective amounts for cycle totals reflect base coefficients
-        Assert.Equal(45000000, item.GetEffectiveOvertimeAmount()); // 500,000 * 90
-        Assert.Equal(56000000, item.GetEffectiveWelfareAmount());  // 80,000,000 * 70%
+        // Before officer completes row, effective amounts default to zero
+        Assert.Equal(0, item.GetEffectiveOvertimeAmount());
+        Assert.Equal(0, item.GetEffectiveWelfareAmount());
     }
 
     [Fact]

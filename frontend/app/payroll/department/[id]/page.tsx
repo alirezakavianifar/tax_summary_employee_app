@@ -175,7 +175,7 @@ export default function DepartmentWorkspacePage() {
   }, [items])
 
   const totalBonusLive = useMemo(() => {
-    return items.filter((i) => !i.isExcluded).reduce((sum, i) => sum + (i.adjustedBonusAmount ?? i.baseBonusAmount ?? 0), 0)
+    return items.filter((i) => !i.isExcluded).reduce((sum, i) => sum + (i.adjustedBonusAmount ?? 0), 0)
   }, [items])
 
   // Overtime and Welfare Rate sums for Rated process
@@ -319,7 +319,7 @@ export default function DepartmentWorkspacePage() {
       id: i.id,
       adjustedOvertimeRate: i.adjustedOvertimeRate,
       adjustedWelfareRate: i.adjustedWelfareRate,
-      adjustedBonusAmount: i.adjustedBonusAmount ?? i.baseBonusAmount,
+      adjustedBonusAmount: i.adjustedBonusAmount ?? 0,
       officerNotes: i.officerNotes,
       isExcluded: i.isExcluded,
     }))
@@ -362,7 +362,7 @@ export default function DepartmentWorkspacePage() {
       id: i.id,
       adjustedOvertimeRate: i.adjustedOvertimeRate,
       adjustedWelfareRate: i.adjustedWelfareRate,
-      adjustedBonusAmount: i.adjustedBonusAmount ?? i.baseBonusAmount,
+      adjustedBonusAmount: i.adjustedBonusAmount ?? 0,
       officerNotes: i.officerNotes,
       isExcluded: i.isExcluded,
     }))
@@ -390,6 +390,29 @@ export default function DepartmentWorkspacePage() {
 
   const handleExportDeptExcel = async () => {
     try {
+      // Auto-save unsaved edits so the downloaded Excel always reflects what is shown on screen
+      if (!isReadOnly && isDirty) {
+        if (individualValidationErrors.length > 0) {
+          alert(`قبل از دریافت فایل اکسل، لطفاً خطاهای زیر را اصلاح نمایید:\n\n${individualValidationErrors.slice(0, 3).join('\n')}`)
+          return
+        }
+        const payloadItems: UpdateEmployeeItemAdjustmentDto[] = items.map((i) => ({
+          id: i.id,
+          adjustedOvertimeRate: i.adjustedOvertimeRate,
+          adjustedWelfareRate: i.adjustedWelfareRate,
+          adjustedBonusAmount: i.adjustedBonusAmount ?? 0,
+          officerNotes: i.officerNotes,
+          isExcluded: i.isExcluded,
+        }))
+        const saved = await payrollCyclesApi.saveDraft(deptId, {
+          notes,
+          items: payloadItems,
+        })
+        setDept(saved)
+        setItems(saved.items)
+        setIsDirty(false)
+      }
+
       const blob = await payrollCyclesApi.exportDepartmentExcel(deptId)
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -486,7 +509,7 @@ export default function DepartmentWorkspacePage() {
           (rules.enableMinWelfareThreshold &&
             item.adjustedWelfareRate > 0 &&
             item.adjustedWelfareRate < rules.minWelfarePercentageThreshold))
-      const isBonusExceeded = isBonus && item.maxBonusLimit != null && ((item.adjustedBonusAmount ?? item.baseBonusAmount ?? 0) > item.maxBonusLimit)
+      const isBonusExceeded = isBonus && item.maxBonusLimit != null && ((item.adjustedBonusAmount ?? 0) > item.maxBonusLimit)
       return isOtInvalid || isWelfareInvalid || isBonusExceeded
     })
   }, [items, isBonus, rules])
@@ -1081,7 +1104,7 @@ export default function DepartmentWorkspacePage() {
                     item.adjustedWelfareRate < rules.minWelfarePercentageThreshold
                   const isWelfareInvalid = isWelfareExceeded || isWelfareUnderMin
 
-                  const isBonusExceeded = isBonus && item.maxBonusLimit != null && ((item.adjustedBonusAmount ?? item.baseBonusAmount ?? 0) > item.maxBonusLimit)
+                  const isBonusExceeded = isBonus && item.maxBonusLimit != null && ((item.adjustedBonusAmount ?? 0) > item.maxBonusLimit)
                   const hasRowError = isOtInvalid || isWelfareInvalid || isBonusExceeded
 
                   return (
@@ -1249,7 +1272,7 @@ export default function DepartmentWorkspacePage() {
                           <td className="px-3 py-2 text-left bg-purple-50/40">
                             {isReadOnly ? (
                               <span className={`font-bold ${isBonusExceeded ? 'text-red-600' : 'text-gray-900'}`}>
-                                {formatNumber(item.adjustedBonusAmount ?? item.baseBonusAmount)}
+                                {formatNumber(item.adjustedBonusAmount ?? 0)}
                               </span>
                             ) : (
                               <div className="flex flex-col">
@@ -1259,12 +1282,12 @@ export default function DepartmentWorkspacePage() {
                                   min="0"
                                   max={item.maxBonusLimit ?? undefined}
                                   disabled={item.isExcluded}
-                                  value={item.adjustedBonusAmount ?? item.baseBonusAmount ?? ''}
+                                  value={item.adjustedBonusAmount ?? 0}
                                   onChange={(e) =>
                                     handleRateChange(
                                       item.id,
                                       'adjustedBonusAmount',
-                                      e.target.value === '' ? null : parseFloat(e.target.value)
+                                      e.target.value === '' ? 0 : parseFloat(e.target.value)
                                     )
                                   }
                                   className={`w-32 px-2 py-1 text-left font-bold text-xs bg-white border rounded focus:ring-2 focus:outline-none ${

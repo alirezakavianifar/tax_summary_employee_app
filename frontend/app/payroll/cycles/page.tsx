@@ -16,6 +16,7 @@ import {
   formatRelativeAgeFa,
 } from '@/components/payroll/PayrollFreshnessBadge'
 import { PROCESS_TYPE_LABELS } from '@/lib/api/payroll'
+import { IconTooltipAction } from '@/components/reporting/IconTooltipAction'
 import ShamsiDatePicker from '@/components/ShamsiDatePicker'
 import { PERSIAN_MONTH_NAMES, getTodayJalali, toPersianDigits } from '@/lib/jalali'
 import {
@@ -437,23 +438,26 @@ export default function PayrollCyclesPage() {
 
           <div className="flex items-center gap-2 shrink-0">
             {isAdmin && (
-              <Link
+              <IconTooltipAction
+                size="sm"
+                tooltipPlacement="bottom"
                 href="/admin/menu-settings?highlight=action_payroll_create_cycle"
-                className="inline-flex items-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-2.5 py-1.5 rounded-lg font-medium transition-colors text-xs whitespace-nowrap"
-                title="پیکربندی دسترسی نقش‌ها به تعریف دوره جدید"
+                label="پیکربندی دسترسی تعریف دوره"
+                className="bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200"
               >
-                <Shield className="w-3.5 h-3.5 text-purple-600" />
-                <span>پیکربندی دسترسی</span>
-              </Link>
+                <Shield className="w-4 h-4" />
+              </IconTooltipAction>
             )}
 
-            <Link
+            <IconTooltipAction
+              size="sm"
+              tooltipPlacement="bottom"
               href="/payroll/my-department"
-              className="inline-flex items-center gap-1.5 bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 px-3 py-1.5 rounded-lg font-medium transition-colors text-xs whitespace-nowrap"
+              label="ورود به کارپوشه اداره من"
+              className="bg-white text-primary-600 border border-gray-300 hover:bg-gray-50"
             >
-              <Building2 className="w-3.5 h-3.5 text-primary-600" />
-              کارپوشه اداره من
-            </Link>
+              <Building2 className="w-4 h-4" />
+            </IconTooltipAction>
 
             {canCreateCycle && (
               <button
@@ -610,15 +614,16 @@ export default function PayrollCyclesPage() {
                 {isFilterActive && <span className="w-2 h-2 rounded-full bg-primary-600" />}
               </button>
 
-              <button
-                type="button"
+              <IconTooltipAction
+                size="sm"
+                tooltipPlacement="bottom"
+                label="بروزرسانی داده‌ها"
                 onClick={loadCycles}
                 disabled={loading}
-                className="p-1.5 rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-600 transition-colors disabled:opacity-50"
-                title="بروزرسانی داده‌ها"
+                className="border border-gray-300 bg-white hover:bg-gray-50 text-gray-600"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              </button>
+              </IconTooltipAction>
             </div>
           </div>
 

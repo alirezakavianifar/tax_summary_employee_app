@@ -1,5 +1,22 @@
 import { apiClient } from './client'
 
+export interface PayrollCycleColumnConfigDto {
+  key: string
+  label: string
+  visible: boolean
+}
+
+export interface PayrollCycleKpiBindingDto {
+  label: string
+  sourceColumn: 'totalOvertime' | 'totalWelfare' | 'baseOvertimeCap' | 'baseWelfareCap' | 'combinedOtWelfare' | string
+}
+
+export interface PayrollCycleTableConfigDto {
+  columns: PayrollCycleColumnConfigDto[]
+  overtimeKpi: PayrollCycleKpiBindingDto
+  welfareKpi: PayrollCycleKpiBindingDto
+}
+
 export interface PayrollCycleSummaryDto {
   id: string
   cycleCode: string
@@ -309,11 +326,29 @@ export const payrollCyclesApi = {
     return response.data
   },
 
-  exportMasterExcel: async (cycleId: string): Promise<Blob> => {
+  exportMasterExcel: async (cycleId: string, singleSheet = false): Promise<Blob> => {
     const response = await apiClient.get(`${CYCLES_BASE}/${cycleId}/export-master`, {
+      params: singleSheet ? { singleSheet: true } : undefined,
       responseType: 'blob',
     })
     return response.data as Blob
+  },
+
+  exportPivotExcel: async (cycleId: string): Promise<Blob> => {
+    const response = await apiClient.get(`${CYCLES_BASE}/${cycleId}/export-pivot`, {
+      responseType: 'blob',
+    })
+    return response.data as Blob
+  },
+
+  getTableConfig: async (): Promise<PayrollCycleTableConfigDto> => {
+    const response = await apiClient.get<PayrollCycleTableConfigDto>(`${CYCLES_BASE}/table-config`)
+    return response.data
+  },
+
+  saveTableConfig: async (config: PayrollCycleTableConfigDto): Promise<PayrollCycleTableConfigDto> => {
+    const response = await apiClient.put<PayrollCycleTableConfigDto>(`${CYCLES_BASE}/table-config`, config)
+    return response.data
   },
 
   sendToOffices: async (id: string): Promise<PayrollCycleDetailDto> => {

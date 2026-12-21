@@ -1,10 +1,14 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
+using System.Text.Json;
 using TaxSummary.Application.DTOs.PayrollCycle;
 using TaxSummary.Api.Attributes;
 using TaxSummary.Application.Services;
 using TaxSummary.Domain.Entities;
+using TaxSummary.Domain.Interfaces;
+using TaxSummary.Infrastructure.Data;
 
 namespace TaxSummary.Api.Controllers;
 
@@ -19,13 +23,19 @@ namespace TaxSummary.Api.Controllers;
 public class PayrollCyclesController : ControllerBase
 {
     private readonly IPayrollCycleService _cycleService;
+    private readonly IMenuSettingsRepository _menuSettingsRepository;
+    private readonly TaxSummaryDbContext _dbContext;
     private readonly ILogger<PayrollCyclesController> _logger;
 
     public PayrollCyclesController(
         IPayrollCycleService cycleService,
+        IMenuSettingsRepository menuSettingsRepository,
+        TaxSummaryDbContext dbContext,
         ILogger<PayrollCyclesController> logger)
     {
         _cycleService = cycleService ?? throw new ArgumentNullException(nameof(cycleService));
+        _menuSettingsRepository = menuSettingsRepository ?? throw new ArgumentNullException(nameof(menuSettingsRepository));
+        _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -370,15 +380,153 @@ public class PayrollCyclesController : ControllerBase
     }
 
     /// <summary>
-    /// Export master consolidated multi-sheet Excel for entire cycle (Admin only)
+    /// Export master consolidated Excel for entire cycle (multi-sheet by default, or single-sheet when singleSheet=true).
+    /// Access is governed dynamically by MenuSettings keys:
+    /// action_payroll_export_master_multi / action_payroll_export_master_single.
     /// </summary>
     [HttpGet("{id:guid}/export-master")]
-    [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> ExportMasterExcel(Guid id, CancellationToken cancellationToken)
+    [Authorize]
+    public async Task<IActionResult> ExportMasterExcel(
+        Guid id,
+        [FromQuery] bool singleSheet = false,
+        CancellationToken cancellationToken = default)
     {
-        var bytes = await _cycleService.ExportMasterExcelAsync(id, cancellationToken);
-        var filename = $"payroll_master_consolidated_{DateTime.UtcNow:yyyyMMdd_HHmm}.xlsx";
+        var role = GetCurrentUserRole();
+        if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase))
+        {
+            var actionKey = singleSheet
+                ? "action_payroll_export_master_single"
+                : "action_payroll_export_master_multi";
+            var setting = await _menuSettingsRepository.GetByKeyAsync(actionKey, cancellationToken);
+            if (setting != null && (!setting.IsVisible || !setting.IsRoleAllowed(role)))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = $"دسترسی به «{setting.Title}» برای نقش کاربری شما ({role}) مجاز نمی‌باشد.",
+                    moduleKey = actionKey
+                });
+            }
+        }
+
+        var bytes = await _cycleService.ExportMasterExcelAsync(id, singleSheet, cancellationToken);
+        var suffix = singleSheet ? "single_sheet" : "multi_sheet";
+        var filename = $"payroll_master_{suffix}_{DateTime.UtcNow:yyyyMMdd_HHmm}.xlsx";
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename);
+    }
+
+    /// <summary>
+    /// Export grouped/pivot summary Excel aggregated by office for entire cycle.
+    /// Access governed by MenuSettings key: action_payroll_export_master_pivot.
+    /// </summary>
+    [HttpGet("{id:guid}/export-pivot")]
+    [Authorize]
+    public async Task<IActionResult> ExportPivotExcel(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var role = GetCurrentUserRole();
+        if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase))
+        {
+            const string actionKey = "action_payroll_export_master_pivot";
+            var setting = await _menuSettingsRepository.GetByKeyAsync(actionKey, cancellationToken);
+            if (setting != null && (!setting.IsVisible || !setting.IsRoleAllowed(role)))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = $"دسترسی به «{setting.Title}» برای نقش کاربری شما ({role}) مجاز نمی‌باشد.",
+                    moduleKey = actionKey
+                });
+            }
+        }
+
+        var bytes = await _cycleService.ExportPivotExcelAsync(id, cancellationToken);
+        var filename = $"payroll_pivot_summary_{DateTime.UtcNow:yyyyMMdd_HHmm}.xlsx";
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename);
+    }
+
+    /// <summary>
+    /// Get persisted column labels, visibility, and KPI source bindings for /payroll/cycles/[id]
+    /// </summary>
+    [HttpGet("table-config")]
+    [Authorize]
+    [ProducesResponseType(typeof(PayrollCycleTableConfigDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PayrollCycleTableConfigDto>> GetTableConfig(CancellationToken cancellationToken)
+    {
+        var row = await _dbContext.PayrollCycleTableConfigs
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == PayrollCycleTableConfig.DefaultKey, cancellationToken);
+
+        if (row == null || string.IsNullOrWhiteSpace(row.ConfigJson))
+        {
+            return Ok(PayrollCycleTableConfigDto.CreateDefault());
+        }
+
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<PayrollCycleTableConfigDto>(row.ConfigJson);
+            if (parsed == null) return Ok(PayrollCycleTableConfigDto.CreateDefault());
+            // Backfill any newly added default columns (e.g. baseWelfareCap) into older saved configs
+            var defaults = PayrollCycleTableConfigDto.CreateDefault();
+            foreach (var defCol in defaults.Columns)
+            {
+                var existingCol = parsed.Columns.FirstOrDefault(c => c.Key.Equals(defCol.Key, StringComparison.OrdinalIgnoreCase));
+                if (existingCol == null)
+                {
+                    parsed.Columns.Add(defCol);
+                }
+                else if (defCol.Key == "baseBudgetCap" && existingCol.Label == "سقف بودجه مصوب (ریال)")
+                {
+                    existingCol.Label = defCol.Label;
+                }
+            }
+            return Ok(parsed);
+        }
+        catch
+        {
+            return Ok(PayrollCycleTableConfigDto.CreateDefault());
+        }
+    }
+
+    /// <summary>
+    /// Save persisted column labels, visibility, and KPI source bindings for /payroll/cycles/[id] (Admin only)
+    /// </summary>
+    [HttpPut("table-config")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(PayrollCycleTableConfigDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PayrollCycleTableConfigDto>> SaveTableConfig(
+        [FromBody] PayrollCycleTableConfigDto dto,
+        CancellationToken cancellationToken)
+    {
+        if (dto == null || dto.Columns == null || dto.Columns.Count == 0)
+        {
+            return BadRequest(new { error = "تنظیمات ستون‌ها نامعتبر است." });
+        }
+
+        // Always keep departmentName and actions visible
+        foreach (var col in dto.Columns)
+        {
+            if (col.Key is "departmentName" or "actions")
+                col.Visible = true;
+        }
+
+        var json = JsonSerializer.Serialize(dto);
+        var userId = GetCurrentUserId();
+        var existing = await _dbContext.PayrollCycleTableConfigs
+            .FirstOrDefaultAsync(x => x.Id == PayrollCycleTableConfig.DefaultKey, cancellationToken);
+
+        if (existing == null)
+        {
+            await _dbContext.PayrollCycleTableConfigs.AddAsync(
+                PayrollCycleTableConfig.Create(json, userId),
+                cancellationToken);
+        }
+        else
+        {
+            existing.Update(json, userId);
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return Ok(dto);
     }
 
     private Guid GetCurrentUserId()

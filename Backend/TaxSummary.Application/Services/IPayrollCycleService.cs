@@ -84,6 +84,11 @@ public interface IPayrollCycleService
 
     Task<byte[]> ExportMasterExcelAsync(
         Guid cycleId,
+        bool singleSheet = false,
+        CancellationToken cancellationToken = default);
+
+    Task<byte[]> ExportPivotExcelAsync(
+        Guid cycleId,
         CancellationToken cancellationToken = default);
 
     Task<PayrollCycleDetailDto> SendCycleToOfficesAsync(
