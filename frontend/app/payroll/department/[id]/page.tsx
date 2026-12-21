@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import ProtectedRoute from '@/components/ProtectedRoute'
+import { IconTooltipAction } from '@/components/reporting/IconTooltipAction'
 import { useAuth } from '@/contexts/AuthContext'
 import {
   payrollCyclesApi,
@@ -818,40 +819,36 @@ export default function DepartmentWorkspacePage() {
           </div>
         )}
 
-        {/* Header card */}
-        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm mb-6">
-          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 pb-6 border-b border-gray-100">
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <span className="text-xs font-semibold text-primary-700 bg-primary-50 px-2.5 py-0.5 rounded">
-                  {dept.cycleTitle}
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1 rounded-full border ${statusInfo.color}`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dot}`} />
-                  {statusInfo.label}
-                </span>
-              </div>
-              <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-                <Building2 className="w-7 h-7 text-primary-600" />
+        {/* Compact Header & Inline KPI Strip */}
+        <div className="bg-white rounded-xl border border-gray-200 px-4 py-2.5 shadow-xs mb-3">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-2.5 pb-2 border-b border-gray-100">
+            <div className="min-w-0 flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-bold text-gray-900 flex items-center gap-1.5">
+                <Building2 className="w-5 h-5 text-primary-600 shrink-0" />
                 کاربرگ اختصاصی {dept.departmentName}
               </h1>
-              <p className="text-xs text-gray-500 mt-1">
-                تکمیل و بازبینی ساعت/نرخ اضافه کار، درصد رفاهی و پاداش نیم درصد کارکنان اداره
-              </p>
+              <span className="text-[11px] font-semibold text-primary-700 bg-primary-50 px-2 py-0.5 rounded whitespace-nowrap">
+                {dept.cycleTitle}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full border whitespace-nowrap ${statusInfo.color}`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dot}`} />
+                {statusInfo.label}
+              </span>
             </div>
 
-            {/* Offline Excel export / import buttons */}
-            <div className="flex items-center gap-2">
-              <button
+            {/* Offline Excel export / import icon buttons */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <IconTooltipAction
+                size="md"
+                tooltipPlacement="bottom"
+                label="دانلود کاربرگ اکسل اداره (تکمیل آفلاین)"
                 onClick={handleExportDeptExcel}
-                className="inline-flex items-center gap-1.5 text-xs bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3.5 py-2 rounded-lg font-medium shadow-sm transition-colors"
-                title="دانلود کاربرگ اکسل برای تکمیل آفلاین"
+                className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 shadow-2xs"
               >
                 <Download className="w-4 h-4 text-emerald-600" />
-                دانلود اکسل اداره
-              </button>
+              </IconTooltipAction>
 
               {!isReadOnly && (
                 <>
@@ -862,137 +859,128 @@ export default function DepartmentWorkspacePage() {
                     className="hidden"
                     onChange={handleImportExcel}
                   />
-                  <button
+                  <IconTooltipAction
+                    size="md"
+                    tooltipPlacement="bottom"
+                    label="بارگذاری اکسل تکمیل شده"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={importing}
-                    className="inline-flex items-center gap-1.5 text-xs bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3.5 py-2 rounded-lg font-medium shadow-sm transition-colors disabled:opacity-50"
-                    title="بارگذاری اکسل تکمیل شده"
+                    className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 shadow-2xs disabled:opacity-50"
                   >
                     {importing ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
                       <Upload className="w-4 h-4 text-blue-600" />
                     )}
-                    بارگذاری اکسل تکمیل شده
-                  </button>
+                  </IconTooltipAction>
                 </>
               )}
             </div>
           </div>
 
-          {/* Department Budget Caps & Live Totals */}
+          {/* Inline Department Budget Caps & Live Totals */}
           {isBonus ? (
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-6">
-              <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
-                <span className="text-xs text-gray-500 block mb-1">تعداد کارکنان اداره</span>
-                <span className="text-xl font-bold text-gray-900">{formatNumber(dept.employeeCount)} نفر</span>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-gray-500">کارکنان:</span>
+                <strong className="text-gray-900 font-bold">{formatNumber(dept.employeeCount)} نفر</strong>
               </div>
 
-              <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
-                <span className="text-xs text-gray-500 block mb-1">سقف بودجه پاداش اداره</span>
-                <span className="text-lg font-bold text-gray-900">
+              <div className="hidden sm:block h-4 w-px bg-gray-200" />
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-gray-500">سقف بودجه پاداش:</span>
+                <strong className="text-gray-900 font-bold">
                   {dept.baseBonusCap ? `${formatNumber(dept.baseBonusCap)} ریال` : '—'}
-                </span>
+                </strong>
               </div>
 
-              <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
-                <span className="text-xs text-gray-500 block mb-1">سقف‌های مصوب سمت‌ها</span>
-                <div className="text-[11px] space-y-0.5 text-gray-700">
-                  <div>رئیس گروه: <strong className="text-gray-900">{formatNumber(dept.groupHeadBonusCap)}</strong> ریال</div>
-                  <div>کارشناس ارشد: <strong className="text-gray-900">{formatNumber(dept.seniorExpertBonusCap)}</strong> ریال</div>
-                  <div>سایر کارکنان: <strong className="text-gray-900">{formatNumber(dept.otherStaffBonusCap)}</strong> ریال</div>
-                </div>
+              <div className="hidden sm:block h-4 w-px bg-gray-200" />
+
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-gray-600">
+                <span>رئیس گروه: <strong className="text-gray-900">{formatNumber(dept.groupHeadBonusCap)}</strong></span>
+                <span>کارشناس ارشد: <strong className="text-gray-900">{formatNumber(dept.seniorExpertBonusCap)}</strong></span>
+                <span>سایر: <strong className="text-gray-900">{formatNumber(dept.otherStaffBonusCap)}</strong></span>
               </div>
 
-              <div className={`rounded-xl p-4 border ${isBonusOverBudget ? 'bg-red-50 border-red-200' : 'bg-purple-50 border-purple-200'}`}>
-                <span className="text-xs text-gray-500 block mb-1">مجموع پاداش تخصیص‌یافته</span>
-                <span className={`text-lg font-bold ${isBonusOverBudget ? 'text-red-700' : 'text-purple-700'}`}>
+              <div className="hidden sm:block h-4 w-px bg-gray-200" />
+
+              <div className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md ${isBonusOverBudget ? 'bg-red-50 border border-red-200' : ''}`}>
+                <span className="text-gray-500">تخصیص‌یافته:</span>
+                <strong className={`font-bold ${isBonusOverBudget ? 'text-red-700' : 'text-purple-700'}`}>
                   {formatNumber(totalBonusLive)} ریال
-                </span>
+                </strong>
                 {isBonusOverBudget && (
-                  <span className="block text-[10px] text-red-600 font-bold mt-1">تخطی از سقف بودجه اداره</span>
+                  <span className="text-[10px] text-red-600 font-bold">(تخطی از سقف)</span>
                 )}
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6">
-              <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
-                <span className="text-xs text-gray-500 block mb-1">تعداد کارکنان اداره</span>
-                <span className="text-xl font-bold text-gray-900">{formatNumber(dept.employeeCount)} نفر</span>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-gray-500">کارکنان:</span>
+                <strong className="text-gray-900 font-bold">{formatNumber(dept.employeeCount)} نفر</strong>
               </div>
 
-              <div className={`rounded-xl p-4 border ${isOvertimeOverBudget ? 'bg-red-50 border-red-200' : 'bg-gray-50 border-gray-100'}`}>
-                <div className="flex justify-between items-start">
-                  <span className="text-xs text-gray-500 block mb-1">
-                    سقف بودجه اضافه کار مصوب
+              <div className="hidden sm:block h-4 w-px bg-gray-200" />
+
+              <div className={`flex flex-wrap items-center gap-1.5 ${isOvertimeOverBudget ? 'bg-red-50 border border-red-200 px-2 py-0.5 rounded-md' : ''}`}>
+                <span className="text-gray-500">اضافه کار:</span>
+                <strong className={`font-bold ${isOvertimeOverBudget ? 'text-red-700' : 'text-primary-700'}`}>
+                  {formatNumber(totalOvertimeLive)} ریال
+                </strong>
+                <span className="text-[11px] text-gray-500">({formatNumber(totalOvertimeHoursLive)} ساعت)</span>
+                {effectiveOvertimePriceCap && (
+                  <span className="text-[10px] text-gray-400">
+                    سقف: {formatNumber(effectiveOvertimePriceCap)}
                   </span>
-                  {effectiveOvertimePriceCap && (
-                    <span className="text-[10px] text-gray-400">
-                      سقف: {formatNumber(effectiveOvertimePriceCap)} ریال
-                    </span>
-                  )}
-                </div>
-                <div>
-                  <div className={`text-lg font-bold ${isOvertimeOverBudget ? 'text-red-700' : 'text-primary-700'}`}>
-                    {formatNumber(totalOvertimeLive)} ریال
-                  </div>
-                  <div className="text-[11px] text-gray-500 mt-0.5 font-medium">
-                    مجموع ساعات: {formatNumber(totalOvertimeHoursLive)} ساعت
-                  </div>
-                </div>
+                )}
                 {isOvertimeOverBudget && (
-                  <span className="block text-[10px] text-red-600 font-bold mt-1">مازاد بر سقف بودجه اداره</span>
+                  <span className="text-[10px] text-red-600 font-bold">مازاد</span>
                 )}
               </div>
 
-              <div className={`rounded-xl p-4 border ${isWelfareOverBudget ? 'bg-red-50 border-red-200' : 'bg-gray-50 border-gray-100'}`}>
-                <div className="flex justify-between items-start">
-                  <span className="text-xs text-gray-500 block mb-1">
-                    سقف بودجه رفاهی مصوب
+              <div className="hidden sm:block h-4 w-px bg-gray-200" />
+
+              <div className={`flex flex-wrap items-center gap-1.5 ${isWelfareOverBudget ? 'bg-red-50 border border-red-200 px-2 py-0.5 rounded-md' : ''}`}>
+                <span className="text-gray-500">رفاهی:</span>
+                <strong className={`font-bold ${isWelfareOverBudget ? 'text-red-700' : 'text-emerald-700'}`}>
+                  {formatNumber(totalWelfareLive)} ریال
+                </strong>
+                <span className="text-[11px] text-gray-500">({formatNumber(totalWelfarePercentLive)}٪)</span>
+                {effectiveWelfarePriceCap && (
+                  <span className="text-[10px] text-gray-400">
+                    سقف: {formatNumber(effectiveWelfarePriceCap)}
                   </span>
-                  {effectiveWelfarePriceCap && (
-                    <span className="text-[10px] text-gray-400">
-                      سقف: {formatNumber(effectiveWelfarePriceCap)} ریال
-                    </span>
-                  )}
-                </div>
-                <div>
-                  <div className={`text-lg font-bold ${isWelfareOverBudget ? 'text-red-700' : 'text-emerald-700'}`}>
-                    {formatNumber(totalWelfareLive)} ریال
-                  </div>
-                  <div className="text-[11px] text-gray-500 mt-0.5 font-medium">
-                    مجموع درصدها: {formatNumber(totalWelfarePercentLive)}٪
-                  </div>
-                </div>
+                )}
                 {isWelfareOverBudget && (
-                  <span className="block text-[10px] text-red-600 font-bold mt-1">مازاد بر سقف بودجه اداره</span>
+                  <span className="text-[10px] text-red-600 font-bold">مازاد</span>
                 )}
               </div>
 
-              <div className="bg-gray-50 rounded-xl p-4 border border-gray-100 flex flex-col justify-center">
-                <span className="text-xs text-gray-500 block mb-1">وضعیت رعایت سقف‌ها</span>
-                {canSubmit ? (
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-green-700">
-                    <CheckCircle2 className="w-4 h-4 text-green-600" />
-                    کلیه سقف‌ها رعایت شده است
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-red-700">
-                    <XCircle className="w-4 h-4 text-red-600" />
-                    نیازمند اصلاح مقادیر مازاد
-                  </span>
-                )}
-              </div>
+              <div className="hidden sm:block h-4 w-px bg-gray-200" />
+
+              {canSubmit ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-green-700 bg-green-50 border border-green-200 px-2 py-0.5 rounded-full">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-green-600" />
+                  کلیه سقف‌ها رعایت شده است
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded-full">
+                  <XCircle className="w-3.5 h-3.5 text-red-600" />
+                  نیازمند اصلاح مقادیر مازاد
+                </span>
+              )}
             </div>
           )}
         </div>
 
         {/* Interactive Live Editable Table */}
-        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden mb-6">
-          <div className="p-4 border-b border-gray-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-gray-50/50">
-            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+        <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden mb-3">
+          <div className="px-3.5 py-2 border-b border-gray-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 bg-gray-50/50">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <div className="relative w-full sm:w-72">
-                <Search className="w-4 h-4 text-gray-400 absolute right-3 top-3" />
+                <Search className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-2" />
                 <input
                   type="text"
                   placeholder="جستجو با شماره پرسنلی یا نام..."

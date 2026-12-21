@@ -416,10 +416,19 @@ export default function CycleDetailPage() {
     }
   }
 
+  const formatWithCommas = (raw: string | number): string => {
+    const ascii = String(raw).replace(/[۰-۹]/g, (d) =>
+      String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    )
+    const digits = ascii.replace(/[^\d]/g, '')
+    if (!digits) return ''
+    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  }
+
   const openAdjustTotalsModal = (tab: 'overtime' | 'welfare' | 'both' = 'both') => {
     setAdjustActiveTab(tab)
-    setTargetOtInput(totalOvertimeCap > 0 ? totalOvertimeCap.toString() : '')
-    setTargetWfInput(totalWelfareCap > 0 ? totalWelfareCap.toString() : '')
+    setTargetOtInput(totalOvertimeCap > 0 ? formatWithCommas(totalOvertimeCap) : '')
+    setTargetWfInput(totalWelfareCap > 0 ? formatWithCommas(totalWelfareCap) : '')
     setOtPercentInput('')
     setWfPercentInput('')
     setIsAdjustTotalsOpen(true)
@@ -524,49 +533,17 @@ export default function CycleDetailPage() {
           </div>
         )}
 
-        {/* Pre-Distribution Draft Alert Banner */}
+        {/* Compact Pre-Distribution Draft Notice */}
         {isDraft && (
-          <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-5 mb-6 shadow-2xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-            <div className="flex items-start sm:items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0 border border-amber-200/60 shadow-2xs">
-                <Sliders className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold text-amber-900">
-                    وضعیت پیش‌نویس (آماده‌سازی و تنظیم اولیه مقادیر قبل از ارسال به ادارات)
-                  </h2>
-                  <span className="text-[11px] font-semibold bg-amber-200/80 text-amber-800 px-2 py-0.5 rounded-md">
-                    عدم دسترسی ادارات
-                  </span>
-                </div>
-                <p className="text-xs text-amber-800 mt-1 leading-relaxed max-w-3xl">
-                  این دوره در مرحله پیش‌نویس است و هنوز در دسترس ادارات قرار نگرفته است. شما به عنوان ایجادکننده دوره می‌توانید مبالغ کل اضافه کار و رفاهی را از کارت‌های خلاصه، یا مقادیر هر اداره را در جدول زیر تنظیم نمایید. پس از نهایی‌سازی ارقام، بر روی «ارسال به ادارات» کلیک کنید.
-                </p>
-              </div>
-            </div>
-
-            {canManageCycles && (
-              <div className="flex items-center gap-2 w-full md:w-auto justify-end">
-                <button
-                  onClick={() => openAdjustTotalsModal('both')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-amber-800 bg-white hover:bg-amber-100/60 border border-amber-300 shadow-2xs transition-colors"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-amber-700" />
-                  تعدیل مبالغ کل دوره
-                </button>
-                <IconTooltipAction
-                  size="md"
-                  tooltipPlacement="bottom"
-                  label="ارسال به ادارات"
-                  onClick={() => setIsSendConfirmOpen(true)}
-                  disabled={sendingToOffices}
-                  className="bg-primary-600 hover:bg-primary-700 text-white shadow-sm disabled:opacity-50"
-                >
-                  {sendingToOffices ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                </IconTooltipAction>
-              </div>
-            )}
+          <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2 mb-3 flex items-center gap-2 text-xs text-amber-900">
+            <Sliders className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            <span className="font-bold">پیش‌نویس</span>
+            <span className="text-[11px] font-semibold bg-amber-200/80 text-amber-800 px-1.5 py-0.5 rounded shrink-0">
+              عدم دسترسی ادارات
+            </span>
+            <span className="text-amber-800 truncate">
+              مبالغ را تنظیم کرده و سپس از نوار ابزار پایین روی «ارسال به ادارات» کلیک کنید.
+            </span>
           </div>
         )}
 
@@ -760,16 +737,6 @@ export default function CycleDetailPage() {
                   <strong className="text-gray-900 font-bold">
                     {formatNumber(computeKpiValue(tableConfig.overtimeKpi.sourceColumn))} ریال
                   </strong>
-                  {canTweak && (
-                    <button
-                      onClick={() => openAdjustTotalsModal('overtime')}
-                      className="text-[10px] font-semibold text-primary-700 hover:text-primary-900 bg-primary-50 hover:bg-primary-100 border border-primary-200 px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 transition-colors"
-                      title="ویرایش و تعدیل مبلغ کل"
-                    >
-                      <Edit3 className="w-2.5 h-2.5" />
-                      تعدیل
-                    </button>
-                  )}
                 </div>
 
                 <div className="hidden sm:block h-4 w-px bg-gray-200" />
@@ -780,16 +747,6 @@ export default function CycleDetailPage() {
                   <strong className="text-gray-900 font-bold">
                     {formatNumber(computeKpiValue(tableConfig.welfareKpi.sourceColumn))} ریال
                   </strong>
-                  {canTweak && (
-                    <button
-                      onClick={() => openAdjustTotalsModal('welfare')}
-                      className="text-[10px] font-semibold text-primary-700 hover:text-primary-900 bg-primary-50 hover:bg-primary-100 border border-primary-200 px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 transition-colors"
-                      title="ویرایش و تعدیل مبلغ کل"
-                    >
-                      <Edit3 className="w-2.5 h-2.5" />
-                      تعدیل
-                    </button>
-                  )}
                 </div>
               </>
             )}
@@ -1386,7 +1343,7 @@ export default function CycleDetailPage() {
                           dir="ltr"
                           value={targetOtInput}
                           onChange={(e) => {
-                            setTargetOtInput(e.target.value)
+                            setTargetOtInput(formatWithCommas(e.target.value))
                             setOtPercentInput('')
                           }}
                           placeholder="مثلاً 55,000,000,000"
@@ -1407,7 +1364,7 @@ export default function CycleDetailPage() {
                               const pct = parseFloat(e.target.value)
                               if (!isNaN(pct)) {
                                 const newTotal = Math.round(totalOvertimeCap * (1 + pct / 100))
-                                setTargetOtInput(newTotal.toString())
+                                setTargetOtInput(formatWithCommas(newTotal))
                               }
                             }}
                             placeholder="مثلاً -4.5 یا 5"
@@ -1456,7 +1413,7 @@ export default function CycleDetailPage() {
                           dir="ltr"
                           value={targetWfInput}
                           onChange={(e) => {
-                            setTargetWfInput(e.target.value)
+                            setTargetWfInput(formatWithCommas(e.target.value))
                             setWfPercentInput('')
                           }}
                           placeholder="مثلاً 70,000,000,000"
@@ -1477,7 +1434,7 @@ export default function CycleDetailPage() {
                               const pct = parseFloat(e.target.value)
                               if (!isNaN(pct)) {
                                 const newTotal = Math.round(totalWelfareCap * (1 + pct / 100))
-                                setTargetWfInput(newTotal.toString())
+                                setTargetWfInput(formatWithCommas(newTotal))
                               }
                             }}
                             placeholder="مثلاً -2.5 یا 3"

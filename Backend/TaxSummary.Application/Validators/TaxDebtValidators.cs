@@ -53,7 +53,8 @@ public class SqlStatementImportRequestValidator : AbstractValidator<SqlStatement
             .WithMessage("حداقل یکی از ستون‌های «مبلغ» یا «بدهکار / بستانکار» باید نگاشت شود.");
 
         RuleFor(x => x.MaxRows)
-            .InclusiveBetween(1, 50000).WithMessage("حداکثر تعداد ردیف باید بین ۱ تا ۵۰,۰۰۰ باشد.");
+            .InclusiveBetween(0, 500000)
+            .WithMessage("حداکثر تعداد ردیف باید ۰ (همه ردیف‌ها) یا بین ۱ تا ۵۰۰,۰۰۰ باشد.");
     }
 }
 

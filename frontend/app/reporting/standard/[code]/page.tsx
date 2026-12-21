@@ -546,7 +546,7 @@ function StandardReportDetailContent() {
       </div>
 
       {/* Unified Command Header Card */}
-      <div className={`bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 ${effectiveVisuals.palette.headerTopBorder} shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 no-print`}>
+      <div className={`bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/90 ${effectiveVisuals.palette.headerTopBorder} shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-2.5 no-print`}>
         <div className="min-w-0">
           {/* Breadcrumb + Code Badge + Type Label */}
           <div className="flex items-center gap-2 mb-1 flex-wrap">
@@ -801,20 +801,13 @@ function StandardReportDetailContent() {
         </div>
       )}
 
-      {/* Unified View Switcher Tabs (Dynamically configured via resolvedCapabilities) */}
-      <div className="flex items-center gap-2 border-b border-slate-200/90 pb-2 flex-wrap no-print">
+      {/* Unified View Switcher Tabs (single horizontal strip) */}
+      <div className="flex items-center gap-1.5 border-b border-slate-200/90 pb-1.5 flex-nowrap overflow-x-auto no-print">
         <button
           type="button"
           onClick={() => setActiveView('table')}
-          className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
-            activeView === 'table'
-              ? 'bg-slate-900 text-white shadow-xs'
-              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-          }`}
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          <span>
-            {reportActorType === 'decree'
+          title={
+            reportActorType === 'decree'
               ? 'جدول ریز داده‌های قرارها'
               : reportActorType === 'auditor'
               ? 'جدول ریز داده‌های پرونده‌های حسابرسی'
@@ -822,7 +815,25 @@ function StandardReportDetailContent() {
               ? 'جدول ریز داده‌های ادارات مالیاتی'
               : isSqlServer
               ? 'جدول داده‌های زنده'
-              : 'جدول ریز داده‌ها'}
+              : 'جدول ریز داده‌ها'
+          }
+          className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+            activeView === 'table'
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+          }`}
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+          <span>
+            {reportActorType === 'decree'
+              ? 'قرارها'
+              : reportActorType === 'auditor'
+              ? 'ریز داده‌ها'
+              : reportActorType === 'office'
+              ? 'ادارات مالیاتی'
+              : isSqlServer
+              ? 'داده‌های زنده'
+              : 'ریز داده‌ها'}
           </span>
         </button>
 
@@ -830,18 +841,19 @@ function StandardReportDetailContent() {
           <button
             type="button"
             onClick={() => setActiveView('pivot')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
+            title="جدول محوری (Pivot) اکسل‌وار"
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeView === 'pivot'
                 ? 'bg-amber-600 text-white shadow-xs'
                 : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200'
             }`}
           >
-            <Columns3 className={`w-4 h-4 ${activeView === 'pivot' ? 'text-amber-100' : 'text-amber-600'}`} />
-            <span>جدول محوری (Pivot)</span>
+            <Columns3 className={`w-3.5 h-3.5 shrink-0 ${activeView === 'pivot' ? 'text-amber-100' : 'text-amber-600'}`} />
+            <span>جدول محوری</span>
             <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${
               activeView === 'pivot' ? 'bg-amber-500 text-white' : 'bg-amber-200/80 text-amber-950'
             }`}>
-              اکسل‌وار
+              Pivot
             </span>
           </button>
         )}
@@ -850,14 +862,15 @@ function StandardReportDetailContent() {
           <button
             type="button"
             onClick={() => setActiveView('sql_summary')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
+            title="خلاصه آماری و نمودار (KPI)"
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeView === 'sql_summary'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200'
             }`}
           >
-            <BarChart3 className="w-4 h-4" />
-            <span>خلاصه آماری و نمودار (KPI)</span>
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+            <span>خلاصه و نمودار</span>
           </button>
         )}
 
@@ -865,20 +878,21 @@ function StandardReportDetailContent() {
           <button
             type="button"
             onClick={() => setActiveView('performance')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
+            title={
+              reportActorType === 'decree'
+                ? 'ارزیابی عملکرد و کارنامه مجریان قرار'
+                : reportActorType === 'office'
+                ? 'ارزیابی عملکرد و کارنامه ادارات مالیاتی'
+                : 'ارزیابی عملکرد و کارنامه حسابرسان'
+            }
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeView === 'performance'
                 ? 'bg-amber-600 text-white shadow-xs'
                 : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200'
             }`}
           >
-            <Award className="w-4 h-4 text-amber-400" />
-            <span>
-              {reportActorType === 'decree'
-                ? 'ارزیابی عملکرد و کارنامه مجریان قرار'
-                : reportActorType === 'office'
-                ? 'ارزیابی عملکرد و کارنامه ادارات مالیاتی'
-                : 'ارزیابی عملکرد و کارنامه حسابرسان'}
-            </span>
+            <Award className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>کارنامه عملکرد</span>
             <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-200/70 text-amber-950">
               هوشمند
             </span>
@@ -889,14 +903,15 @@ function StandardReportDetailContent() {
           <button
             type="button"
             onClick={() => setActiveView('kpi')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
+            title="داشبورد شاخص‌های کلیدی عملکرد (KPI)"
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeView === 'kpi'
                 ? 'bg-indigo-600 text-white shadow-xs'
                 : 'bg-indigo-50 text-indigo-900 hover:bg-indigo-100 border border-indigo-200'
             }`}
           >
-            <TrendingUp className="w-4 h-4 text-indigo-500" />
-            <span>داشبورد شاخص‌های کلیدی عملکرد (KPI)</span>
+            <TrendingUp className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <span>داشبورد KPI</span>
             <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-indigo-200/70 text-indigo-950">
               مدیریتی
             </span>
@@ -907,14 +922,15 @@ function StandardReportDetailContent() {
           <button
             type="button"
             onClick={() => setActiveView('taxpayer_drilldown')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
+            title="نمای تفکیک مودیان"
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeView === 'taxpayer_drilldown'
                 ? 'bg-teal-700 text-white shadow-xs'
                 : 'bg-teal-50 text-teal-900 hover:bg-teal-100 border border-teal-200'
             }`}
           >
-            <GitBranch className={`w-4 h-4 ${activeView === 'taxpayer_drilldown' ? 'text-teal-100' : 'text-teal-600'}`} />
-            <span>نمای تفکیک مودیان</span>
+            <GitBranch className={`w-3.5 h-3.5 shrink-0 ${activeView === 'taxpayer_drilldown' ? 'text-teal-100' : 'text-teal-600'}`} />
+            <span>تفکیک مودیان</span>
             <span
               className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${
                 activeView === 'taxpayer_drilldown' ? 'bg-teal-600 text-white' : 'bg-teal-200/70 text-teal-950'

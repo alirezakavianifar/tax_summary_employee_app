@@ -109,6 +109,9 @@ export interface BatchImportResult {
   dossiersCreated: number
   dossiersUpdated: number
   failedCount: number
+  totalRowsFetched?: number
+  isTruncated?: boolean
+  truncationWarning?: string | null
   outcomes: BatchImportItemOutcome[]
   primaryDossier?: TaxStatementDossierDetail | null
 }

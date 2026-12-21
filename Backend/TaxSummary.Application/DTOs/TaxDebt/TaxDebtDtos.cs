@@ -84,7 +84,7 @@ public class SqlStatementImportRequestDto
 
     public string? FilterColumn { get; set; }
     public string? FilterValue { get; set; }
-    public int MaxRows { get; set; } = 10000;
+    public int MaxRows { get; set; } = 0; // 0 = fetch all rows (no TOP cap)
 
     public bool SaveDossier { get; set; } = true;
     public bool SplitByTaxpayer { get; set; } = true;
@@ -114,6 +114,9 @@ public class BatchImportResultDto
     public int DossiersCreated { get; set; }
     public int DossiersUpdated { get; set; }
     public int FailedCount { get; set; }
+    public int TotalRowsFetched { get; set; }
+    public bool IsTruncated { get; set; }
+    public string? TruncationWarning { get; set; }
     public List<BatchImportItemOutcomeDto> Outcomes { get; set; } = new();
     public TaxStatementDossierDetailDto? PrimaryDossier { get; set; }
 }

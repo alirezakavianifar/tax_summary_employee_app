@@ -415,7 +415,15 @@ public class TaxDebtAnalysisService : ITaxDebtAnalysisService
             ? "SQL Custom Query"
             : $"[{request.SchemaName}].[{request.ObjectName}]";
 
-        var batchResult = new BatchImportResultDto();
+        var batchResult = new BatchImportResultDto
+        {
+            TotalRowsFetched = rawRows.Count
+        };
+        if ((request.MaxRows > 0 && rawRows.Count >= request.MaxRows) || rawRows.Count >= 1_000_000)
+        {
+            batchResult.IsTruncated = true;
+            batchResult.TruncationWarning = $"توجه: تعداد ردیف‌های دریافتی به سقف مجاز ({rawRows.Count:N0} ردیف) رسیده است و ممکن است بخشی از رکوردهای جدول دریافت نشده باشد.";
+        }
         var hasNidCol = request.ColumnMapping.TryGetValue("nationalId", out var mappedNidCol) && !string.IsNullOrWhiteSpace(mappedNidCol);
 
         foreach (var parsed in parsedList)
@@ -596,7 +604,7 @@ public class TaxDebtAnalysisService : ITaxDebtAnalysisService
             p.CustomSqlQuery,
             nidCol,
             request.NationalId.Trim(),
-            maxRows: 50000,
+            maxRows: 0,
             ct);
 
         if (rawResult.IsFailure)
@@ -613,7 +621,7 @@ public class TaxDebtAnalysisService : ITaxDebtAnalysisService
             ColumnMapping = p.Mapping,
             FilterColumn = nidCol,
             FilterValue = request.NationalId.Trim(),
-            MaxRows = 50000,
+            MaxRows = 0,
             SaveDossier = request.SaveDossier,
             SplitByTaxpayer = false,
             DuplicateStrategy = request.DuplicateStrategy,
@@ -752,7 +760,7 @@ public class TaxDebtAnalysisService : ITaxDebtAnalysisService
                     ColumnMapping = mapping,
                     FilterColumn = nidCol,
                     FilterValue = grp.Key,
-                    MaxRows = 50000,
+                    MaxRows = 0,
                     SaveDossier = true,
                     SplitByTaxpayer = false,
                     DuplicateStrategy = "ReplaceByNationalId",

@@ -9,6 +9,7 @@ import {
   UploadCloud,
   Loader2,
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Search,
   Table,
@@ -119,7 +120,7 @@ export function TaxDebtImportModal({
   const [columnMapping, setColumnMapping] = useState<Record<string, string>>({})
   const [filterColumn, setFilterColumn] = useState('')
   const [filterValue, setFilterValue] = useState('')
-  const [maxRows, setMaxRows] = useState(25000)
+  const [maxRows, setMaxRows] = useState(0) // 0 = fetch all rows (no truncation)
 
   // SQL Live Directory states
   const [directoryResult, setDirectoryResult] = useState<SqlTaxStatementDirectoryResult | null>(null)
@@ -460,10 +461,14 @@ export function TaxDebtImportModal({
       })
 
       setBatchResult(res)
+      const fetchedInfo =
+        typeof res.totalRowsFetched === 'number'
+          ? ` | مجموع ردیف‌های دریافتی: ${toPersianDigits(res.totalRowsFetched.toLocaleString('fa-IR'))}`
+          : ''
       setStatusMessage(
         `دریافت از SQL Server تکمیل شد: ${toPersianDigits(res.dossiersCreated)} پرونده جدید و ${toPersianDigits(
           res.dossiersUpdated
-        )} پرونده بروزرسانی شد.`
+        )} پرونده بروزرسانی شد.${fetchedInfo}`
       )
       onBatchCompleted?.()
       if (res.primaryDossier && res.totalItemsProcessed === 1 && res.failedCount === 0) {
@@ -1069,6 +1074,20 @@ export function TaxDebtImportModal({
                       />
                     </div>
                     <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">سقف دریافت ردیف‌ها</label>
+                      <select
+                        value={maxRows}
+                        onChange={(e) => setMaxRows(Number(e.target.value))}
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs font-medium"
+                      >
+                        <option value={0}>همه ردیف‌ها (بدون محدودیت)</option>
+                        <option value={50000}>حداکثر ۵۰,۰۰۰ ردیف</option>
+                        <option value={100000}>حداکثر ۱۰۰,۰۰۰ ردیف</option>
+                        <option value={250000}>حداکثر ۲۵۰,۰۰۰ ردیف</option>
+                        <option value={500000}>حداکثر ۵۰۰,۰۰۰ ردیف</option>
+                      </select>
+                    </div>
+                    <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">سیاست تفکیک</label>
                       <label className="flex items-center gap-2 pt-1 font-semibold">
                         <input
@@ -1465,10 +1484,22 @@ export function TaxDebtImportModal({
           )}
 
           {/* Batch Import Outcomes Table (for multi-file or multi-taxpayer SQL imports) */}
+          {batchResult && batchResult.isTruncated && batchResult.truncationWarning && (
+            <div className="p-3 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl text-xs font-semibold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+              <span>{batchResult.truncationWarning}</span>
+            </div>
+          )}
+
           {batchResult && batchResult.outcomes.length > 0 && (
             <div className="border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-4 py-2.5 bg-slate-100 border-b border-slate-200 text-xs font-extrabold text-slate-800">
-                گزارش نتیجه پردازش ({toPersianDigits(batchResult.totalItemsProcessed)} مورد)
+              <div className="px-4 py-2.5 bg-slate-100 border-b border-slate-200 text-xs font-extrabold text-slate-800 flex items-center justify-between gap-2">
+                <span>گزارش نتیجه پردازش ({toPersianDigits(batchResult.totalItemsProcessed)} مورد)</span>
+                {typeof batchResult.totalRowsFetched === 'number' && batchResult.totalRowsFetched > 0 && (
+                  <span className="text-[11px] font-semibold text-slate-600">
+                    کل ردیف‌های دریافتی: {toPersianDigits(batchResult.totalRowsFetched.toLocaleString('fa-IR'))}
+                  </span>
+                )}
               </div>
               <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
                 {batchResult.outcomes.map((out, i) => (

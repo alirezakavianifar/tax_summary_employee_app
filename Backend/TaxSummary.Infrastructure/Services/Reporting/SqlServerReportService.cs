@@ -2708,7 +2708,9 @@ public class SqlServerReportService : ISqlServerReportService
             if (availableCols.Count == 0)
                 return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>("هیچ ستونی در منبع SQL Server انتخاب‌شده یافت نشد.");
 
-            var limit = Math.Clamp(maxRows, 1, 50000);
+            const int SafetyCeiling = 1_000_000;
+            var hasExplicitLimit = maxRows > 0;
+            var limit = hasExplicitLimit ? Math.Clamp(maxRows, 1, 500_000) : SafetyCeiling;
             var whereSql = string.Empty;
             var matchedFilterCol = !string.IsNullOrWhiteSpace(filterColumn)
                 ? availableCols.FirstOrDefault(c => string.Equals(c, filterColumn.Trim(), StringComparison.OrdinalIgnoreCase))
@@ -2724,8 +2726,10 @@ public class SqlServerReportService : ISqlServerReportService
 
             var rows = new List<Dictionary<string, object?>>();
             await using var cmd = conn.CreateCommand();
-            cmd.CommandText = $"SELECT TOP ({limit}) * FROM {sourceExpr}{whereSql};";
-            cmd.CommandTimeout = 45;
+            cmd.CommandText = hasExplicitLimit
+                ? $"SELECT TOP ({limit}) * FROM {sourceExpr}{whereSql};"
+                : $"SELECT * FROM {sourceExpr}{whereSql};";
+            cmd.CommandTimeout = 180;
             if (!string.IsNullOrEmpty(whereSql))
             {
                 cmd.Parameters.AddWithValue("@filterVal", filterValue!.Trim());
@@ -2734,6 +2738,7 @@ public class SqlServerReportService : ISqlServerReportService
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
             {
+                if (rows.Count >= limit) break;
                 var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
                 for (int i = 0; i < reader.FieldCount; i++)
                 {
@@ -2798,18 +2803,38 @@ public class SqlServerReportService : ISqlServerReportService
             if (availableCols.Count == 0)
                 return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>("هیچ ستونی در منبع SQL Server انتخاب‌شده یافت نشد.");
 
-            var limit = Math.Clamp(maxRows, 1, 50000);
+            const int SafetyCeiling = 1_000_000;
+            var hasExplicitLimit = maxRows > 0;
+            var limit = hasExplicitLimit ? Math.Clamp(maxRows, 1, 500_000) : SafetyCeiling;
             var cleanVals = (filterValues ?? new List<string>())
                 .Where(v => !string.IsNullOrWhiteSpace(v))
                 .Select(v => v.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Take(500)
                 .ToList();
 
-            var whereSql = string.Empty;
-            var sqlParams = new List<(string Name, object Value)>();
+            var rows = new List<Dictionary<string, object?>>();
 
-            if (cleanVals.Count > 0)
+            if (cleanVals.Count == 0)
+            {
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = hasExplicitLimit
+                    ? $"SELECT TOP ({limit}) * FROM {sourceExpr};"
+                    : $"SELECT * FROM {sourceExpr};";
+                cmd.CommandTimeout = 180;
+
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    if (rows.Count >= limit) break;
+                    var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < reader.FieldCount; i++)
+                    {
+                        row[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                    }
+                    rows.Add(row);
+                }
+            }
+            else
             {
                 if (string.IsNullOrWhiteSpace(filterColumn))
                     return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>("ستون فیلتر برای دریافت شناسه‌های ملی انتخاب‌شده مشخص نشده است.");
@@ -2818,31 +2843,43 @@ public class SqlServerReportService : ISqlServerReportService
                 if (matchedCol == null)
                     return Result.Failure<(List<string> Columns, List<Dictionary<string, object?>> Rows)>($"ستون فیلتر «{filterColumn}» در جدول یا کوئری یافت نشد.");
 
-                var pNames = new List<string>(cleanVals.Count);
-                for (int i = 0; i < cleanVals.Count; i++)
+                // Chunk filter values into batches of 400 (well under SQL Server's 2,100 parameter limit)
+                // so no selected NationalID is ever silently dropped.
+                const int ChunkSize = 400;
+                for (int offset = 0; offset < cleanVals.Count && rows.Count < limit; offset += ChunkSize)
                 {
-                    var pName = $"@fv_{i}";
-                    pNames.Add(pName);
-                    sqlParams.Add((pName, cleanVals[i]));
-                }
-                whereSql = $" WHERE LTRIM(RTRIM(CAST({QuoteIdentifier(matchedCol)} AS NVARCHAR(500)))) IN ({string.Join(", ", pNames)})";
-            }
+                    var chunk = cleanVals.Skip(offset).Take(ChunkSize).ToList();
+                    var pNames = new List<string>(chunk.Count);
+                    var sqlParams = new List<(string Name, object Value)>(chunk.Count);
+                    for (int i = 0; i < chunk.Count; i++)
+                    {
+                        var pName = $"@fv_{i}";
+                        pNames.Add(pName);
+                        sqlParams.Add((pName, chunk[i]));
+                    }
 
-            var rows = new List<Dictionary<string, object?>>();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = $"SELECT TOP ({limit}) * FROM {sourceExpr}{whereSql};";
-            cmd.CommandTimeout = 60;
-            AddParameters(cmd, sqlParams);
+                    var remaining = limit - rows.Count;
+                    var whereSql = $" WHERE LTRIM(RTRIM(CAST({QuoteIdentifier(matchedCol)} AS NVARCHAR(500)))) IN ({string.Join(", ", pNames)})";
 
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-            {
-                var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-                for (int i = 0; i < reader.FieldCount; i++)
-                {
-                    row[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                    await using var cmd = conn.CreateCommand();
+                    cmd.CommandText = hasExplicitLimit
+                        ? $"SELECT TOP ({remaining}) * FROM {sourceExpr}{whereSql};"
+                        : $"SELECT * FROM {sourceExpr}{whereSql};";
+                    cmd.CommandTimeout = 180;
+                    AddParameters(cmd, sqlParams);
+
+                    await using var reader = await cmd.ExecuteReaderAsync(ct);
+                    while (await reader.ReadAsync(ct))
+                    {
+                        if (rows.Count >= limit) break;
+                        var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                        for (int i = 0; i < reader.FieldCount; i++)
+                        {
+                            row[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                        }
+                        rows.Add(row);
+                    }
                 }
-                rows.Add(row);
             }
 
             return Result.Success((availableCols, rows));
