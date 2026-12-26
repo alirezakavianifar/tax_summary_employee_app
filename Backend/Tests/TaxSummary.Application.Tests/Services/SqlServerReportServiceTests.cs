@@ -335,6 +335,16 @@ public class SqlServerReportServiceTests
     }
 
     [Fact]
+    public void NormalizeSearchTerm_NormalizesArabicCharsZwnjAndPersianDigits()
+    {
+        SqlServerReportService.NormalizeSearchTerm("  علي\u200cكريمي ۱۸۸۰۸۹۶۳۷۰  ")
+            .Should().Be("علی کریمی 1880896370");
+
+        SqlServerReportService.NormalizeSearchTerm("١٤٠٤/٠٧/٢٧")
+            .Should().Be("1404/07/27");
+    }
+
+    [Fact]
     public async Task ExecutiveReportingService_PassesAssignedOfficeIds_ToSqlServerReportQuery()
     {
         await using var db = CreateInMemoryDb();

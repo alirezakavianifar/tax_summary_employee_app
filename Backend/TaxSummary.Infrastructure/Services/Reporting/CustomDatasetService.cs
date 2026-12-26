@@ -1206,14 +1206,15 @@ public class CustomDatasetService : ICustomDatasetService
         var whereClauses = new List<string> { "1=1" };
         var sqlParams = new List<SqliteParameter>();
 
-        // 1. SearchTerm across visible string/id columns
+        // 1. SearchTerm across ALL non-synthetic columns with Persian/Arabic normalization
         if (!string.IsNullOrWhiteSpace(parameters.SearchTerm))
         {
-            var term = $"%{parameters.SearchTerm.Trim()}%";
+            var normalized = SqlServerReportService.NormalizeSearchTerm(parameters.SearchTerm);
+            var term = $"%{normalized}%";
             var searchCols = config.Columns
-                .Where(c => c.IsVisible && c.DataType is "string" or "id" or "year" or "badge")
-                .Take(12)
-                .Select(c => $"[{c.FieldName}] LIKE @SearchTerm")
+                .Where(c => !c.FieldName.StartsWith("_", StringComparison.Ordinal))
+                .Select(c =>
+                    $"REPLACE(REPLACE(REPLACE(CAST([{c.FieldName}] AS TEXT), 'ي', 'ی'), 'ك', 'ک'), '\u200c', ' ') LIKE @SearchTerm")
                 .ToList();
 
             if (searchCols.Count > 0)

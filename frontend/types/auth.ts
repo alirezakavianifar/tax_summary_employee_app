@@ -1,4 +1,6 @@
 // Authentication types
+import { BASE_URL } from '@/lib/api/config';
+
 export type UserRole = 'Admin' | 'DirectorGeneral' | 'Treasury' | 'OfficeHead' | 'GroupHead' | 'Expert' | 'ITSpecialist' | 'Manager' | 'Employee' | 'Auditor' | (string & {});
 
 export const ROLE_NAMES_FA: Record<string, string> = {
@@ -45,6 +47,7 @@ export interface User {
         nationalId?: string;
         currentPosition?: string;
         appointmentPosition?: string;
+        photoUrl?: string | null;
         [key: string]: any;
     } | null;
     assignedOffices?: { id: string; code: string; name: string }[];
@@ -94,6 +97,24 @@ export function getUserAvatarLetter(user?: User | null): string {
         return fullName.charAt(0);
     }
     return user.username?.charAt(0).toUpperCase() || '';
+}
+
+/**
+ * Resolves the user's employee photo URL (explicit photoUrl first, then nationalId fallback).
+ */
+export function getUserPhotoUrl(user?: User | null): string | null {
+    if (!user) return null;
+    const raw = user.employee?.photoUrl?.trim();
+    if (raw) {
+        return raw.startsWith('http://') || raw.startsWith('https://')
+            ? raw
+            : `${BASE_URL}${raw.startsWith('/') ? '' : '/'}${raw}`;
+    }
+    const nid = user.employee?.nationalId?.trim();
+    if (nid && nid.length >= 8) {
+        return `${BASE_URL}/uploads/employee-photos/${nid}.jpg`;
+    }
+    return null;
 }
 
 export interface LoginRequest {

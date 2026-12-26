@@ -23,6 +23,7 @@ import {
   getUserDisplayName,
   getUserFullName,
   getUserAvatarLetter,
+  getUserPhotoUrl,
 } from '@/types/auth'
 
 interface TopBarProps {
@@ -55,6 +56,12 @@ export default function TopBar({
   const fullName = getUserFullName(user)
   const rolePersian = getRolePersianName(user?.role)
   const avatarLetter = getUserAvatarLetter(user)
+  const photoUrl = getUserPhotoUrl(user)
+  const [avatarError, setAvatarError] = useState(false)
+
+  useEffect(() => {
+    setAvatarError(false)
+  }, [photoUrl, user?.id])
 
   useEffect(() => {
     setIsUserMenuOpen(false)
@@ -166,9 +173,18 @@ export default function TopBar({
                   </span>
                   <span className="text-[10px] text-gray-400 font-medium">{rolePersian}</span>
                 </div>
-                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-primary-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shadow-xs flex-shrink-0">
-                  {avatarLetter}
-                </div>
+                {photoUrl && !avatarError ? (
+                  <img
+                    src={photoUrl}
+                    alt={displayName || 'تصویر کاربر'}
+                    onError={() => setAvatarError(true)}
+                    className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-gray-200 shadow-xs flex-shrink-0"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-primary-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shadow-xs flex-shrink-0">
+                    {avatarLetter}
+                  </div>
+                )}
                 <ChevronDown
                   className={`w-3.5 h-3.5 text-gray-400 transition-transform duration-200 ${
                     isUserMenuOpen ? 'rotate-180' : ''

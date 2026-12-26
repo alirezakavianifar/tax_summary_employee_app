@@ -1,6 +1,6 @@
 'use client'
 
-import React, { Suspense, useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { reportingApi } from '@/lib/api/reporting'
@@ -267,21 +267,27 @@ function StandardReportDetailContent() {
     loadRowEditCapabilities()
   }, [code, reportDef?.sourceKind])
 
-  // Execute report
+  // Execute report (with sequence guard to prevent stale out-of-order responses from overwriting newer filters)
+  const executeSeqRef = useRef(0)
   const execute = async () => {
     if (!code) return
+    const seq = ++executeSeqRef.current
     try {
       setIsLoading(true)
       setError(null)
       const res = await reportingApi.executeStandardReport(code, filters)
+      if (seq !== executeSeqRef.current) return
       setExecutionResult(res)
       setLastRefreshedAt(
         new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       )
     } catch (err: any) {
+      if (seq !== executeSeqRef.current) return
       setError(err?.response?.data?.error || err?.message || 'خطا در بارگذاری گزارش')
     } finally {
-      setIsLoading(false)
+      if (seq === executeSeqRef.current) {
+        setIsLoading(false)
+      }
     }
   }
 

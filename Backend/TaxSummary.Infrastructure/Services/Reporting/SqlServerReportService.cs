@@ -3944,6 +3944,22 @@ public class SqlServerReportService : ISqlServerReportService
         }
     }
 
+    internal static string NormalizeSearchTerm(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return string.Empty;
+        var sb = new System.Text.StringBuilder(input.Length);
+        foreach (var ch in input.Trim())
+        {
+            if (ch is >= '۰' and <= '۹') sb.Append((char)('0' + (ch - '۰')));
+            else if (ch is >= '٠' and <= '٩') sb.Append((char)('0' + (ch - '٠')));
+            else if (ch == 'ي') sb.Append('ی');
+            else if (ch == 'ك') sb.Append('ک');
+            else if (ch == '\u200c') sb.Append(' ');
+            else sb.Append(ch);
+        }
+        return sb.ToString();
+    }
+
     private static void ApplyUserFilters(
         ReportFilterParametersDto parameters,
         List<CustomDatasetColumnDto> activeColumns,
@@ -3952,14 +3968,15 @@ public class SqlServerReportService : ISqlServerReportService
         List<string> whereClauses,
         List<(string Name, object Value)> sqlParams)
     {
-        // 1. SearchTerm
+        // 1. SearchTerm across ALL non-synthetic columns with Persian/Arabic normalization
         if (!string.IsNullOrWhiteSpace(parameters.SearchTerm))
         {
-            var term = $"%{parameters.SearchTerm.Trim()}%";
+            var normalized = NormalizeSearchTerm(parameters.SearchTerm);
+            var term = $"%{normalized}%";
             var searchCols = activeColumns
-                .Where(c => c.IsVisible && c.DataType is "string" or "id" or "year" or "badge")
-                .Take(12)
-                .Select(c => $"CAST({QuoteIdentifier(c.OriginalHeader)} AS NVARCHAR(MAX)) LIKE @SearchTerm")
+                .Where(c => !string.IsNullOrWhiteSpace(c.OriginalHeader) && !c.FieldName.StartsWith("_", StringComparison.Ordinal))
+                .Select(c =>
+                    $"REPLACE(REPLACE(REPLACE(CAST({QuoteIdentifier(c.OriginalHeader)} AS NVARCHAR(MAX)), N'ي', N'ی'), N'ك', N'ک'), N'\u200c', N' ') LIKE @SearchTerm")
                 .ToList();
 
             if (searchCols.Count > 0)

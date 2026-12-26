@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Filter, Search, RotateCcw, BookmarkPlus, ChevronDown, ChevronUp, X, UserCheck } from 'lucide-react'
 import { ReportFilterParameters } from '@/types/reporting'
 import type { QuickFilterOption } from '@/types/sqlServerReport'
@@ -29,6 +29,29 @@ export function ReportFilterBar({
   defaultExpanded = false,
 }: ReportFilterBarProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded)
+  const [searchDraft, setSearchDraft] = useState(filters.searchTerm || '')
+  const filtersRef = useRef(filters)
+  filtersRef.current = filters
+
+  useEffect(() => {
+    setSearchDraft(filters.searchTerm || '')
+  }, [filters.searchTerm])
+
+  useEffect(() => {
+    const trimmed = searchDraft.trim()
+    const current = (filtersRef.current.searchTerm || '').trim()
+    if (trimmed === current) return
+
+    const timer = setTimeout(() => {
+      onChange({
+        ...filtersRef.current,
+        searchTerm: trimmed ? searchDraft : undefined,
+        pageNumber: 1,
+      })
+    }, 350)
+
+    return () => clearTimeout(timer)
+  }, [searchDraft])
 
   const handleChange = (field: keyof ReportFilterParameters, value: any) => {
     onChange({
@@ -62,6 +85,14 @@ export function ReportFilterBar({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    const trimmed = searchDraft.trim()
+    if (trimmed !== (filters.searchTerm || '').trim()) {
+      onChange({
+        ...filters,
+        searchTerm: trimmed ? searchDraft : undefined,
+        pageNumber: 1,
+      })
+    }
     onApply()
   }
 
@@ -166,12 +197,25 @@ export function ReportFilterBar({
               <div className="relative">
                 <input
                   type="text"
-                  value={filters.searchTerm || ''}
-                  onChange={(e) => handleChange('searchTerm', e.target.value)}
+                  value={searchDraft}
+                  onChange={(e) => setSearchDraft(e.target.value)}
                   placeholder="جستجو در تمام ستون‌ها..."
-                  className="w-full text-xs pr-8 pl-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all bg-white"
+                  className="w-full text-xs pr-8 pl-8 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all bg-white"
                 />
                 <Search className="w-4 h-4 text-slate-400 absolute right-2.5 top-2.5" />
+                {searchDraft && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchDraft('')
+                      handleChange('searchTerm', undefined)
+                    }}
+                    className="absolute left-2 top-2 p-0.5 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    title="پاک کردن جستجو"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
 
