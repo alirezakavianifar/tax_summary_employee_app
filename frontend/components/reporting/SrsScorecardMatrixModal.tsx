@@ -266,7 +266,11 @@ export function SrsScorecardMatrixModal({ scorecard, onClose }: SrsScorecardMatr
                                         میانگین: {toPersianDigits(detail.avgActualDays?.toFixed(0) || 0)} روز
                                         {detail.delayDays && detail.delayDays > 0 ? (
                                           <div className="text-[9px] text-rose-600 font-semibold">
-                                            (تاخیر: {toPersianDigits(detail.delayDays.toFixed(0))} روز)
+                                            (تاخیر: {toPersianDigits(detail.delayDays.toFixed(0))} روز
+                                            {detail.deductionPoints && detail.deductionPoints > 0
+                                              ? ` | جریمه: -${toPersianDigits(detail.deductionPoints.toFixed(2))}`
+                                              : ''}
+                                            )
                                           </div>
                                         ) : null}
                                       </div>
@@ -325,7 +329,7 @@ export function SrsScorecardMatrixModal({ scorecard, onClose }: SrsScorecardMatr
                       {categoriesMeta.map((cat) => {
                         const colTotal = scorecard.indicators.reduce((sum, ind) => {
                           const d = ind.categoryDetails[cat.key]
-                          return sum + (d?.points || 0)
+                          return sum + (d?.points || 0) - (d?.deductionPoints || 0)
                         }, 0)
 
                         return (

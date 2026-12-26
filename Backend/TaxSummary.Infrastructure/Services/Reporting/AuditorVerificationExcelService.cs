@@ -140,22 +140,23 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
                     ImportanceType = GetStringVal(row, mapper.ImportanceTypeField)
                 };
 
-                // Compute / Parse Turnaround Days
-                if (mapper.DaysAssignmentToNoticeField != null && double.TryParse(GetStringVal(row, mapper.DaysAssignmentToNoticeField), out double dNotice))
+                // Compute / Parse Turnaround Days (never fabricate synthetic default days)
+                if (mapper.DaysAssignmentToNoticeField != null &&
+                    double.TryParse(GetStringVal(row, mapper.DaysAssignmentToNoticeField), out double dNotice) &&
+                    dNotice >= 0)
                     rec.DaysAssignmentToNotice = dNotice;
 
-                if (mapper.DaysNoticeToFinalField != null && double.TryParse(GetStringVal(row, mapper.DaysNoticeToFinalField), out double dFinalNotice))
+                if (mapper.DaysNoticeToFinalField != null &&
+                    double.TryParse(GetStringVal(row, mapper.DaysNoticeToFinalField), out double dFinalNotice) &&
+                    dFinalNotice >= 0)
                     rec.DaysNoticeToFinal = dFinalNotice;
 
-                if (mapper.DaysAssignmentToFinalField != null && double.TryParse(GetStringVal(row, mapper.DaysAssignmentToFinalField), out double dFinal))
+                if (mapper.DaysAssignmentToFinalField != null &&
+                    double.TryParse(GetStringVal(row, mapper.DaysAssignmentToFinalField), out double dFinal) &&
+                    dFinal >= 0)
                     rec.DaysAssignmentToFinal = dFinal;
 
-                // Fallback turnarounds if missing
-                if (!rec.DaysAssignmentToNotice.HasValue && !string.IsNullOrEmpty(rec.AssessmentNoticeDateJalali))
-                    rec.DaysAssignmentToNotice = 30.0;
-
-                if (!rec.DaysAssignmentToFinal.HasValue && (!string.IsNullOrEmpty(rec.FinalNoticeDateJalali) || rec.FinalTaxAmount > 0))
-                    rec.DaysAssignmentToFinal = (rec.DaysAssignmentToNotice ?? 30.0) + (rec.DaysNoticeToFinal ?? 25.0);
+                AuditorPerformanceService.SanitizeZeroDaySentinels(rec);
 
                 cases.Add(rec);
             }
@@ -227,32 +228,27 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
             string catCode = AuditorPerformanceService.ClassifyTaxCase(c, top300Tins, allowedTags);
             string catTitle = categoryMap.ContainsKey(catCode) ? categoryMap[catCode] : catCode;
 
-            // Indicator Flags
-            bool isIssued = c.DaysAssignmentToNotice.HasValue ||
-                            !string.IsNullOrWhiteSpace(c.AssessmentNoticeDateJalali) ||
-                            (!string.IsNullOrEmpty(c.CurrentStatus) && (c.CurrentStatus.Contains("تشخیص") || c.CurrentStatus.Contains("قطعی") || c.CurrentStatus.Contains("اعتراض") || c.CurrentStatus.Contains("رای"))) ||
-                            (!string.IsNullOrEmpty(c.AuditStatus) && c.AuditStatus.Contains("رسیدگی شده"));
-
-            bool isFinal = c.DaysNoticeToFinal.HasValue ||
-                           !string.IsNullOrWhiteSpace(c.FinalNoticeDateJalali) ||
-                           (!string.IsNullOrEmpty(c.CurrentStatus) && (c.CurrentStatus.Contains("قطعی") || c.CurrentStatus.Contains("رای"))) ||
-                           c.FinalTaxAmount > 0;
+            // Indicator Flags (reuse canonical AuditorPerformanceService predicates)
+            bool isIssued = AuditorPerformanceService.IsCaseIssued(c);
+            bool isFinal = AuditorPerformanceService.IsCaseFinalized(c);
 
             bool isAccepted = isFinal && (
                 (c.FinalizationSource != null && (c.FinalizationSource.Contains("اصلاح") || c.FinalizationSource.Contains("تمکین") || c.FinalizationSource.Contains("حسابرسی سازمان"))) ||
                 (c.CurrentStatus != null && c.CurrentStatus.Contains("تمکین")) ||
-                (c.FinalizationSource == null && !string.IsNullOrEmpty(c.CurrentStatus) && c.CurrentStatus.Contains("قطعی") && !c.CurrentStatus.Contains("هیات") && !c.CurrentStatus.Contains("اعتراض")));
+                (string.IsNullOrWhiteSpace(c.FinalizationSource) && !string.IsNullOrEmpty(c.CurrentStatus) && c.CurrentStatus.Contains("قطعی") && !c.CurrentStatus.Contains("هیات") && !c.CurrentStatus.Contains("اعتراض")));
 
-            bool isArt238 = isFinal && (
-                (c.FinalizationSource != null && (c.FinalizationSource.Contains("اعتراض به اداره") || c.FinalizationSource.Contains("238") || c.FinalizationSource.Contains("۲۳۸"))) ||
-                (c.CurrentStatus != null && (c.CurrentStatus.Contains("رای اعتراض اداره") || c.CurrentStatus.Contains("اعتراض در اداره"))));
+            bool isArt238 = isFinal &&
+                c.FinalizationSource != null &&
+                (c.FinalizationSource.Contains("اعتراض به اداره") || c.FinalizationSource.Contains("238") || c.FinalizationSource.Contains("۲۳۸"));
 
             bool isLegal = catCode.StartsWith("Corporate") || catCode.StartsWith("Vat300") || catCode.StartsWith("VatLegal");
             decimal growthThreshold = isLegal ? rules.GrowthThresholdLegalEntity : rules.GrowthThresholdIndividual;
             bool isGrowthQualified = false;
             if (isFinal)
             {
-                if (c.DeclaredTaxAmount <= 0)
+                if (c.DeclaredTaxAmount < 0)
+                    isGrowthQualified = false;
+                else if (c.DeclaredTaxAmount == 0)
                     isGrowthQualified = c.AssessedTaxAmount > 0;
                 else
                 {
@@ -272,14 +268,33 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
             int allowedIssuance = rules.AllowedDays.ContainsKey(catCode) ? rules.AllowedDays[catCode].IssuanceAllowedDays : 45;
             int allowedFinal = rules.AllowedDays.ContainsKey(catCode) ? rules.AllowedDays[catCode].FinalizationAllowedDays : 45;
 
+            double? validIssuanceDays = AuditorPerformanceService.GetValidIssuanceDays(c);
             double issuanceDelay = 0;
-            if (c.DaysAssignmentToNotice.HasValue && c.DaysAssignmentToNotice.Value > allowedIssuance)
-                issuanceDelay = c.DaysAssignmentToNotice.Value - allowedIssuance;
+            if (validIssuanceDays.HasValue && validIssuanceDays.Value > allowedIssuance)
+            {
+                issuanceDelay = validIssuanceDays.Value - allowedIssuance;
+                if (!rules.AllowNegativeSpeedScore && rules.DailyDelayPenalty > 0 &&
+                    rules.WeightsMatrix.TryGetValue("IssuanceSpeed", out var w07Map) &&
+                    w07Map.TryGetValue(catCode, out var w07Cap))
+                {
+                    double maxDelayDays = (double)(Math.Max(0m, w07Cap) / rules.DailyDelayPenalty);
+                    issuanceDelay = Math.Min(issuanceDelay, maxDelayDays);
+                }
+            }
 
-            double finalTotalDays = c.DaysAssignmentToFinal ?? ((c.DaysAssignmentToNotice ?? 0) + (c.DaysNoticeToFinal ?? 0));
+            double? validFinalDays = AuditorPerformanceService.GetValidFinalizationDays(c);
             double finalDelay = 0;
-            if (finalTotalDays > allowedFinal)
-                finalDelay = finalTotalDays - allowedFinal;
+            if (validFinalDays.HasValue && validFinalDays.Value > allowedFinal)
+            {
+                finalDelay = validFinalDays.Value - allowedFinal;
+                if (!rules.AllowNegativeSpeedScore && rules.DailyDelayPenalty > 0 &&
+                    rules.WeightsMatrix.TryGetValue("FinalizationSpeed", out var w08Map) &&
+                    w08Map.TryGetValue(catCode, out var w08Cap))
+                {
+                    double maxDelayDays = (double)(Math.Max(0m, w08Cap) / rules.DailyDelayPenalty);
+                    finalDelay = Math.Min(finalDelay, maxDelayDays);
+                }
+            }
 
             evaluatedRows.Add(new EvaluatedCaseRow
             {
@@ -293,8 +308,8 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
                 Fr04Article238 = isArt238 ? 1 : 0,
                 Fr05Growth = isGrowthQualified ? 1 : 0,
                 Fr06Reduction = isReductionPenalized ? 1 : 0,
-                Fr07DelayDays = Math.Round(issuanceDelay, 1),
-                Fr08DelayDays = Math.Round(finalDelay, 1)
+                Fr07DelayDays = Math.Round(issuanceDelay, 4),
+                Fr08DelayDays = Math.Round(finalDelay, 4)
             });
         }
 
@@ -387,9 +402,13 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
             wsRaw.Cells[r, 17].Value = c.FinalNoticeDateJalali ?? string.Empty;
             wsRaw.Cells[r, 18].Value = c.CurrentStatus ?? c.AuditStatus ?? string.Empty;
             wsRaw.Cells[r, 19].Value = c.FinalizationSource ?? string.Empty;
-            wsRaw.Cells[r, 20].Value = c.DaysAssignmentToNotice ?? 0;
-            wsRaw.Cells[r, 21].Value = c.DaysNoticeToFinal ?? 0;
-            wsRaw.Cells[r, 22].Value = c.DaysAssignmentToFinal ?? ((c.DaysAssignmentToNotice ?? 0) + (c.DaysNoticeToFinal ?? 0));
+            var validIss = AuditorPerformanceService.GetValidIssuanceDays(c);
+            var validFinal = AuditorPerformanceService.GetValidFinalizationDays(c);
+            wsRaw.Cells[r, 20].Value = validIss.HasValue ? (object)validIss.Value : null;
+            wsRaw.Cells[r, 21].Value = (AuditorPerformanceService.IsCaseFinalized(c) && c.DaysNoticeToFinal.HasValue && c.DaysNoticeToFinal.Value >= 0)
+                ? (object)c.DaysNoticeToFinal.Value
+                : null;
+            wsRaw.Cells[r, 22].Value = validFinal.HasValue ? (object)validFinal.Value : null;
 
             // Helper verification flags
             wsRaw.Cells[r, 23].Value = item.Fr01Issued;
@@ -617,10 +636,8 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
                 if (r.Fr04Article238 == 1 && weightsFr04.TryGetValue(cat, out var w04)) stats.Fr04Score += w04;
                 if (r.Fr05Growth == 1 && weightsFr05.TryGetValue(cat, out var w05)) stats.Fr05Score += w05;
                 if (r.Fr06Reduction == 1 && weightsFr06.TryGetValue(cat, out var w06)) stats.Fr06Penalty += Math.Abs(w06);
-                if ((r.Case.DaysAssignmentToNotice ?? 0) >= 0 && weightsFr07.TryGetValue(cat, out var w07)) stats.Fr07PositiveScore += w07;
-
-                double finalTotalDays = r.Case.DaysAssignmentToFinal ?? ((r.Case.DaysAssignmentToNotice ?? 0) + (r.Case.DaysNoticeToFinal ?? 0));
-                if (finalTotalDays >= 0 && weightsFr08.TryGetValue(cat, out var w08)) stats.Fr08PositiveScore += w08;
+                if (AuditorPerformanceService.GetValidIssuanceDays(r.Case).HasValue && weightsFr07.TryGetValue(cat, out var w07)) stats.Fr07PositiveScore += w07;
+                if (AuditorPerformanceService.GetValidFinalizationDays(r.Case).HasValue && weightsFr08.TryGetValue(cat, out var w08)) stats.Fr08PositiveScore += w08;
 
                 stats.Delay07Penalty += (decimal)r.Fr07DelayDays * rules.DailyDelayPenalty;
                 stats.Delay08Penalty += (decimal)r.Fr08DelayDays * rules.DailyDelayPenalty;

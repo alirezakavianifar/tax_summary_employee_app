@@ -600,4 +600,149 @@ public class PivotReportingTests
         // Header occupies rows 5-6 (single bucket depth with column fields), first data row is row 7 column 1
         ws.Cells[7, 1].GetValue<string>().Should().Be("بیشترین");
     }
+
+    [Fact]
+    public async Task ExecutePivotAsync_WithSrsTotalPoints_OnSqlServerPerformanceReport_AggregatesInMemory()
+    {
+        var cfg = new CustomDatasetConfigJsonDto
+        {
+            SourceType = "SqlServer",
+            Columns = new List<CustomDatasetColumnDto>
+            {
+                new() { FieldName = "office", OriginalHeader = "اداره نهایی", PersianLabel = "اداره نهایی", DataType = "string" },
+                new() { FieldName = "status", OriginalHeader = "وضعیت رسیدگی", PersianLabel = "وضعیت رسیدگی", DataType = "badge" },
+                new() { FieldName = "auditor", OriginalHeader = "نام حسابرس", PersianLabel = "نام حسابرس", DataType = "string" }
+            },
+            ViewSettings = new ReportViewSettingsDto
+            {
+                ShowPerformanceTab = true
+            }
+        };
+
+        var report = ReportDefinition.Create(
+            "REP_SQL_SRS_TEST",
+            "گزارش تست SRS",
+            "desc",
+            ReportDomainSource.TaxAudit,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            System.Text.Json.JsonSerializer.Serialize(cfg));
+
+        var repoMock = new Mock<IReportingRepository>();
+        repoMock.Setup(r => r.GetReportDefinitionByCodeAsync("REP_SQL_SRS_TEST", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(report);
+
+        var sqlMock = new Mock<ISqlServerReportService>(MockBehavior.Strict);
+        var execMock = new Mock<IExecutiveReportingService>();
+        execMock.Setup(e => e.ExecuteStandardReportAsync(
+                "REP_SQL_SRS_TEST",
+                It.Is<ReportFilterParametersDto>(p => p.PageSize == 100000 && p.PivotFilters == null),
+                It.IsAny<List<Guid>?>(),
+                "Admin",
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new ReportExecutionResultDto
+            {
+                Columns = new List<ReportColumnMetadataDto>
+                {
+                    new() { FieldName = "office", PersianLabel = "اداره نهایی", DataType = "string" },
+                    ExecutiveReportingService.CreateSrsTotalPointsColumn(),
+                    new() { FieldName = "status", PersianLabel = "وضعیت رسیدگی", DataType = "badge" },
+                    new() { FieldName = "auditor", PersianLabel = "نام حسابرس", DataType = "string" }
+                },
+                Rows = new List<Dictionary<string, object?>>
+                {
+                    new() { ["office"] = "اهواز", ["status"] = "قطعی", ["auditor"] = "الف", ["_srsTotalPoints"] = 10.75m },
+                    new() { ["office"] = "اهواز", ["status"] = "قطعی", ["auditor"] = "ب", ["_srsTotalPoints"] = 20.25m },
+                    new() { ["office"] = "آبادان", ["status"] = "تشخیص", ["auditor"] = "ج", ["_srsTotalPoints"] = 5.0m }
+                },
+                TotalRowCount = 3
+            }));
+
+        var pivotSvc = new PivotReportingService(
+            repoMock.Object,
+            execMock.Object,
+            Mock.Of<ICustomDatasetService>(),
+            sqlMock.Object,
+            new ReportExportService(),
+            Mock.Of<ILogger<PivotReportingService>>());
+
+        var res = await pivotSvc.ExecutePivotAsync(
+            "REP_SQL_SRS_TEST",
+            new PivotQueryRequestDto
+            {
+                RowFields = new() { new() { FieldName = "office" } },
+                ColumnFields = new() { new() { FieldName = "status" } },
+                ValueFields = new()
+                {
+                    new() { FieldName = PivotMatrixBuilder.RowCountFieldName, Aggregation = "Count" },
+                    new() { FieldName = "_srsTotalPoints", Aggregation = "Sum" }
+                }
+            },
+            null,
+            "Admin");
+
+        res.IsSuccess.Should().BeTrue();
+        res.Value!.GrandTotals["m_0"].Should().Be(3m);
+        res.Value.GrandTotals["m_1"].Should().Be(36m);
+
+        var distinctRes = await pivotSvc.GetFieldDistinctValuesAsync(
+            "REP_SQL_SRS_TEST",
+            new PivotFieldValuesRequestDto { FieldName = "_srsTotalPoints", Limit = 50 },
+            null,
+            "Admin");
+        distinctRes.IsSuccess.Should().BeTrue();
+        distinctRes.Value.Should().Equal("5.0", "10.75", "20.25");
+
+        sqlMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ExecutePivotAsync_WithSrsTotalPoints_WhenPerformanceTabDisabled_RejectsUnknownColumn()
+    {
+        var cfg = new CustomDatasetConfigJsonDto
+        {
+            SourceType = "SqlServer",
+            Columns = new List<CustomDatasetColumnDto>
+            {
+                new() { FieldName = "office", OriginalHeader = "اداره نهایی", PersianLabel = "اداره نهایی", DataType = "string" }
+            },
+            ViewSettings = new ReportViewSettingsDto
+            {
+                ShowPerformanceTab = false
+            }
+        };
+
+        var report = ReportDefinition.Create(
+            "REP_SQL_NO_SRS",
+            "گزارش بدون SRS",
+            "desc",
+            ReportDomainSource.TaxAudit,
+            ReportCategory.Operational,
+            ReportType.Tabular,
+            System.Text.Json.JsonSerializer.Serialize(cfg));
+
+        var repoMock = new Mock<IReportingRepository>();
+        repoMock.Setup(r => r.GetReportDefinitionByCodeAsync("REP_SQL_NO_SRS", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(report);
+
+        var pivotSvc = new PivotReportingService(
+            repoMock.Object,
+            Mock.Of<IExecutiveReportingService>(),
+            Mock.Of<ICustomDatasetService>(),
+            Mock.Of<ISqlServerReportService>(),
+            new ReportExportService(),
+            Mock.Of<ILogger<PivotReportingService>>());
+
+        var res = await pivotSvc.ExecutePivotAsync(
+            "REP_SQL_NO_SRS",
+            new PivotQueryRequestDto
+            {
+                RowFields = new() { new() { FieldName = "office" } },
+                ValueFields = new() { new() { FieldName = "_srsTotalPoints", Aggregation = "Sum" } }
+            },
+            null,
+            "Admin");
+
+        res.IsFailure.Should().BeTrue();
+    }
 }

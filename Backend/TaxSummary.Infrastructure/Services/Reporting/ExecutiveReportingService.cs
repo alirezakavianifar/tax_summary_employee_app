@@ -2338,6 +2338,21 @@ public class ExecutiveReportingService : IExecutiveReportingService
         };
     }
 
+    internal const string SrsTotalPointsFieldName = "_srsTotalPoints";
+
+    internal static ReportColumnMetadataDto CreateSrsTotalPointsColumn() => new()
+    {
+        FieldName = SrsTotalPointsFieldName,
+        PersianLabel = "امتیاز ردیف (SRS)",
+        DataType = "decimal",
+        HasAggregateSum = false,
+        Aggregate = "none",
+        Alignment = "center",
+        IsSortable = false,
+        IsVisible = true,
+        DisplayOrder = 0
+    };
+
     private async Task EnrichRowsWithSrsPointsIfEnabledAsync(
         ReportDefinition report,
         List<ReportColumnMetadataDto> columns,
@@ -2373,11 +2388,40 @@ public class ExecutiveReportingService : IExecutiveReportingService
                 allowedTags.Add("100Parvande");
             }
 
+            var configHeaderByField = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(report.ConfigurationJson))
+            {
+                try
+                {
+                    var cfgObj = JsonSerializer.Deserialize<CustomDatasetConfigJsonDto>(
+                        report.ConfigurationJson,
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    if (cfgObj?.Columns != null)
+                    {
+                        foreach (var cfgCol in cfgObj.Columns)
+                        {
+                            if (!string.IsNullOrWhiteSpace(cfgCol.FieldName) &&
+                                !string.IsNullOrWhiteSpace(cfgCol.OriginalHeader) &&
+                                !configHeaderByField.ContainsKey(cfgCol.FieldName))
+                            {
+                                configHeaderByField[cfgCol.FieldName] = cfgCol.OriginalHeader;
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // Fall back to column PersianLabel if ConfigurationJson cannot be parsed as CustomDatasetConfigJsonDto
+                }
+            }
+
             var semanticCols = columns.Select(c => new CustomDatasetColumnDto
             {
                 FieldName = c.FieldName,
                 PersianLabel = c.PersianLabel,
-                OriginalHeader = c.PersianLabel,
+                OriginalHeader = configHeaderByField.TryGetValue(c.FieldName, out var origHdr)
+                    ? origHdr
+                    : c.PersianLabel,
                 DataType = c.DataType
             }).ToList();
 
@@ -2403,39 +2447,26 @@ public class ExecutiveReportingService : IExecutiveReportingService
                 }
             }
 
-            if (top300Tins.Count == 0)
-            {
-                var dbMajorTins = await _db.SanimAuditAssessments
-                    .AsNoTracking()
-                    .Where(s => s.ImportanceType != null && !string.IsNullOrWhiteSpace(s.TaxpayerTin))
-                    .Select(s => new { s.TaxpayerTin, s.ImportanceType })
-                    .ToListAsync(ct);
+            // Always union DB-tagged major TINs so paginated rows stay consistent with full-dataset scoring
+            var dbMajorTins = await _db.SanimAuditAssessments
+                .AsNoTracking()
+                .Where(s => s.ImportanceType != null && !string.IsNullOrWhiteSpace(s.TaxpayerTin))
+                .Select(s => new { s.TaxpayerTin, s.ImportanceType })
+                .ToListAsync(ct);
 
-                foreach (var item in dbMajorTins)
+            foreach (var item in dbMajorTins)
+            {
+                if (item.ImportanceType != null && allowedTags.Contains(item.ImportanceType.Trim()))
                 {
-                    if (item.ImportanceType != null && allowedTags.Contains(item.ImportanceType.Trim()))
-                    {
-                        top300Tins.Add(item.TaxpayerTin.Trim());
-                    }
+                    top300Tins.Add(item.TaxpayerTin.Trim());
                 }
             }
 
             // Append synthetic computed column near the front (after PK/ID if present)
-            if (!columns.Any(c => string.Equals(c.FieldName, "_srsTotalPoints", StringComparison.OrdinalIgnoreCase)))
+            if (!columns.Any(c => string.Equals(c.FieldName, SrsTotalPointsFieldName, StringComparison.OrdinalIgnoreCase)))
             {
                 var insertIdx = Math.Min(1, columns.Count);
-                columns.Insert(insertIdx, new ReportColumnMetadataDto
-                {
-                    FieldName = "_srsTotalPoints",
-                    PersianLabel = "امتیاز ردیف (SRS)",
-                    DataType = "decimal",
-                    HasAggregateSum = false,
-                    Aggregate = "none",
-                    Alignment = "center",
-                    IsSortable = false,
-                    IsVisible = true,
-                    DisplayOrder = 0
-                });
+                columns.Insert(insertIdx, CreateSrsTotalPointsColumn());
             }
 
             foreach (var row in rows)

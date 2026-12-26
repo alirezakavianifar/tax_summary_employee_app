@@ -297,5 +297,262 @@ public class AuditorPerformanceServiceTests
         Assert.Equal(4m, globalRules.WeightsMatrix["AssessmentsIssued"]["CorporateOther"]);
         Assert.Equal(700m, globalRules.GrowthThresholdLegalEntity);
     }
+
+    private static SrsRuleSetConfigDto BuildDefaultSrsRules(bool allowNegativeSpeedScore = false)
+    {
+        var ruleSet = TaxSummary.Domain.Entities.Reporting.AuditorEvaluationRuleSet.CreateDefault();
+        var dto = AuditorPerformanceService.MapRuleSetToDto(ruleSet);
+        dto.AllowNegativeSpeedScore = allowNegativeSpeedScore;
+        return dto;
+    }
+
+    [Fact]
+    public void EvaluateSingleCaseSrs_NonFinalizedCaseWithZeroDaySentinels_DoesNotScoreFinalizedIndicators()
+    {
+        // Mimics real Sanim un-finalized row (literal 0 in DaysNoticeToFinal / DaysAssignmentToFinal)
+        var item = new AuditorCaseRecord
+        {
+            AuditorName = "تست",
+            TaxpayerTin = "14006676789",
+            CaseType = "حقوقی",
+            TaxSource = "مالیات بر درآمد شرکت ها",
+            CurrentStatus = "اعتراض در هیات بدوی",
+            AuditStatus = "رسیدگی شده",
+            AuditorAssignmentDateJalali = "1404-08-01",
+            AssessmentNoticeDateJalali = "1404-11-08",
+            FinalNoticeDateJalali = null,
+            DeclaredTaxAmount = 100m,
+            AssessedTaxAmount = 5000m,
+            FinalTaxAmount = 0m,
+            DaysAssignmentToNotice = 97,
+            DaysAssignmentToFinal = 0,
+            DaysNoticeToFinal = 0,
+            ImportanceType = "300Parvande"
+        };
+
+        var rules = BuildDefaultSrsRules(allowNegativeSpeedScore: false);
+        var tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "300Parvande", "100Parvande" };
+        var top300 = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "14006676789" };
+
+        AuditorPerformanceService.SanitizeZeroDaySentinels(item);
+        var breakdown = AuditorPerformanceService.EvaluateSingleCaseSrs(item, rules, top300, tags);
+
+        Assert.Equal("Corporate300", breakdown.CategoryCode);
+        Assert.Contains(breakdown.Indicators, i => i.IndicatorCode == "AssessmentsIssued" && i.Points == 10m);
+        Assert.DoesNotContain(breakdown.Indicators, i => i.IndicatorCode == "FinalizedAssessments");
+        Assert.DoesNotContain(breakdown.Indicators, i => i.IndicatorCode == "TaxpayerAcceptance");
+        Assert.DoesNotContain(breakdown.Indicators, i => i.IndicatorCode == "Article238Agreements");
+        Assert.DoesNotContain(breakdown.Indicators, i => i.IndicatorCode == "AssessmentGrowth");
+        Assert.DoesNotContain(breakdown.Indicators, i => i.IndicatorCode == "TaxAdjustment");
+        Assert.DoesNotContain(breakdown.Indicators, i => i.IndicatorCode == "FinalizationSpeed");
+
+        // FR-07: gross +10, delay 37 days * 0.25 = 9.25 (deducted ONCE -> net +0.75)
+        var fr07 = Assert.Single(breakdown.Indicators, i => i.IndicatorCode == "IssuanceSpeed");
+        Assert.Equal(10m, fr07.Points);
+        Assert.Equal(9.25m, fr07.DeductionPoints);
+        Assert.Equal(20m, breakdown.PositivePoints);
+        Assert.Equal(9.25m, breakdown.DeductionPoints);
+        Assert.Equal(10.75m, breakdown.NetPoints);
+    }
+
+    [Fact]
+    public void EvaluateSingleCaseSrs_UnauditedCaseWithZeroAssignmentToNotice_ScoresZero()
+    {
+        var item = new AuditorCaseRecord
+        {
+            AuditorName = "تست",
+            TaxpayerTin = "14006676789",
+            CaseType = "حقوقی",
+            TaxSource = "مالیات بر درآمد شرکت ها",
+            CurrentStatus = "اظهارنامه رسیدگی نشده",
+            AuditStatus = "رسیدگی نشده",
+            AuditorAssignmentDateJalali = "1404-08-01",
+            AssessmentNoticeDateJalali = null,
+            DaysAssignmentToNotice = 0,
+            DaysAssignmentToFinal = 0,
+            DaysNoticeToFinal = 0
+        };
+
+        AuditorPerformanceService.SanitizeZeroDaySentinels(item);
+        var breakdown = AuditorPerformanceService.EvaluateSingleCaseSrs(
+            item,
+            BuildDefaultSrsRules(),
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "300Parvande" });
+
+        Assert.Empty(breakdown.Indicators);
+        Assert.Equal(0m, breakdown.NetPoints);
+    }
+
+    [Theory]
+    [InlineData("رای اعتراض اداره صادر شده است")]
+    [InlineData("رای اعتراض اداره ابلاغ شده")]
+    [InlineData("رای هیات بدوی صادر شده است")]
+    [InlineData("رای هیات بدوی ابلاغ شده")]
+    [InlineData("اعتراض در اداره امور")]
+    public void IsCaseFinalized_PreliminaryVerdictsAndActiveAppeals_ReturnsFalse(string status)
+    {
+        var item = new AuditorCaseRecord
+        {
+            CurrentStatus = status,
+            FinalNoticeDateJalali = "1405-01-01",
+            FinalizationSource = "اعتراض به اداره امور مالیاتی",
+            DaysNoticeToFinal = 10
+        };
+
+        Assert.False(AuditorPerformanceService.IsCaseFinalized(item));
+    }
+
+    [Theory]
+    [InlineData("قطعی ابلاغ شده")]
+    [InlineData("قطعی صادر شده")]
+    public void IsCaseFinalized_FinalizedStatuses_ReturnsTrue(string status)
+    {
+        var item = new AuditorCaseRecord
+        {
+            CurrentStatus = status,
+            FinalNoticeDateJalali = "1405-01-01"
+        };
+
+        Assert.True(AuditorPerformanceService.IsCaseFinalized(item));
+    }
+
+    [Fact]
+    public void CalculateIndicatorCategoryDetail_Growth_ExcludesNegativeDeclaredTax()
+    {
+        var rules = BuildDefaultSrsRules();
+        var cases = new List<AuditorCaseRecord>
+        {
+            new()
+            {
+                CurrentStatus = "قطعی ابلاغ شده",
+                DeclaredTaxAmount = -500_000_000m,
+                AssessedTaxAmount = 100m
+            },
+            new()
+            {
+                CurrentStatus = "قطعی ابلاغ شده",
+                DeclaredTaxAmount = 0m,
+                AssessedTaxAmount = 100_000m
+            }
+        };
+
+        var detail = AuditorPerformanceService.CalculateIndicatorCategoryDetail(
+            "AssessmentGrowth", "Corporate300", cases, 10m, rules);
+
+        Assert.Equal(1, detail.CaseCount);
+        Assert.Equal(10m, detail.Points);
+    }
+
+    [Fact]
+    public void CalculateIndicatorCategoryDetail_SpeedClampingPerCase_MatchesSumOfPerRowScores()
+    {
+        var rules = BuildDefaultSrsRules(allowNegativeSpeedScore: false);
+        var cases = new List<AuditorCaseRecord>
+        {
+            new()
+            {
+                AuditorName = "تست",
+                TaxpayerTin = "14006676789",
+                CaseType = "حقوقی",
+                TaxSource = "مالیات بر درآمد شرکت ها",
+                CurrentStatus = "تشخیص ابلاغ شد",
+                AuditorAssignmentDateJalali = "1404-01-01",
+                AssessmentNoticeDateJalali = "1404-03-01",
+                DaysAssignmentToNotice = 60, // 0 delay -> +10 net
+                ImportanceType = "300Parvande"
+            },
+            new()
+            {
+                AuditorName = "تست",
+                TaxpayerTin = "14006676789",
+                CaseType = "حقوقی",
+                TaxSource = "مالیات بر درآمد شرکت ها",
+                CurrentStatus = "تشخیص ابلاغ شد",
+                AuditorAssignmentDateJalali = "1404-01-01",
+                AssessmentNoticeDateJalali = "1404-07-01",
+                DaysAssignmentToNotice = 180, // 120d delay * 0.25 = 30 -> capped at 10 -> 0 net
+                ImportanceType = "300Parvande"
+            }
+        };
+
+        var agg = AuditorPerformanceService.CalculateIndicatorCategoryDetail(
+            "IssuanceSpeed", "Corporate300", cases, 10m, rules);
+
+        Assert.Equal(20m, agg.Points);
+        Assert.Equal(10m, agg.DeductionPoints);
+        Assert.Equal(10m, agg.Points - agg.DeductionPoints!.Value);
+
+        var tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "300Parvande" };
+        var top300 = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "14006676789" };
+        decimal sumPerRowSpeedNet = cases.Sum(c =>
+        {
+            var bd = AuditorPerformanceService.EvaluateSingleCaseSrs(c, rules, top300, tags);
+            var s = bd.Indicators.First(i => i.IndicatorCode == "IssuanceSpeed");
+            return s.Points - (s.DeductionPoints ?? 0m);
+        });
+
+        Assert.Equal(sumPerRowSpeedNet, agg.Points - agg.DeductionPoints!.Value);
+    }
+
+    [Theory]
+    [InlineData("حقیقی مشارکتی", "مالیات بر ارزش افزوده", "12345678901", "VatIndividual")]
+    [InlineData("حقیقی مشارکتی", "مالیات بر درآمد مشاغل", "12345678901", "BusinessIncome")]
+    [InlineData("", "مالیات بر درآمد مشاغل", "12345678901", "BusinessIncome")]
+    [InlineData("حقوقی", "مالیات بر درآمد شرکت ها", "14006676789", "CorporateOther")]
+    public void ClassifyTaxCase_PrioritizesCaseTypeAndTaxSourceOverTinLength(
+        string caseType,
+        string taxSource,
+        string tin,
+        string expectedCategory)
+    {
+        var rec = new AuditorCaseRecord
+        {
+            CaseType = caseType,
+            TaxSource = taxSource,
+            TaxpayerTin = tin
+        };
+
+        var actual = AuditorPerformanceService.ClassifyTaxCase(
+            rec,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "300Parvande" });
+
+        Assert.Equal(expectedCategory, actual);
+    }
+
+    [Fact]
+    public void SanitizeZeroDaySentinels_PreservesLegitimateSameDayZero_ClearsFakeZero()
+    {
+        var legitimate = new AuditorCaseRecord
+        {
+            CurrentStatus = "قطعی ابلاغ شده",
+            AuditorAssignmentDateJalali = "1404-10-14",
+            AssessmentNoticeDateJalali = "1404-10-14",
+            FinalNoticeDateJalali = "1404-10-14",
+            DaysAssignmentToNotice = 0,
+            DaysAssignmentToFinal = 0,
+            DaysNoticeToFinal = 0
+        };
+        AuditorPerformanceService.SanitizeZeroDaySentinels(legitimate);
+        Assert.Equal(0, legitimate.DaysAssignmentToNotice);
+        Assert.Equal(0, legitimate.DaysAssignmentToFinal);
+        Assert.Equal(0, legitimate.DaysNoticeToFinal);
+
+        var fake = new AuditorCaseRecord
+        {
+            CurrentStatus = "قطعی ابلاغ شده",
+            AuditorAssignmentDateJalali = "1404-08-01",
+            AssessmentNoticeDateJalali = "1404-10-14",
+            FinalNoticeDateJalali = "1404-11-20",
+            DaysAssignmentToNotice = 0,
+            DaysAssignmentToFinal = 0,
+            DaysNoticeToFinal = 0
+        };
+        AuditorPerformanceService.SanitizeZeroDaySentinels(fake);
+        Assert.Null(fake.DaysAssignmentToNotice);
+        Assert.Null(fake.DaysAssignmentToFinal);
+        Assert.Null(fake.DaysNoticeToFinal);
+    }
 }
 

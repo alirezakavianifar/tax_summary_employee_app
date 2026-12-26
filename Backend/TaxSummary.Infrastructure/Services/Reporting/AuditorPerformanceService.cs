@@ -463,12 +463,17 @@ public class AuditorPerformanceService : IAuditorPerformanceService
             DeclaredTaxAmount = s.DeclaredTaxAmount,
             AssessedTaxAmount = s.AssessedTaxAmount,
             FinalTaxAmount = s.FinalTaxAmount,
-            DaysAssignmentToNotice = s.DaysAssignmentToNotice,
-            DaysNoticeToFinal = s.DaysNoticeToFinal,
-            DaysAssignmentToFinal = s.DaysAssignmentToFinal,
+            DaysAssignmentToNotice = s.DaysAssignmentToNotice >= 0 ? s.DaysAssignmentToNotice : null,
+            DaysNoticeToFinal = s.DaysNoticeToFinal >= 0 ? s.DaysNoticeToFinal : null,
+            DaysAssignmentToFinal = s.DaysAssignmentToFinal >= 0 ? s.DaysAssignmentToFinal : null,
             FiscalYear = s.FiscalYear,
             ImportanceType = s.ImportanceType
         }).ToListAsync(ct);
+
+        foreach (var rec in cases)
+        {
+            SanitizeZeroDaySentinels(rec);
+        }
 
         return Result.Success(cases);
     }
@@ -558,8 +563,154 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 rec.DaysNoticeToFinal = dNtF;
             }
         }
+        if (!rec.DaysNoticeToFinal.HasValue)
+        {
+            DateTime? noticeDt = mapper.NoticeDateField != null ? TryParsePersianDate(getField(mapper.NoticeDateField)) : null;
+            DateTime? finalDt = mapper.FinalNoticeDateField != null ? TryParsePersianDate(getField(mapper.FinalNoticeDateField)) : null;
+
+            if (noticeDt.HasValue && finalDt.HasValue)
+            {
+                var diff = (finalDt.Value - noticeDt.Value).TotalDays;
+                if (diff >= 0 && diff <= 1500)
+                    rec.DaysNoticeToFinal = diff;
+            }
+        }
+
+        SanitizeZeroDaySentinels(rec);
 
         return rec;
+    }
+
+    internal static void SanitizeZeroDaySentinels(AuditorCaseRecord rec)
+    {
+        bool issued = IsCaseIssued(rec);
+        bool finalized = IsCaseFinalized(rec);
+
+        if (rec.DaysAssignmentToNotice.HasValue)
+        {
+            if (!issued || rec.DaysAssignmentToNotice.Value < 0)
+            {
+                rec.DaysAssignmentToNotice = null;
+            }
+            else if (rec.DaysAssignmentToNotice.Value == 0 && !DatesMatch(rec.AuditorAssignmentDateJalali, rec.AssessmentNoticeDateJalali))
+            {
+                rec.DaysAssignmentToNotice = null;
+            }
+        }
+
+        if (rec.DaysAssignmentToFinal.HasValue)
+        {
+            if (!finalized || rec.DaysAssignmentToFinal.Value < 0)
+            {
+                rec.DaysAssignmentToFinal = null;
+            }
+            else if (rec.DaysAssignmentToFinal.Value == 0 && !DatesMatch(rec.AuditorAssignmentDateJalali, rec.FinalNoticeDateJalali))
+            {
+                rec.DaysAssignmentToFinal = null;
+            }
+        }
+
+        if (rec.DaysNoticeToFinal.HasValue)
+        {
+            if (!finalized || rec.DaysNoticeToFinal.Value < 0)
+            {
+                rec.DaysNoticeToFinal = null;
+            }
+            else if (rec.DaysNoticeToFinal.Value == 0 && !DatesMatch(rec.AssessmentNoticeDateJalali, rec.FinalNoticeDateJalali))
+            {
+                rec.DaysNoticeToFinal = null;
+            }
+        }
+    }
+
+    private static bool DatesMatch(string? d1, string? d2)
+    {
+        if (string.IsNullOrWhiteSpace(d1) || string.IsNullOrWhiteSpace(d2))
+            return false;
+        var p1 = TryParsePersianDate(d1);
+        var p2 = TryParsePersianDate(d2);
+        if (p1.HasValue && p2.HasValue)
+            return p1.Value.Date == p2.Value.Date;
+        return string.Equals(d1.Trim().Replace('/', '-'), d2.Trim().Replace('/', '-'), StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsCaseIssued(AuditorCaseRecord c)
+    {
+        if (!string.IsNullOrWhiteSpace(c.AssessmentNoticeDateJalali))
+            return true;
+
+        var status = !string.IsNullOrWhiteSpace(c.CurrentStatus) ? c.CurrentStatus : c.AuditStatus;
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            if (status.Contains("تشخیص") || status.Contains("قطعی") || status.Contains("اعتراض") || status.Contains("رای"))
+                return true;
+
+            if (status.Contains("تخصیص داده شد") || status.Contains("رسیدگی نشده") ||
+                status.Contains("در انتظار ثبت گزارش") || status.Contains("در انتظار تخصیص"))
+                return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(c.AuditStatus) && c.AuditStatus.Contains("رسیدگی شده"))
+            return true;
+
+        return c.DaysAssignmentToNotice.HasValue && c.DaysAssignmentToNotice.Value > 0;
+    }
+
+    internal static bool IsCaseFinalized(AuditorCaseRecord c)
+    {
+        // When CurrentStatus is present, trust it strictly (excludes active appeals and non-final verdicts like "رای هیات")
+        if (!string.IsNullOrWhiteSpace(c.CurrentStatus))
+        {
+            return c.CurrentStatus.Contains("قطعی");
+        }
+
+        // Fallback when CurrentStatus is absent (e.g., reports without a CurrentStatus column)
+        if (!string.IsNullOrWhiteSpace(c.AuditStatus) && c.AuditStatus.Contains("قطعی"))
+            return true;
+
+        if (!string.IsNullOrWhiteSpace(c.FinalNoticeDateJalali))
+            return true;
+
+        return c.FinalTaxAmount > 0;
+    }
+
+    internal static double? GetValidIssuanceDays(AuditorCaseRecord c)
+    {
+        if (!IsCaseIssued(c))
+            return null;
+
+        if (!c.DaysAssignmentToNotice.HasValue || c.DaysAssignmentToNotice.Value < 0)
+            return null;
+
+        if (c.DaysAssignmentToNotice.Value == 0 && !DatesMatch(c.AuditorAssignmentDateJalali, c.AssessmentNoticeDateJalali))
+            return null;
+
+        return c.DaysAssignmentToNotice.Value;
+    }
+
+    internal static double? GetValidFinalizationDays(AuditorCaseRecord c)
+    {
+        if (!IsCaseFinalized(c))
+            return null;
+
+        if (c.DaysAssignmentToFinal.HasValue && c.DaysAssignmentToFinal.Value >= 0)
+        {
+            if (c.DaysAssignmentToFinal.Value == 0 && !DatesMatch(c.AuditorAssignmentDateJalali, c.FinalNoticeDateJalali))
+                return null;
+            return c.DaysAssignmentToFinal.Value;
+        }
+
+        var iss = GetValidIssuanceDays(c);
+        if (iss.HasValue && c.DaysNoticeToFinal.HasValue && c.DaysNoticeToFinal.Value >= 0)
+        {
+            if (c.DaysNoticeToFinal.Value == 0 && !DatesMatch(c.AssessmentNoticeDateJalali, c.FinalNoticeDateJalali))
+                return null;
+            var total = iss.Value + c.DaysNoticeToFinal.Value;
+            if (total >= 0)
+                return total;
+        }
+
+        return null;
     }
 
     public async Task<Result<List<AuditorScorecardDto>>> EvaluateAuditorsAsync(
@@ -593,19 +744,12 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 var sample = group.First();
                 int totalCases = group.Count();
 
-                int completedCases = group.Count(x =>
-                    x.DaysAssignmentToNotice.HasValue ||
-                    (!string.IsNullOrEmpty(x.AuditStatus) &&
-                     (x.AuditStatus.Contains("رسیدگی شده") || x.AuditStatus.Contains("تشخیص") || x.AuditStatus.Contains("قطعی") || x.AuditStatus.Contains("اعتراض") || x.AuditStatus.Contains("رای") || x.AuditStatus.Contains("در انتظار تایید") || x.AuditStatus.Contains("تایید گزارش")) &&
-                     !x.AuditStatus.Contains("تخصیص داده شد") &&
-                     !x.AuditStatus.Contains("در انتظار ثبت گزارش") &&
-                     !x.AuditStatus.Contains("در انتظار تخصیص")));
+                int completedCases = group.Count(IsCaseIssued);
 
-                if (completedCases == 0 && totalCases > 0 && group.All(x => string.IsNullOrWhiteSpace(x.AuditStatus)))
+                if (completedCases == 0 && totalCases > 0 && group.All(x => string.IsNullOrWhiteSpace(x.AuditStatus) && string.IsNullOrWhiteSpace(x.CurrentStatus)))
                     completedCases = totalCases;
 
-                int finalizedCases = group.Count(x =>
-                    !string.IsNullOrEmpty(x.AuditStatus) && (x.AuditStatus.Contains("قطعی") || x.AuditStatus.Contains("تایید")));
+                int finalizedCases = group.Count(IsCaseFinalized);
 
                 decimal totalDeclared = group.Sum(x => x.DeclaredTaxAmount);
                 decimal totalAssessed = group.Sum(x => x.AssessedTaxAmount);
@@ -850,7 +994,9 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 if (num <= 0m && metric.PrimaryField.Equals("FinalTaxAmount", StringComparison.OrdinalIgnoreCase))
                 {
                     // Fallback to completed/assigned case ratio when final tax is not individually recorded
-                    int completedCount = group.Count(x => x.DaysAssignmentToNotice.HasValue || (!string.IsNullOrEmpty(x.AuditStatus) && (x.AuditStatus.Contains("تایید") || x.AuditStatus.Contains("در انتظار تایید"))));
+                    int completedCount = group.Count(x =>
+                        IsCaseIssued(x) ||
+                        (!string.IsNullOrEmpty(x.AuditStatus) && (x.AuditStatus.Contains("تایید") || x.AuditStatus.Contains("در انتظار تایید"))));
                     int totalCount = group.Count();
                     if (totalCount > 0 && completedCount > 0)
                     {
@@ -873,12 +1019,21 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 var daysList = new List<double>();
                 foreach (var item in group)
                 {
-                    if (metric.PrimaryField.Equals("DaysAssignmentToNotice", StringComparison.OrdinalIgnoreCase) && item.DaysAssignmentToNotice != null)
-                        daysList.Add(item.DaysAssignmentToNotice.Value);
-                    else if (metric.PrimaryField.Equals("DaysNoticeToFinal", StringComparison.OrdinalIgnoreCase) && item.DaysNoticeToFinal != null)
-                        daysList.Add(item.DaysNoticeToFinal.Value);
-                    else if (metric.PrimaryField.Equals("DaysAssignmentToFinal", StringComparison.OrdinalIgnoreCase) && item.DaysAssignmentToFinal != null)
-                        daysList.Add(item.DaysAssignmentToFinal.Value);
+                    if (metric.PrimaryField.Equals("DaysAssignmentToNotice", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var d = GetValidIssuanceDays(item);
+                        if (d.HasValue) daysList.Add(d.Value);
+                    }
+                    else if (metric.PrimaryField.Equals("DaysNoticeToFinal", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (IsCaseFinalized(item) && item.DaysNoticeToFinal.HasValue && item.DaysNoticeToFinal.Value >= 0)
+                            daysList.Add(item.DaysNoticeToFinal.Value);
+                    }
+                    else if (metric.PrimaryField.Equals("DaysAssignmentToFinal", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var d = GetValidFinalizationDays(item);
+                        if (d.HasValue) daysList.Add(d.Value);
+                    }
                 }
                 return daysList.Any() ? (decimal)daysList.Average() * metric.Multiplier : 0m;
 
@@ -888,12 +1043,9 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 {
                     if (metric.PrimaryField.Equals("AuditStatus", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (item.DaysAssignmentToNotice.HasValue ||
+                        if (IsCaseIssued(item) ||
                             (item.AuditStatus != null &&
-                             (item.AuditStatus.Contains("رسیدگی شده") || item.AuditStatus.Contains("تشخیص") || item.AuditStatus.Contains("قطعی") || item.AuditStatus.Contains("اعتراض") || item.AuditStatus.Contains("رای") || item.AuditStatus.Contains("در انتظار تایید") || item.AuditStatus.Contains("تایید گزارش")) &&
-                             !item.AuditStatus.Contains("تخصیص داده شد") &&
-                             !item.AuditStatus.Contains("در انتظار ثبت گزارش") &&
-                             !item.AuditStatus.Contains("در انتظار تخصیص")))
+                             (item.AuditStatus.Contains("در انتظار تایید") || item.AuditStatus.Contains("تایید گزارش"))))
                         {
                             count++;
                         }
@@ -924,8 +1076,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                              metric.PrimaryField.Equals("FinalTax", StringComparison.OrdinalIgnoreCase) ||
                              metric.PrimaryField.Equals("Status", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (item.DaysAssignmentToNotice.HasValue ||
-                            (!string.IsNullOrEmpty(item.AuditStatus) && (item.AuditStatus.Contains("قطعی") || item.AuditStatus.Contains("تایید"))))
+                        if (IsCaseFinalized(item))
                             matches++;
                     }
                 }
@@ -1423,7 +1574,10 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                         );
 
                         details[cat] = detail;
-                        indicatorTotalPoints += detail.Points;
+                        decimal rowNetPoints = meta.IsNegative || detail.Points < 0m
+                            ? detail.Points
+                            : detail.Points - (detail.DeductionPoints ?? 0m);
+                        indicatorTotalPoints += rowNetPoints;
 
                         if (meta.IsNegative || detail.Points < 0)
                         {
@@ -1434,7 +1588,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                             totalPositivePoints += detail.Points;
                         }
 
-                        // Also track speed delay deduction points separately if positive indicator has deductions
+                        // Speed indicators return gross positive Points and separate capped DeductionPoints (subtracted once)
                         if (detail.DeductionPoints.HasValue && detail.DeductionPoints.Value > 0)
                         {
                             totalNegativeDeductions += detail.DeductionPoints.Value;
@@ -1542,15 +1696,24 @@ public class AuditorPerformanceService : IAuditorPerformanceService
 
     public static string ClassifyTaxCase(AuditorCaseRecord rec, HashSet<string> top300Tins, HashSet<string> allowedTags)
     {
-        bool isLegal = (rec.CaseType != null && rec.CaseType.Contains("حقوقی")) || 
-                       (!string.IsNullOrEmpty(rec.TaxpayerTin) && rec.TaxpayerTin.Trim().Length == 11) ||
-                       (!string.IsNullOrEmpty(rec.TaxSource) && (rec.TaxSource.Contains("شرکت") || rec.TaxSource.Contains("حقوقی")));
+        string source = rec.TaxSource ?? string.Empty;
+        string caseType = rec.CaseType ?? string.Empty;
+
+        // Prioritize explicit CaseType / TaxSource before falling back to 11-digit TIN length
+        // (individual partnerships "حقیقی مشارکتی" and some business income taxpayers have 11-digit TINs)
+        bool isExplicitIndividual = caseType.Contains("حقیقی") || source.Contains("مشاغل");
+        bool isExplicitLegal = caseType.Contains("حقوقی") || source.Contains("شرکت") || source.Contains("حقوقی");
+
+        bool isLegal = isExplicitLegal
+            ? true
+            : isExplicitIndividual
+                ? false
+                : (!string.IsNullOrEmpty(rec.TaxpayerTin) && rec.TaxpayerTin.Trim().Length == 11);
 
         bool isTop300 = isLegal && (
             (!string.IsNullOrEmpty(rec.ImportanceType) && allowedTags.Contains(rec.ImportanceType.Trim())) ||
             (!string.IsNullOrEmpty(rec.TaxpayerTin) && top300Tins.Contains(rec.TaxpayerTin.Trim()))
         );
-        string source = rec.TaxSource ?? string.Empty;
 
         if (isLegal)
         {
@@ -1692,11 +1855,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         switch (indicatorCode)
         {
             case "AssessmentsIssued": // FR-01
-                int issuedCount = cases.Count(c =>
-                    c.DaysAssignmentToNotice.HasValue ||
-                    !string.IsNullOrWhiteSpace(c.AssessmentNoticeDateJalali) ||
-                    (!string.IsNullOrEmpty(c.CurrentStatus) && (c.CurrentStatus.Contains("تشخیص") || c.CurrentStatus.Contains("قطعی") || c.CurrentStatus.Contains("اعتراض") || c.CurrentStatus.Contains("رای"))) ||
-                    (!string.IsNullOrEmpty(c.AuditStatus) && c.AuditStatus.Contains("رسیدگی شده")));
+                int issuedCount = cases.Count(IsCaseIssued);
 
                 return new SrsIndicatorCategoryDetailDto
                 {
@@ -1706,11 +1865,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 };
 
             case "FinalizedAssessments": // FR-02
-                int finalizedCount = cases.Count(c =>
-                    c.DaysNoticeToFinal.HasValue ||
-                    !string.IsNullOrWhiteSpace(c.FinalNoticeDateJalali) ||
-                    (!string.IsNullOrEmpty(c.CurrentStatus) && (c.CurrentStatus.Contains("قطعی") || c.CurrentStatus.Contains("رای"))) ||
-                    c.FinalTaxAmount > 0);
+                int finalizedCount = cases.Count(IsCaseFinalized);
 
                 return new SrsIndicatorCategoryDetailDto
                 {
@@ -1721,10 +1876,10 @@ public class AuditorPerformanceService : IAuditorPerformanceService
 
             case "TaxpayerAcceptance": // FR-03 (Only finalized cases qualify)
                 int acceptedCount = cases.Count(c =>
-                    (c.DaysNoticeToFinal.HasValue || !string.IsNullOrWhiteSpace(c.FinalNoticeDateJalali) || (!string.IsNullOrEmpty(c.CurrentStatus) && c.CurrentStatus.Contains("قطعی")) || c.FinalTaxAmount > 0) &&
+                    IsCaseFinalized(c) &&
                     ((c.FinalizationSource != null && (c.FinalizationSource.Contains("اصلاح") || c.FinalizationSource.Contains("تمکین") || c.FinalizationSource.Contains("حسابرسی سازمان"))) ||
                      (c.CurrentStatus != null && c.CurrentStatus.Contains("تمکین")) ||
-                     (c.FinalizationSource == null && !string.IsNullOrEmpty(c.CurrentStatus) && c.CurrentStatus.Contains("قطعی") && !c.CurrentStatus.Contains("هیات") && !c.CurrentStatus.Contains("اعتراض"))));
+                     (string.IsNullOrWhiteSpace(c.FinalizationSource) && !string.IsNullOrEmpty(c.CurrentStatus) && c.CurrentStatus.Contains("قطعی") && !c.CurrentStatus.Contains("هیات") && !c.CurrentStatus.Contains("اعتراض"))));
 
                 return new SrsIndicatorCategoryDetailDto
                 {
@@ -1735,9 +1890,9 @@ public class AuditorPerformanceService : IAuditorPerformanceService
 
             case "Article238Agreements": // FR-04 (Only finalized cases qualify)
                 int art238Count = cases.Count(c =>
-                    (c.DaysNoticeToFinal.HasValue || !string.IsNullOrWhiteSpace(c.FinalNoticeDateJalali) || (!string.IsNullOrEmpty(c.CurrentStatus) && c.CurrentStatus.Contains("قطعی")) || c.FinalTaxAmount > 0) &&
-                    ((c.FinalizationSource != null && (c.FinalizationSource.Contains("اعتراض به اداره") || c.FinalizationSource.Contains("238") || c.FinalizationSource.Contains("۲۳۸"))) ||
-                     (c.CurrentStatus != null && (c.CurrentStatus.Contains("رای اعتراض اداره") || c.CurrentStatus.Contains("اعتراض در اداره")))));
+                    IsCaseFinalized(c) &&
+                    c.FinalizationSource != null &&
+                    (c.FinalizationSource.Contains("اعتراض به اداره") || c.FinalizationSource.Contains("238") || c.FinalizationSource.Contains("۲۳۸")));
 
                 return new SrsIndicatorCategoryDetailDto
                 {
@@ -1752,11 +1907,14 @@ public class AuditorPerformanceService : IAuditorPerformanceService
 
                 int growthCount = cases.Count(c =>
                 {
-                    bool isFinal = c.DaysNoticeToFinal.HasValue || !string.IsNullOrWhiteSpace(c.FinalNoticeDateJalali) || (!string.IsNullOrEmpty(c.CurrentStatus) && c.CurrentStatus.Contains("قطعی")) || c.FinalTaxAmount > 0;
-                    if (!isFinal) return false;
+                    if (!IsCaseFinalized(c)) return false;
 
-                    if (c.DeclaredTaxAmount <= 0)
-                        return c.AssessedTaxAmount > 0; // Infinite growth from zero declared tax
+                    // Negative declared tax (e.g., VAT credit/refund) is excluded from standard percentage growth
+                    if (c.DeclaredTaxAmount < 0)
+                        return false;
+
+                    if (c.DeclaredTaxAmount == 0)
+                        return c.AssessedTaxAmount > 0; // Growth from zero declared tax
 
                     decimal growth = ((c.AssessedTaxAmount - c.DeclaredTaxAmount) / c.DeclaredTaxAmount) * 100m;
                     return growth > growthThreshold;
@@ -1774,8 +1932,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
 
                 int adjCount = cases.Count(c =>
                 {
-                    bool isFinal = c.DaysNoticeToFinal.HasValue || !string.IsNullOrWhiteSpace(c.FinalNoticeDateJalali) || (!string.IsNullOrEmpty(c.CurrentStatus) && c.CurrentStatus.Contains("قطعی")) || c.FinalTaxAmount > 0;
-                    if (!isFinal) return false;
+                    if (!IsCaseFinalized(c)) return false;
 
                     if (c.AssessedTaxAmount <= 0) return false;
                     if (c.FinalTaxAmount >= c.AssessedTaxAmount) return false;
@@ -1798,8 +1955,12 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                     ? rules.AllowedDays[category].IssuanceAllowedDays 
                     : 45;
 
-                var validIssuanceCases = cases.Where(c => c.DaysAssignmentToNotice.HasValue && c.DaysAssignmentToNotice.Value >= 0).ToList();
-                int speedIssuanceCount = validIssuanceCases.Count;
+                var validIssuanceDays = cases
+                    .Select(GetValidIssuanceDays)
+                    .Where(d => d.HasValue)
+                    .Select(d => d!.Value)
+                    .ToList();
+                int speedIssuanceCount = validIssuanceDays.Count;
                 if (speedIssuanceCount == 0)
                 {
                     return new SrsIndicatorCategoryDetailDto
@@ -1811,14 +1972,18 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                     };
                 }
 
-                double avgIssuanceDays = validIssuanceCases.Average(c => c.DaysAssignmentToNotice!.Value);
-                double totalIssuanceDelay = validIssuanceCases.Sum(c => Math.Max(0.0, c.DaysAssignmentToNotice!.Value - allowedIssuanceDays));
-                decimal totalIssuanceDeductions = (decimal)totalIssuanceDelay * rules.DailyDelayPenalty;
+                double avgIssuanceDays = validIssuanceDays.Average();
+                double totalIssuanceDelay = validIssuanceDays.Sum(d => Math.Max(0.0, d - allowedIssuanceDays));
+                decimal grossIssuancePoints = speedIssuanceCount * weight;
+                decimal maxCaseIssuancePenalty = Math.Max(0m, weight);
+                decimal totalIssuanceDeductions = validIssuanceDays.Sum(d =>
+                {
+                    decimal rawPenalty = (decimal)Math.Max(0.0, d - allowedIssuanceDays) * rules.DailyDelayPenalty;
+                    return rules.AllowNegativeSpeedScore ? rawPenalty : Math.Min(maxCaseIssuancePenalty, rawPenalty);
+                });
 
-                decimal netIssuancePoints = (speedIssuanceCount * weight) - totalIssuanceDeductions;
-                if (!rules.AllowNegativeSpeedScore && netIssuancePoints < 0)
-                    netIssuancePoints = 0m;
-
+                // Return gross positive Points and separate capped DeductionPoints so callers never double-count
+                // and SUM(per-row NetPoints) == Aggregate Scorecard TotalScore.
                 return new SrsIndicatorCategoryDetailDto
                 {
                     CaseCount = speedIssuanceCount,
@@ -1827,20 +1992,21 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                     AllowedDays = allowedIssuanceDays,
                     DelayDays = Math.Round(totalIssuanceDelay, 1),
                     DeductionPoints = Math.Round(totalIssuanceDeductions, 2),
-                    Points = Math.Round(netIssuancePoints, 2)
+                    Points = Math.Round(grossIssuancePoints, 2)
                 };
 
-            case "FinalizationSpeed": // FR-08 (Step 2 to Finalization)
+            case "FinalizationSpeed": // FR-08 (Step 2 to Finalization, finalized cases only)
                 int allowedFinalDays = rules.AllowedDays.ContainsKey(category) 
                     ? rules.AllowedDays[category].FinalizationAllowedDays 
                     : 45;
 
-                var validFinalCases = cases.Where(c => 
-                    (c.DaysAssignmentToFinal.HasValue && c.DaysAssignmentToFinal.Value >= 0) ||
-                    (c.DaysAssignmentToNotice.HasValue && c.DaysNoticeToFinal.HasValue && (c.DaysAssignmentToNotice.Value + c.DaysNoticeToFinal.Value) >= 0)
-                ).ToList();
+                var validFinalDays = cases
+                    .Select(GetValidFinalizationDays)
+                    .Where(d => d.HasValue)
+                    .Select(d => d!.Value)
+                    .ToList();
 
-                int speedFinalCount = validFinalCases.Count;
+                int speedFinalCount = validFinalDays.Count;
                 if (speedFinalCount == 0)
                 {
                     return new SrsIndicatorCategoryDetailDto
@@ -1852,19 +2018,15 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                     };
                 }
 
-                double avgFinalDays = validFinalCases.Average(c => 
-                    c.DaysAssignmentToFinal ?? (c.DaysAssignmentToNotice!.Value + c.DaysNoticeToFinal!.Value));
-
-                double totalFinalDelay = validFinalCases.Sum(c =>
+                double avgFinalDays = validFinalDays.Average();
+                double totalFinalDelay = validFinalDays.Sum(d => Math.Max(0.0, d - allowedFinalDays));
+                decimal grossFinalPoints = speedFinalCount * weight;
+                decimal maxCaseFinalPenalty = Math.Max(0m, weight);
+                decimal totalFinalDeductions = validFinalDays.Sum(d =>
                 {
-                    double actual = c.DaysAssignmentToFinal ?? (c.DaysAssignmentToNotice!.Value + c.DaysNoticeToFinal!.Value);
-                    return Math.Max(0.0, actual - allowedFinalDays);
+                    decimal rawPenalty = (decimal)Math.Max(0.0, d - allowedFinalDays) * rules.DailyDelayPenalty;
+                    return rules.AllowNegativeSpeedScore ? rawPenalty : Math.Min(maxCaseFinalPenalty, rawPenalty);
                 });
-
-                decimal totalFinalDeductions = (decimal)totalFinalDelay * rules.DailyDelayPenalty;
-                decimal netFinalPoints = (speedFinalCount * weight) - totalFinalDeductions;
-                if (!rules.AllowNegativeSpeedScore && netFinalPoints < 0)
-                    netFinalPoints = 0m;
 
                 return new SrsIndicatorCategoryDetailDto
                 {
@@ -1874,7 +2036,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                     AllowedDays = allowedFinalDays,
                     DelayDays = Math.Round(totalFinalDelay, 1),
                     DeductionPoints = Math.Round(totalFinalDeductions, 2),
-                    Points = Math.Round(netFinalPoints, 2)
+                    Points = Math.Round(grossFinalPoints, 2)
                 };
 
             default:

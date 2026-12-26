@@ -872,11 +872,13 @@ export function DynamicDataTable({
                                   : 'text-slate-600'
                               }`}
                             >
-                              {pts > 0 && !ind.isNegative ? `+${toPersianDigits(pts.toFixed(1))}` : toPersianDigits(pts.toFixed(1))}
+                              {pts > 0 && !ind.isNegative
+                                ? `+${toPersianDigits(Number.isInteger(pts * 10) ? pts.toFixed(1) : pts.toFixed(2))}`
+                                : toPersianDigits(Number.isInteger(pts * 10) ? pts.toFixed(1) : pts.toFixed(2))}
                             </div>
                             {ded > 0 && (
                               <div dir="ltr" className="text-[10px] font-bold text-rose-600">
-                                جریمه: -{toPersianDigits(ded.toFixed(2))}
+                                جریمه تأخیر: -{toPersianDigits(ded.toFixed(2))}
                               </div>
                             )}
                           </div>
@@ -890,10 +892,10 @@ export function DynamicDataTable({
               <div className="px-5 py-3 bg-slate-100 border-t border-slate-200 flex items-center justify-between text-xs">
                 <div className="flex items-center gap-3">
                   <span className="text-emerald-700 font-bold">
-                    مثبت: +{toPersianDigits(Number(selectedSrsBreakdown.breakdown.positivePoints ?? 0).toFixed(1))}
+                    مثبت: +{toPersianDigits(Number.isInteger(Number(selectedSrsBreakdown.breakdown.positivePoints ?? 0) * 10) ? Number(selectedSrsBreakdown.breakdown.positivePoints ?? 0).toFixed(1) : Number(selectedSrsBreakdown.breakdown.positivePoints ?? 0).toFixed(2))}
                   </span>
                   <span className="text-rose-600 font-bold">
-                    کسورات: -{toPersianDigits(Number(selectedSrsBreakdown.breakdown.deductionPoints ?? 0).toFixed(1))}
+                    کسورات: -{toPersianDigits(Number.isInteger(Number(selectedSrsBreakdown.breakdown.deductionPoints ?? 0) * 10) ? Number(selectedSrsBreakdown.breakdown.deductionPoints ?? 0).toFixed(1) : Number(selectedSrsBreakdown.breakdown.deductionPoints ?? 0).toFixed(2))}
                   </span>
                 </div>
                 <div className="font-extrabold text-slate-900">
@@ -909,7 +911,7 @@ export function DynamicDataTable({
                     }
                   >
                     {Number(selectedSrsBreakdown.breakdown.netPoints ?? 0) > 0 ? '+' : ''}
-                    {toPersianDigits(Number(selectedSrsBreakdown.breakdown.netPoints ?? 0).toFixed(1))}
+                    {toPersianDigits(Number.isInteger(Number(selectedSrsBreakdown.breakdown.netPoints ?? 0) * 10) ? Number(selectedSrsBreakdown.breakdown.netPoints ?? 0).toFixed(1) : Number(selectedSrsBreakdown.breakdown.netPoints ?? 0).toFixed(2))}
                   </span>
                 </div>
               </div>

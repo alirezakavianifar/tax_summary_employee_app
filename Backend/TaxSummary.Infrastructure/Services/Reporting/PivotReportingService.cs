@@ -71,7 +71,35 @@ public class PivotReportingService : IPivotReportingService
                 return Result.Failure<PivotExecutionResultDto>(fieldValidation.Error);
 
             PivotGroupedDataPayloadDto groupedPayload;
-            if (sourceKind == "SqlServer")
+            if (ReferencesSrsTotalPoints(request))
+            {
+                // _srsTotalPoints is a synthetic runtime column computed in memory (not a SQL/SQLite column).
+                // Strip any filter on _srsTotalPoints before hitting the underlying source; AggregateRawRows applies it in memory.
+                var nonSrsFilters = request.PivotFilters?
+                    .Where(f => !string.Equals(f.FieldName, ExecutiveReportingService.SrsTotalPointsFieldName, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                var rawParams = CloneParamsWithPivotFilters(request.FilterParameters, nonSrsFilters, 100000);
+                var execRes = await _executiveReportingService.ExecuteStandardReportAsync(
+                    report.Code,
+                    rawParams,
+                    effectiveOfficeIds,
+                    userRole,
+                    ct);
+                if (execRes.IsFailure || execRes.Value == null)
+                    return Result.Failure<PivotExecutionResultDto>(execRes.Error ?? "خطا در اجرای گزارش جهت محاسبه امتیاز ردیف (SRS)");
+
+                if (execRes.Value.Columns.Count > 0)
+                    columns = execRes.Value.Columns.ToList();
+
+                if (!columns.Any(c => string.Equals(c.FieldName, ExecutiveReportingService.SrsTotalPointsFieldName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    columns.Insert(Math.Min(1, columns.Count), ExecutiveReportingService.CreateSrsTotalPointsColumn());
+                }
+
+                groupedPayload = PivotMatrixBuilder.AggregateRawRows(execRes.Value.Rows, request, columns);
+            }
+            else if (sourceKind == "SqlServer")
             {
                 var sqlRes = await _sqlServerReportService.QuerySqlServerPivotAsync(
                     report.Code,
@@ -173,6 +201,34 @@ public class PivotReportingService : IPivotReportingService
 
             if (!columns.Any(c => c.FieldName.Equals(request.FieldName, StringComparison.OrdinalIgnoreCase)))
                 return Result.Failure<List<string>>($"ستون «{request.FieldName}» در گزارش معتبر نیست.");
+
+            if (string.Equals(request.FieldName, ExecutiveReportingService.SrsTotalPointsFieldName, StringComparison.OrdinalIgnoreCase))
+            {
+                var srsFilter = CloneParamsWithPivotFilters(filterParams, null, 100000);
+                var execRes = await _executiveReportingService.ExecuteStandardReportAsync(
+                    report.Code,
+                    srsFilter,
+                    effectiveOfficeIds,
+                    userRole,
+                    ct);
+                if (execRes.IsFailure || execRes.Value == null)
+                    return Result.Failure<List<string>>(execRes.Error ?? "خطا در دریافت مقادیر یکتای امتیاز ردیف (SRS)");
+
+                var srsLimit = Math.Clamp(request.Limit, 1, 500);
+                var srsSearch = request.SearchTerm?.Trim();
+                var srsValues = execRes.Value.Rows
+                    .Select(r => r.TryGetValue(ExecutiveReportingService.SrsTotalPointsFieldName, out var v) ? v?.ToString()?.Trim() : null)
+                    .Where(s => !string.IsNullOrWhiteSpace(s) && s != "-")
+                    .Where(s => string.IsNullOrWhiteSpace(srsSearch) || s!.Contains(srsSearch, StringComparison.OrdinalIgnoreCase))
+                    .Distinct(StringComparer.CurrentCultureIgnoreCase)
+                    .OrderBy(s => decimal.TryParse(s, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : decimal.MaxValue)
+                    .ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase)
+                    .Take(srsLimit)
+                    .Select(s => s!)
+                    .ToList();
+
+                return Result.Success(srsValues);
+            }
 
             if (sourceKind == "SqlServer")
             {
@@ -321,7 +377,26 @@ public class PivotReportingService : IPivotReportingService
         var sourceKind = ExecutiveReportingService.DetermineSourceKind(report);
         var columns = ExecutiveReportingService.ParseColumnsFromConfigurationJson(report.ConfigurationJson);
 
+        var viewSettings = ExecutiveReportingService.ParseViewSettingsFromJson(report.ConfigurationJson);
+        var resolvedCaps = ExecutiveReportingService.ResolveCapabilities(report, sourceKind, report.ConfigurationJson, viewSettings);
+        if (resolvedCaps.ShowPerformanceTab &&
+            !columns.Any(c => string.Equals(c.FieldName, ExecutiveReportingService.SrsTotalPointsFieldName, StringComparison.OrdinalIgnoreCase)))
+        {
+            columns.Insert(Math.Min(1, columns.Count), ExecutiveReportingService.CreateSrsTotalPointsColumn());
+        }
+
         return Result.Success((report, sourceKind, columns, effectiveOfficeIds));
+    }
+
+    private static bool ReferencesSrsTotalPoints(PivotQueryRequestDto request)
+    {
+        static bool IsSrs(string? fieldName) =>
+            string.Equals(fieldName, ExecutiveReportingService.SrsTotalPointsFieldName, StringComparison.OrdinalIgnoreCase);
+
+        return (request.RowFields?.Any(r => IsSrs(r.FieldName)) ?? false) ||
+               (request.ColumnFields?.Any(c => IsSrs(c.FieldName)) ?? false) ||
+               (request.ValueFields?.Any(v => IsSrs(v.FieldName)) ?? false) ||
+               (request.PivotFilters?.Any(f => IsSrs(f.FieldName)) ?? false);
     }
 
     private static Result ValidateRequestedFields(PivotQueryRequestDto request, List<ReportColumnMetadataDto> columns)
