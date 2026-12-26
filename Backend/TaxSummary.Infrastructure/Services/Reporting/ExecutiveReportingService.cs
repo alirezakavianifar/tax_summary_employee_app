@@ -2334,6 +2334,7 @@ public class ExecutiveReportingService : IExecutiveReportingService
             ShowExecutiveKpiTab = cleanViewSettings?.ShowExecutiveKpiTab ?? (hasExplicitActor || actorType != null || codeUpper is "REP_2" or "REP_1405" or "REP_COMBINED"),
             ShowSqlSummaryTab = cleanViewSettings?.ShowSqlSummaryTab ?? (sourceKind == "SqlServer"),
             ShowTaxpayerDrilldownTab = cleanViewSettings?.ShowTaxpayerDrilldownTab ?? false,
+            HasSupervisorData = mapper.HasSupervisorData,
             ActorType = actorType
         };
     }

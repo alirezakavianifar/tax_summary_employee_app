@@ -146,7 +146,7 @@ public class AuditorVerificationExcelServiceTests
             .ReturnsAsync(Result.Success(rules));
 
         _performanceServiceMock
-            .Setup(p => p.LoadAuditCasesAsync(It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.LoadAuditCasesAsync(It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync(Result.Success(cases));
 
         // Act
@@ -299,7 +299,7 @@ public class AuditorVerificationExcelServiceTests
             .ReturnsAsync(Result.Success(rules));
 
         _performanceServiceMock
-            .Setup(p => p.LoadAuditCasesAsync(It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.LoadAuditCasesAsync(It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync(Result.Success(largeCases));
 
         // Act & Assert Performance: Must complete in < 5 seconds

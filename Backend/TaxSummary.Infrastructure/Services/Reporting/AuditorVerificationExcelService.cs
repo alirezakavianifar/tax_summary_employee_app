@@ -48,7 +48,8 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
         int? fiscalYear,
         string? officeName,
         string? reportCode,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? groupBy = null)
     {
         try
         {
@@ -56,7 +57,7 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
             if (rulesResult.IsFailure)
                 return Result.Failure<byte[]>(rulesResult.Error);
 
-            var casesResult = await _performanceService.LoadAuditCasesAsync(reportCode, fiscalYear, officeName, ct);
+            var casesResult = await _performanceService.LoadAuditCasesAsync(reportCode, fiscalYear, officeName, ct, groupBy);
             if (casesResult.IsFailure)
                 return Result.Failure<byte[]>(casesResult.Error);
 
@@ -64,9 +65,12 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
             if (!rawCases.Any())
                 return Result.Failure<byte[]>("هیچ رکوردی برای ارزیابی و راستی‌آزمایی در این منبع داده یافت نشد.");
 
+            var isSupervisor = string.Equals(groupBy, "supervisor", StringComparison.OrdinalIgnoreCase);
             string sourceTitle = string.IsNullOrWhiteSpace(reportCode) || reportCode.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase)
                 ? "پایگاه داده اصلی سنیم"
-                : $"گزارش اکسل با کد {reportCode}";
+                : isSupervisor
+                    ? $"گزارش با کد {reportCode} (گروه‌بندی بر اساس سرممیز)"
+                    : $"گزارش اکسل با کد {reportCode}";
 
             var bytes = BuildVerificationWorkbook(rawCases, rulesResult.Value, sourceTitle);
             return Result.Success(bytes);

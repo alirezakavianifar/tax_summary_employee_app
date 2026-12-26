@@ -12,6 +12,8 @@ public class SemanticAuditFieldMapper
 {
     public string? AuditorNameField { get; set; }
     public string? AuditorNationalIdField { get; set; }
+    public string? SupervisorNameField { get; set; }
+    public string? SupervisorNationalIdField { get; set; }
     public string? DeclaredTaxField { get; set; }
     public string? AssessedTaxField { get; set; }
     public string? FinalTaxField { get; set; }
@@ -35,6 +37,7 @@ public class SemanticAuditFieldMapper
     public bool IsDecreeActor { get; set; }
 
     public bool HasAuditorData => !string.IsNullOrWhiteSpace(AuditorNameField);
+    public bool HasSupervisorData => !string.IsNullOrWhiteSpace(SupervisorNameField);
     public bool HasOfficeData => !string.IsNullOrWhiteSpace(OfficeNameField);
 
     public static SemanticAuditFieldMapper FromColumns(IEnumerable<CustomDatasetColumnDto> columns)
@@ -75,6 +78,17 @@ public class SemanticAuditFieldMapper
                 }
             }
 
+            // 1b. Chief Auditor / Supervisor Name (سرممیز)
+            if (mapper.SupervisorNameField == null &&
+                (header.Contains("نام سرممیز") || header == "سرممیز"))
+            {
+                if (!header.Contains("طول") && !header.Contains("کد") &&
+                    !header.Contains("شناسه") && !header.Contains("تاریخ") && !header.Contains("فاصله"))
+                {
+                    mapper.SupervisorNameField = field;
+                }
+            }
+
             // 2. Auditor / Supervisor National ID
             if (mapper.AuditorNationalIdField == null &&
                 (header.Contains("کد ملی حسابرس") || header.Contains("کدملی حسابرس") || 
@@ -83,6 +97,14 @@ public class SemanticAuditFieldMapper
                  (header.Contains("کد") && header.Contains("حسابرس"))))
             {
                 mapper.AuditorNationalIdField = field;
+            }
+
+            // 2b. Chief Auditor / Supervisor National ID (شماره ملی سرپرست / کد ملی سرممیز)
+            if (mapper.SupervisorNationalIdField == null && !header.Contains("مجری") &&
+                (header.Contains("شماره ملی سرپرست") || header.Contains("کد ملی سرپرست") || header.Contains("کدملی سرپرست") ||
+                 header.Contains("شماره ملی سرممیز") || header.Contains("کد ملی سرممیز") || header.Contains("کدملی سرممیز")))
+            {
+                mapper.SupervisorNationalIdField = field;
             }
 
             // 3. Declared Tax / Taxable Income Base
@@ -256,6 +278,7 @@ public class SemanticAuditFieldMapper
                 var raw = !string.IsNullOrWhiteSpace(c.OriginalHeader) ? c.OriginalHeader : c.PersianLabel;
                 var h = Normalize(raw);
                 return (h.Contains("حسابرس") || h.Contains("مجری قرار") || h.Contains("سرپرست مجری")) &&
+                       !h.Contains("سرممیز") &&
                        !h.Contains("کد") && !h.Contains("طول") && !h.Contains("شناسه") &&
                        !h.Contains("تاریخ") && !h.Contains("شماره") && !h.Contains("نوع") &&
                        !h.Contains("وضعیت") && !h.Contains("فاصله") && !h.Contains("درجه") &&

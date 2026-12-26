@@ -92,7 +92,7 @@ export interface RecentAuditActivity {
 }
 
 export type ReportActorMode = 'auto' | 'auditor' | 'decree' | 'office' | 'none'
-export type ReportActorType = 'auditor' | 'decree' | 'office'
+export type ReportActorType = 'auditor' | 'decree' | 'office' | 'supervisor'
 export type ReportVisualTheme = 'auto' | 'blue' | 'emerald' | 'purple' | 'amber' | 'rose' | 'cyan' | 'indigo' | 'slate'
 export type ReportCardStyle = 'classic' | 'top-banner' | 'glass' | 'elevated' | 'left-accent'
 export type ReportHoverEffect = 'none' | 'subtle-lift' | 'shimmer' | 'glow' | 'pulse-ring'
@@ -158,6 +158,7 @@ export interface ResolvedReportCapabilities {
   showExecutiveKpiTab: boolean
   showSqlSummaryTab: boolean
   showTaxpayerDrilldownTab: boolean
+  hasSupervisorData?: boolean
   actorType?: ReportActorType | null
 }
 

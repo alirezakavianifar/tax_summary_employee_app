@@ -15,7 +15,8 @@ public interface IAuditorVerificationExcelService
         int? fiscalYear,
         string? officeName,
         string? reportCode,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        string? groupBy = null);
 
     /// <summary>
     /// پردازش مستقیم جریان فایل اکسل خام سنیم و تولید درلحظه فایل اکسل راستی‌آزمایی (داده‌های خام + فرمول‌های رتبه‌بندی)

@@ -554,5 +554,107 @@ public class AuditorPerformanceServiceTests
         Assert.Null(fake.DaysAssignmentToFinal);
         Assert.Null(fake.DaysNoticeToFinal);
     }
+
+    [Fact]
+    public void SemanticAuditFieldMapper_WithSupervisorColumns_MapsWithoutCollidingWithAuditor()
+    {
+        var columns = new List<CustomDatasetColumnDto>
+        {
+            new() { FieldName = "c_01", OriginalHeader = "نام حسابرس" },
+            new() { FieldName = "c_02", OriginalHeader = "کد ملی حسابرس" },
+            new() { FieldName = "c_03", OriginalHeader = "شماره ملی سرپرست" },
+            new() { FieldName = "c_04", OriginalHeader = "نام سرممیز" },
+            new() { FieldName = "c_05", OriginalHeader = "اداره نهایی" }
+        };
+
+        var mapper = SemanticAuditFieldMapper.FromColumns(columns);
+
+        Assert.True(mapper.HasAuditorData);
+        Assert.True(mapper.HasSupervisorData);
+        Assert.Equal("c_01", mapper.AuditorNameField);
+        Assert.Equal("c_02", mapper.AuditorNationalIdField);
+        Assert.Equal("c_04", mapper.SupervisorNameField);
+        Assert.Equal("c_03", mapper.SupervisorNationalIdField);
+    }
+
+    [Fact]
+    public void SemanticAuditFieldMapper_WithOnlySupervisorColumn_DoesNotTreatAsAuditor()
+    {
+        var columns = new List<CustomDatasetColumnDto>
+        {
+            new() { FieldName = "c_01", OriginalHeader = "نام سرممیز" },
+            new() { FieldName = "c_02", OriginalHeader = "شماره ملی سرپرست" }
+        };
+
+        var mapper = SemanticAuditFieldMapper.FromColumns(columns);
+
+        Assert.True(mapper.HasSupervisorData);
+        Assert.False(mapper.HasAuditorData);
+        Assert.Null(mapper.AuditorNameField);
+        Assert.Equal("c_01", mapper.SupervisorNameField);
+        Assert.Equal("c_02", mapper.SupervisorNationalIdField);
+    }
+
+    [Fact]
+    public void MapRowToAuditorCaseRecord_SupervisorMode_UsesSupervisorNameAndNationalId()
+    {
+        var columns = new List<CustomDatasetColumnDto>
+        {
+            new() { FieldName = "auditor", OriginalHeader = "نام حسابرس" },
+            new() { FieldName = "auditor_nid", OriginalHeader = "کد ملی حسابرس" },
+            new() { FieldName = "sup", OriginalHeader = "نام سرممیز" },
+            new() { FieldName = "sup_nid", OriginalHeader = "شماره ملی سرپرست" },
+            new() { FieldName = "office", OriginalHeader = "اداره نهایی" }
+        };
+
+        var mapper = SemanticAuditFieldMapper.FromColumns(columns);
+        var row = new Dictionary<string, object?>
+        {
+            ["auditor"] = "غلامرضا محمدی",
+            ["auditor_nid"] = "1882256212",
+            ["sup"] = "جعفر افتخار",
+            ["sup_nid"] = "1880896370",
+            ["office"] = "۱۶۰۹ اهواز"
+        };
+
+        var rec = AuditorPerformanceService.MapRowToAuditorCaseRecord(
+            field => row.TryGetValue(field, out var v) ? v : null,
+            mapper,
+            mapper.SupervisorNameField!,
+            isOfficeMode: false,
+            isSupervisorMode: true);
+
+        Assert.NotNull(rec);
+        Assert.Equal("جعفر افتخار", rec!.AuditorName);
+        Assert.Equal("1880896370", rec.AuditorNationalId);
+        Assert.Equal("۱۶۰۹ اهواز", rec.FinalOfficeName);
+    }
+
+    [Fact]
+    public void ResolveCapabilities_WithSupervisorColumn_SetsHasSupervisorDataTrue()
+    {
+        var cfg = new CustomDatasetConfigJsonDto
+        {
+            SourceType = "SqlServer",
+            Columns = new List<CustomDatasetColumnDto>
+            {
+                new() { FieldName = "c_01", OriginalHeader = "نام حسابرس", PersianLabel = "نام حسابرس" },
+                new() { FieldName = "c_02", OriginalHeader = "نام سرممیز", PersianLabel = "نام سرممیز" }
+            }
+        };
+
+        var report = TaxSummary.Domain.Entities.ReportDefinition.Create(
+            "REP_SQL_SUP",
+            "گزارش تست سرممیز",
+            "توضیح",
+            TaxSummary.Domain.Enums.ReportDomainSource.TaxAudit,
+            TaxSummary.Domain.Enums.ReportCategory.Operational,
+            TaxSummary.Domain.Enums.ReportType.Tabular,
+            System.Text.Json.JsonSerializer.Serialize(cfg));
+
+        var caps = ExecutiveReportingService.ResolveCapabilities(report, "SqlServer", report.ConfigurationJson, null);
+
+        Assert.True(caps.HasSupervisorData);
+    }
 }
 

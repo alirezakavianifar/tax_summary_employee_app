@@ -45,7 +45,7 @@ import { toPersianDigits } from '@/lib/jalali'
 
 interface ReportAuditorPerformanceTabProps {
   reportCode: string
-  reportActorType?: 'auditor' | 'decree' | 'office'
+  reportActorType?: 'auditor' | 'decree' | 'office' | 'supervisor'
   srsMetricsConfig?: ReportSrsMetricsConfig | null
   onViewAuditorCases?: (auditorName: string) => void
 }
@@ -58,8 +58,10 @@ export function ReportAuditorPerformanceTab({
 }: ReportAuditorPerformanceTabProps) {
   const isDecree = reportActorType === 'decree' || (reportCode ? reportCode.toUpperCase().includes('REP_2') : false)
   const isOffice = reportActorType === 'office'
-  const entitySingular = isDecree ? 'مجری قرار' : isOffice ? 'اداره مالیاتی' : 'حسابرس'
-  const entityPlural = isDecree ? 'مجریان قرار' : isOffice ? 'ادارات مالیاتی' : 'حسابرسان'
+  const isSupervisor = reportActorType === 'supervisor'
+  const groupByParam = isSupervisor ? ('supervisor' as const) : undefined
+  const entitySingular = isSupervisor ? 'سرممیز' : isDecree ? 'مجری قرار' : isOffice ? 'اداره مالیاتی' : 'حسابرس'
+  const entityPlural = isSupervisor ? 'سرممیزان' : isDecree ? 'مجریان قرار' : isOffice ? 'ادارات مالیاتی' : 'حسابرسان'
   const entityUnit = isOffice ? 'اداره' : 'نفر'
   const [evaluationModel, setEvaluationModel] = useState<'srs' | 'legacy'>('srs')
   const [modelConfig, setModelConfig] = useState<{
@@ -89,6 +91,7 @@ export function ReportAuditorPerformanceTab({
       await auditorMetricsApi.exportSrsVerificationExcel({
         reportCode: reportCode,
         officeName: selectedOffice === 'all' ? undefined : selectedOffice,
+        groupBy: groupByParam,
       })
     } catch (err: any) {
       let errorMsg = err?.message || 'خطا در دریافت فایل اکسل راستی‌آزمایی'
@@ -148,9 +151,9 @@ export function ReportAuditorPerformanceTab({
       setLoading(true)
       setError(null)
       const [cardsData, metricsData, srsCardsData, rulesData] = await Promise.all([
-        auditorMetricsApi.evaluateAuditors({ reportCode }),
+        auditorMetricsApi.evaluateAuditors({ reportCode, groupBy: groupByParam }),
         auditorMetricsApi.getMetrics(false),
-        auditorMetricsApi.evaluateAuditorsSrs({ reportCode }).catch((err) => {
+        auditorMetricsApi.evaluateAuditorsSrs({ reportCode, groupBy: groupByParam }).catch((err) => {
           console.warn('SRS evaluation not available for this report:', err)
           return []
         }),
@@ -192,7 +195,7 @@ export function ReportAuditorPerformanceTab({
     if (reportCode) {
       loadData()
     }
-  }, [reportCode])
+  }, [reportCode, groupByParam])
 
   // Extract distinct offices
   const officeOptions = useMemo(() => {

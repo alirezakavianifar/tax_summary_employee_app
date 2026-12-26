@@ -70,6 +70,7 @@ function StandardReportDetailContent() {
     | 'table'
     | 'pivot'
     | 'performance'
+    | 'supervisor_performance'
     | 'kpi'
     | 'sql_summary'
     | 'taxpayer_drilldown'
@@ -90,7 +91,7 @@ function StandardReportDetailContent() {
   const [isPivotFullscreen, setIsPivotFullscreen] = useState(initialFullscreen && initialView === 'pivot')
   const [isDrilldownFullscreen, setIsDrilldownFullscreen] = useState(initialFullscreen && initialView === 'taxpayer_drilldown')
   const [activeView, setActiveView] = useState<
-    'table' | 'pivot' | 'performance' | 'kpi' | 'sql_summary' | 'taxpayer_drilldown'
+    'table' | 'pivot' | 'performance' | 'supervisor_performance' | 'kpi' | 'sql_summary' | 'taxpayer_drilldown'
   >(initialView || 'table')
   const [savedPresets, setSavedPresets] = useState<SavedReportPreset[]>([])
   const [initialPivotPresetConfig, setInitialPivotPresetConfig] = useState<PivotQueryRequest | null>(null)
@@ -149,6 +150,7 @@ function StandardReportDetailContent() {
   const reportActorType = reportDef?.resolvedCapabilities?.actorType ?? null
   const showPivotTab = reportDef?.resolvedCapabilities?.showPivotTab ?? true
   const showPerformanceTab = reportDef?.resolvedCapabilities?.showPerformanceTab ?? false
+  const hasSupervisorData = reportDef?.resolvedCapabilities?.hasSupervisorData ?? false
   const showExecutiveKpiTab = reportDef?.resolvedCapabilities?.showExecutiveKpiTab ?? false
   const showSqlSummaryTab = reportDef?.resolvedCapabilities?.showSqlSummaryTab ?? isSqlServer
   const showTaxpayerDrilldownTab = reportDef?.resolvedCapabilities?.showTaxpayerDrilldownTab ?? false
@@ -158,6 +160,7 @@ function StandardReportDetailContent() {
     const caps = reportDef.resolvedCapabilities
     if (activeView === 'pivot' && !caps.showPivotTab) setActiveView('table')
     else if (activeView === 'performance' && !caps.showPerformanceTab) setActiveView('table')
+    else if (activeView === 'supervisor_performance' && !caps.hasSupervisorData) setActiveView('table')
     else if (activeView === 'kpi' && !caps.showExecutiveKpiTab) setActiveView('table')
     else if (activeView === 'sql_summary' && !caps.showSqlSummaryTab) setActiveView('table')
     else if (activeView === 'taxpayer_drilldown' && !caps.showTaxpayerDrilldownTab) setActiveView('table')
@@ -323,6 +326,30 @@ function StandardReportDetailContent() {
       setFilters((prev) => ({
         ...prev,
         auditorName: actorName,
+        pageNumber: 1,
+      }))
+    }
+  }
+
+  const handleViewSupervisorCases = (supervisorName: string) => {
+    setActiveView('table')
+    const allCols = executionResult?.columns || reportDef?.columns || []
+    const supCol = allCols.find((c) => c.persianLabel?.includes('نام سرممیز') || c.persianLabel?.trim() === 'سرممیز')
+    if (supCol) {
+      setFilters((prev) => ({
+        ...prev,
+        auditorName: undefined,
+        columnFilters: {
+          ...(prev.columnFilters || {}),
+          [supCol.fieldName]: supervisorName,
+        },
+        pageNumber: 1,
+      }))
+    } else {
+      setFilters((prev) => ({
+        ...prev,
+        searchTerm: supervisorName,
+        auditorName: undefined,
         pageNumber: 1,
       }))
     }
@@ -899,6 +926,25 @@ function StandardReportDetailContent() {
           </button>
         )}
 
+        {hasSupervisorData && (
+          <button
+            type="button"
+            onClick={() => setActiveView('supervisor_performance')}
+            title="ارزیابی عملکرد و کارنامه سرممیزان (ناظرین حسابرسان)"
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeView === 'supervisor_performance'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-purple-50 text-purple-900 hover:bg-purple-100 border border-purple-200'
+            }`}
+          >
+            <Award className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+            <span>کارنامه سرممیزان</span>
+            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-purple-200/70 text-purple-950">
+              سرپرست
+            </span>
+          </button>
+        )}
+
         {showExecutiveKpiTab && (
           <button
             type="button"
@@ -1232,12 +1278,22 @@ function StandardReportDetailContent() {
         />
       )}
 
+      {/* Tab 2b: Chief Auditor / Supervisor (سرممیز) Performance & Scorecards View */}
+      {activeView === 'supervisor_performance' && hasSupervisorData && (
+        <ReportAuditorPerformanceTab
+          reportCode={code}
+          reportActorType="supervisor"
+          srsMetricsConfig={reportDef?.viewSettings?.srsMetricsConfig}
+          onViewAuditorCases={handleViewSupervisorCases}
+        />
+      )}
+
       {/* Tab 3: Executive KPI Dashboard View */}
       {activeView === 'kpi' && showExecutiveKpiTab && (
         <ReportExecutiveKpiTab
           reportCode={code}
           reportTitle={reportDef?.title || executionResult?.reportTitle}
-          reportActorType={reportActorType || undefined}
+          reportActorType={reportActorType === 'supervisor' ? 'auditor' : (reportActorType || undefined)}
           onViewOfficeCases={(officeName) => {
             setActiveView('table')
             setFilters((prev) => ({ ...prev, department: officeName, pageNumber: 1 }))

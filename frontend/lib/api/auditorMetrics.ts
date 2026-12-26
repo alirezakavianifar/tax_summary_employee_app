@@ -86,6 +86,7 @@ export const auditorMetricsApi = {
     fiscalYear?: number
     officeName?: string
     reportCode?: string
+    groupBy?: 'supervisor'
   }): Promise<AuditorScorecard[]> {
     const res = await apiClient.get<AuditorScorecard[]>(`${BASE_URL}/evaluation`, { params })
     return res.data
@@ -97,11 +98,12 @@ export const auditorMetricsApi = {
   async getAuditorProfile(
     auditorName: string,
     fiscalYear?: number,
-    reportCode?: string
+    reportCode?: string,
+    groupBy?: 'supervisor'
   ): Promise<Auditor360Profile> {
     const res = await apiClient.get<Auditor360Profile>(
       `${BASE_URL}/profile/${encodeURIComponent(auditorName)}`,
-      { params: { fiscalYear, reportCode } }
+      { params: { fiscalYear, reportCode, groupBy } }
     )
     return res.data
   },
@@ -137,6 +139,7 @@ export const auditorMetricsApi = {
     fiscalYear?: number
     officeName?: string
     reportCode?: string
+    groupBy?: 'supervisor'
   }): Promise<SrsEmployeeScorecard[]> {
     const res = await apiClient.get<SrsEmployeeScorecard[]>(`${BASE_URL}/srs/evaluation`, { params })
     return res.data
@@ -148,11 +151,12 @@ export const auditorMetricsApi = {
   async getAuditorSrsScorecard(
     auditorName: string,
     fiscalYear?: number,
-    reportCode?: string
+    reportCode?: string,
+    groupBy?: 'supervisor'
   ): Promise<SrsEmployeeScorecard> {
     const res = await apiClient.get<SrsEmployeeScorecard>(
       `${BASE_URL}/srs/scorecard/${encodeURIComponent(auditorName)}`,
-      { params: { fiscalYear, reportCode } }
+      { params: { fiscalYear, reportCode, groupBy } }
     )
     return res.data
   },
@@ -198,13 +202,15 @@ export const auditorMetricsApi = {
     fiscalYear?: number
     officeName?: string
     reportCode?: string
+    groupBy?: 'supervisor'
   }): Promise<void> {
     const res = await apiClient.get(`${BASE_URL}/srs/export-verification-excel`, {
       params,
       responseType: 'blob',
       timeout: 180000, // 3 minutes timeout for large verification workbooks
     })
-    const fileName = `Auditor_SRS_Verification_${Date.now()}.xlsx`
+    const prefix = params?.groupBy === 'supervisor' ? 'Supervisor_SRS_Verification' : 'Auditor_SRS_Verification'
+    const fileName = `${prefix}_${Date.now()}.xlsx`
     downloadBlob(res.data, fileName)
   },
 

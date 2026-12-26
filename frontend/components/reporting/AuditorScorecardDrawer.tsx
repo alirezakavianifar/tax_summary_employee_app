@@ -29,7 +29,7 @@ interface AuditorScorecardDrawerProps {
   auditorName: string | null
   fiscalYear?: number
   reportCode?: string
-  reportActorType?: 'auditor' | 'decree' | 'office'
+  reportActorType?: 'auditor' | 'decree' | 'office' | 'supervisor'
   onClose: () => void
   onViewCases?: (auditorName: string) => void
 }
@@ -48,6 +48,7 @@ export function AuditorScorecardDrawer({
 
   const isDecree = reportActorType === 'decree' || (reportCode ? reportCode.toUpperCase().includes('REP_2') : false)
   const isOffice = reportActorType === 'office'
+  const isSupervisor = reportActorType === 'supervisor'
 
   useEffect(() => {
     if (!auditorName) return
@@ -57,7 +58,7 @@ export function AuditorScorecardDrawer({
     setError(null)
 
     auditorMetricsApi
-      .getAuditorProfile(auditorName, fiscalYear, reportCode)
+      .getAuditorProfile(auditorName, fiscalYear, reportCode, isSupervisor ? 'supervisor' : undefined)
       .then((data) => {
         if (isMounted) {
           setProfile(data)

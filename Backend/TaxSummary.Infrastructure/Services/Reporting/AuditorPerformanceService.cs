@@ -320,11 +320,17 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         string? reportCode,
         int? fiscalYear,
         string? officeName,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? groupBy = null)
     {
+        var isSupervisorMode = string.Equals(groupBy, "supervisor", StringComparison.OrdinalIgnoreCase);
+
         // 1. If no report code or SYSTEM, query standard database
         if (string.IsNullOrWhiteSpace(reportCode) || reportCode.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase))
         {
+            if (isSupervisorMode)
+                return Result.Failure<List<AuditorCaseRecord>>("در پایگاه داده اصلی سنیم ستون نام سرممیز وجود ندارد.");
+
             return await LoadFromSanimAuditDbAsync(fiscalYear, officeName, isOfficeMode: false, ct);
         }
 
@@ -336,10 +342,13 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         var sourceKind = ExecutiveReportingService.DetermineSourceKind(report);
         var viewSettings = ExecutiveReportingService.ParseViewSettingsFromJson(report.ConfigurationJson);
         var capabilities = ExecutiveReportingService.ResolveCapabilities(report, sourceKind, report.ConfigurationJson, viewSettings);
-        var isOfficeMode = string.Equals(capabilities.ActorType, "office", StringComparison.OrdinalIgnoreCase);
+        var isOfficeMode = !isSupervisorMode && string.Equals(capabilities.ActorType, "office", StringComparison.OrdinalIgnoreCase);
 
         if (report.Code.Equals("REP_SANIM_AUDIT_ASSESSMENT", StringComparison.OrdinalIgnoreCase))
         {
+            if (isSupervisorMode)
+                return Result.Failure<List<AuditorCaseRecord>>("در این گزارش ستون مربوط به نام سرممیز شناسایی نشد.");
+
             return await LoadFromSanimAuditDbAsync(fiscalYear, officeName, isOfficeMode, ct);
         }
 
@@ -351,13 +360,19 @@ public class AuditorPerformanceService : IAuditorPerformanceService
             return Result.Failure<List<AuditorCaseRecord>>("پیکربندی ستون‌های این گزارش نامعتبر است.");
 
         var mapper = SemanticAuditFieldMapper.FromColumns(config.Columns);
-        var groupingField = isOfficeMode ? mapper.OfficeNameField : mapper.AuditorNameField;
+        var groupingField = isSupervisorMode
+            ? mapper.SupervisorNameField
+            : isOfficeMode
+                ? mapper.OfficeNameField
+                : mapper.AuditorNameField;
         if (string.IsNullOrWhiteSpace(groupingField))
         {
             return Result.Failure<List<AuditorCaseRecord>>(
-                isOfficeMode
-                    ? "در این گزارش ستون مربوط به نام اداره مالیاتی شناسایی نشد."
-                    : "در این گزارش ستون مربوط به نام حسابرس شناسایی نشد.");
+                isSupervisorMode
+                    ? "در این گزارش ستون مربوط به نام سرممیز شناسایی نشد."
+                    : isOfficeMode
+                        ? "در این گزارش ستون مربوط به نام اداره مالیاتی شناسایی نشد."
+                        : "در این گزارش ستون مربوط به نام حسابرس شناسایی نشد.");
         }
 
         // 3. Support SQL Server live reports when Performance tab is enabled
@@ -385,7 +400,8 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                     field => row.TryGetValue(field, out var val) ? val : null,
                     mapper,
                     groupingField,
-                    isOfficeMode);
+                    isOfficeMode,
+                    isSupervisorMode);
                 if (mapped != null) sqlCases.Add(mapped);
             }
             return Result.Success(sqlCases);
@@ -421,7 +437,8 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 field => reader[field],
                 mapper,
                 groupingField,
-                isOfficeMode);
+                isOfficeMode,
+                isSupervisorMode);
             if (mapped != null) results.Add(mapped);
         }
 
@@ -482,17 +499,29 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         Func<string, object?> getField,
         SemanticAuditFieldMapper mapper,
         string groupingField,
-        bool isOfficeMode)
+        bool isOfficeMode,
+        bool isSupervisorMode = false)
     {
         var rawActor = getField(groupingField)?.ToString()?.Trim();
         if (string.IsNullOrWhiteSpace(rawActor)) return null;
 
         var officeVal = mapper.OfficeNameField != null ? getField(mapper.OfficeNameField)?.ToString()?.Trim() : null;
+        string? nationalIdVal = null;
+        if (isSupervisorMode)
+        {
+            nationalIdVal = mapper.SupervisorNationalIdField != null
+                ? getField(mapper.SupervisorNationalIdField)?.ToString()?.Trim()
+                : null;
+        }
+        else if (!isOfficeMode && mapper.AuditorNationalIdField != null)
+        {
+            nationalIdVal = getField(mapper.AuditorNationalIdField)?.ToString()?.Trim();
+        }
 
         var rec = new AuditorCaseRecord
         {
             AuditorName = rawActor,
-            AuditorNationalId = !isOfficeMode && mapper.AuditorNationalIdField != null ? getField(mapper.AuditorNationalIdField)?.ToString()?.Trim() : null,
+            AuditorNationalId = nationalIdVal,
             FinalOfficeName = isOfficeMode ? rawActor : officeVal,
             AuditStatus = mapper.AuditStatusField != null ? getField(mapper.AuditStatusField)?.ToString()?.Trim() : null,
             RiskLevel = mapper.RiskLevelField != null ? getField(mapper.RiskLevelField)?.ToString()?.Trim() : null,
@@ -717,7 +746,8 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         int? fiscalYear, 
         string? officeName, 
         string? reportCode = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? groupBy = null)
     {
         try
         {
@@ -727,7 +757,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 .OrderBy(m => m.DisplayOrder)
                 .ToListAsync(ct);
 
-            var casesResult = await LoadAuditCasesAsync(reportCode, fiscalYear, officeName, ct);
+            var casesResult = await LoadAuditCasesAsync(reportCode, fiscalYear, officeName, ct, groupBy);
             if (casesResult.IsFailure)
                 return Result.Failure<List<AuditorScorecardDto>>(casesResult.Error);
 
@@ -826,14 +856,15 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         string auditorName, 
         int? fiscalYear = null, 
         string? reportCode = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? groupBy = null)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(auditorName))
                 return Result.Failure<Auditor360ProfileDto>("نام حسابرس الزامی است");
 
-            var evaluateResult = await EvaluateAuditorsAsync(fiscalYear, null, reportCode, ct);
+            var evaluateResult = await EvaluateAuditorsAsync(fiscalYear, null, reportCode, ct, groupBy);
             if (evaluateResult.IsFailure)
                 return Result.Failure<Auditor360ProfileDto>(evaluateResult.Error);
 
@@ -841,7 +872,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
             if (scorecard == null)
                 return Result.Failure<Auditor360ProfileDto>($"حسابرس با نام '{auditorName}' یافت نشد");
 
-            var casesResult = await LoadAuditCasesAsync(reportCode, fiscalYear, null, ct);
+            var casesResult = await LoadAuditCasesAsync(reportCode, fiscalYear, null, ct, groupBy);
             if (casesResult.IsFailure)
                 return Result.Failure<Auditor360ProfileDto>(casesResult.Error);
 
@@ -1423,7 +1454,8 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         int? fiscalYear, 
         string? officeName, 
         string? reportCode = null, 
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? groupBy = null)
     {
         try
         {
@@ -1448,7 +1480,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
 
             rules = ApplyReportSrsOverrides(rules, reportSrsConfig);
 
-            var casesResult = await LoadAuditCasesAsync(reportCode, fiscalYear, officeName, ct);
+            var casesResult = await LoadAuditCasesAsync(reportCode, fiscalYear, officeName, ct, groupBy);
             if (casesResult.IsFailure)
                 return Result.Failure<List<SrsEmployeeScorecardDto>>(casesResult.Error);
 
@@ -1670,14 +1702,15 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         string auditorName, 
         int? fiscalYear = null, 
         string? reportCode = null, 
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? groupBy = null)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(auditorName))
                 return Result.Failure<SrsEmployeeScorecardDto>("نام حسابرس الزامی است");
 
-            var evaluateResult = await EvaluateAuditorsSrsAsync(fiscalYear, null, reportCode, ct);
+            var evaluateResult = await EvaluateAuditorsSrsAsync(fiscalYear, null, reportCode, ct, groupBy);
             if (evaluateResult.IsFailure)
                 return Result.Failure<SrsEmployeeScorecardDto>(evaluateResult.Error);
 

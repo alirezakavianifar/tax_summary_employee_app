@@ -94,9 +94,10 @@ public class ResolvedReportCapabilitiesDto
     public bool ShowExecutiveKpiTab { get; set; }
     public bool ShowSqlSummaryTab { get; set; }
     public bool ShowTaxpayerDrilldownTab { get; set; }
+    public bool HasSupervisorData { get; set; }
 
     /// <summary>
-    /// نوع موجودیت ارزیابی‌شده در گزارش: "auditor" | "decree" | "office" | null
+    /// نوع موجودیت ارزیابی‌شده در گزارش: "auditor" | "decree" | "office" | "supervisor" | null
     /// </summary>
     public string? ActorType { get; set; }
 }

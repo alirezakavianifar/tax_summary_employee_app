@@ -129,9 +129,10 @@ public class AuditorPerformanceController : ReportingControllerBase
         [FromQuery] int? fiscalYear = null, 
         [FromQuery] string? officeName = null, 
         [FromQuery] string? reportCode = null,
+        [FromQuery] string? groupBy = null,
         CancellationToken ct = default)
     {
-        var result = await _performanceService.EvaluateAuditorsAsync(fiscalYear, officeName, reportCode, ct);
+        var result = await _performanceService.EvaluateAuditorsAsync(fiscalYear, officeName, reportCode, ct, groupBy);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 
@@ -146,9 +147,10 @@ public class AuditorPerformanceController : ReportingControllerBase
         string auditorName, 
         [FromQuery] int? fiscalYear = null, 
         [FromQuery] string? reportCode = null,
+        [FromQuery] string? groupBy = null,
         CancellationToken ct = default)
     {
-        var result = await _performanceService.GetAuditor360ProfileAsync(auditorName, fiscalYear, reportCode, ct);
+        var result = await _performanceService.GetAuditor360ProfileAsync(auditorName, fiscalYear, reportCode, ct, groupBy);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 
@@ -208,10 +210,11 @@ public class AuditorPerformanceController : ReportingControllerBase
     public async Task<ActionResult<List<SrsEmployeeScorecardDto>>> EvaluateAuditorsSrs(
         [FromQuery] int? fiscalYear = null, 
         [FromQuery] string? officeName = null, 
-        [FromQuery] string? reportCode = null, 
+        [FromQuery] string? reportCode = null,
+        [FromQuery] string? groupBy = null,
         CancellationToken ct = default)
     {
-        var result = await _performanceService.EvaluateAuditorsSrsAsync(fiscalYear, officeName, reportCode, ct);
+        var result = await _performanceService.EvaluateAuditorsSrsAsync(fiscalYear, officeName, reportCode, ct, groupBy);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 
@@ -225,10 +228,11 @@ public class AuditorPerformanceController : ReportingControllerBase
     public async Task<ActionResult<SrsEmployeeScorecardDto>> GetAuditorSrsScorecard(
         string auditorName, 
         [FromQuery] int? fiscalYear = null, 
-        [FromQuery] string? reportCode = null, 
+        [FromQuery] string? reportCode = null,
+        [FromQuery] string? groupBy = null,
         CancellationToken ct = default)
     {
-        var result = await _performanceService.GetAuditorSrsScorecardAsync(auditorName, fiscalYear, reportCode, ct);
+        var result = await _performanceService.GetAuditorSrsScorecardAsync(auditorName, fiscalYear, reportCode, ct, groupBy);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 
@@ -308,13 +312,17 @@ public class AuditorPerformanceController : ReportingControllerBase
         [FromQuery] int? fiscalYear = null,
         [FromQuery] string? officeName = null,
         [FromQuery] string? reportCode = null,
+        [FromQuery] string? groupBy = null,
         CancellationToken ct = default)
     {
-        var result = await _verificationExcelService.ExportVerificationExcelAsync(fiscalYear, officeName, reportCode, ct);
+        var result = await _verificationExcelService.ExportVerificationExcelAsync(fiscalYear, officeName, reportCode, ct, groupBy);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 
-        string fileName = $"Auditor_SRS_Verification_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
+        var prefix = string.Equals(groupBy, "supervisor", StringComparison.OrdinalIgnoreCase)
+            ? "Supervisor_SRS_Verification"
+            : "Auditor_SRS_Verification";
+        string fileName = $"{prefix}_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
         return File(result.Value, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
     }
 
