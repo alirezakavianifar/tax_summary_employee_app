@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TaxSummary.Api.Attributes;
 using TaxSummary.Application.Services;
@@ -16,6 +17,9 @@ namespace TaxSummary.Api.Controllers;
 
 public sealed record DraftStatusRequest(Guid ReportId);
 public sealed record DraftJustificationSectionRequest(Guid CaseId, string Section);
+public sealed record SummarizeAuditLogRequest(Guid AuditLogId);
+public sealed record KpiMetricItemDto(string Label, string Value);
+public sealed record SummarizeKpiRequest(string Title, List<KpiMetricItemDto> Metrics);
 
 [ApiController]
 [Route("api/llm")]
@@ -247,6 +251,225 @@ public sealed class LlmAssistantController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Summarizes an AuditLog diff into plain formal Persian while preserving [REDACTED] markers.
+    /// Results are cached in LlmInteractionLogs.CachedResponse keyed by input hash + model tag.
+    /// </summary>
+    [HttpPost("summarize-audit-log")]
+    [RequireModuleAccess("action_ai_audit_summary")]
+    public async Task<IActionResult> SummarizeAuditLog(
+        [FromBody] SummarizeAuditLogRequest request,
+        CancellationToken ct)
+    {
+        if (request is null || request.AuditLogId == Guid.Empty)
+        {
+            return BadRequest(new { error = "شناسه لاگ امنیتی نامعتبر است." });
+        }
+
+        var log = await _dbContext.AuditLogs
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == request.AuditLogId, ct);
+        if (log is null)
+        {
+            return NotFound(new { error = "رکورد لاگ امنیتی یافت نشد." });
+        }
+
+        var rawFacts =
+            $"کاربر: {log.Username ?? "سیستم"}\n" +
+            $"عملیات: {log.Action}\n" +
+            $"موجودیت: {log.EntityName} ({log.EntityId})\n" +
+            $"زمان (UTC): {log.Timestamp:yyyy-MM-dd HH:mm:ss}\n" +
+            $"فیلدهای تغییریافته: {log.AffectedColumns ?? "-"}\n" +
+            $"مقادیر قبلی: {log.OldValues ?? "-"}\n" +
+            $"مقادیر جدید: {log.NewValues ?? "-"}";
+
+        var redacted = PiiRedactor.Redact(rawFacts);
+        var model = _options.Model;
+        var inputHash = ComputeSha256Hex($"audit_v1|{model}|{redacted.RedactedText}");
+
+        var cached = await TryGetCachedResponseAsync("summarize_audit_log", inputHash, model, ct);
+        if (!string.IsNullOrWhiteSpace(cached))
+        {
+            var cachedFidelity = NumericFidelityValidator.Validate(cached, redacted.RedactedText);
+            return Ok(new
+            {
+                summary = cached,
+                cached = true,
+                warningUnmatchedNumbers = cachedFidelity.UnmatchedNumbers,
+                model,
+                durationMs = 0L
+            });
+        }
+
+        if (!_options.Enabled)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
+            });
+        }
+
+        const string systemPrompt =
+            "شما تحلیل‌گر امنیت سامانه اداره کل امور مالیاتی هستید. " +
+            "تغییر ثبت‌شده در لاگ را در ۱ تا ۳ جمله رسمی، دقیق و خوانای فارسی خلاصه کنید. " +
+            "قوانین الزامی: ۱) اگر نشانگر [REDACTED] یا [ID_REDACTED] یا [IBAN_REDACTED] وجود داشت آن را حدس نزنید، حذف نکنید و عیناً حفظ کنید. " +
+            "۲) هیچ عدد، نام یا مقداری خارج از متن ورودی اضافه نکنید. " +
+            "۳) فقط خلاصه نهایی را برگردانید.";
+
+        var llmResult = await _llm.ChatAsync(
+            systemPrompt: systemPrompt,
+            userPrompt: redacted.RedactedText,
+            numPredict: 200,
+            temperature: 0.1,
+            think: false,
+            ct: ct);
+
+        await TryLogInteractionAsync(
+            featureKey: "summarize_audit_log",
+            model: llmResult.Model ?? model,
+            inputHash: inputHash,
+            promptSummary: redacted.RedactedText,
+            durationMs: llmResult.DurationMs,
+            succeeded: llmResult.Success,
+            errorCode: llmResult.Error,
+            cachedResponse: llmResult.Success ? llmResult.Content : null,
+            ct: ct);
+
+        if (!llmResult.Success)
+        {
+            var message = llmResult.Error == "LLM_BUSY"
+                ? "سرویس هوش مصنوعی موقتاً مشغول است؛ لطفاً چند لحظه بعد تلاش کنید."
+                : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست.";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = message });
+        }
+
+        var fidelity = NumericFidelityValidator.Validate(llmResult.Content, redacted.RedactedText);
+        return Ok(new
+        {
+            summary = llmResult.Content,
+            cached = false,
+            warningUnmatchedNumbers = fidelity.UnmatchedNumbers,
+            model = llmResult.Model ?? model,
+            durationMs = llmResult.DurationMs
+        });
+    }
+
+    /// <summary>
+    /// Summarizes up to 25 pre-aggregated KPI items into a short Persian executive briefing.
+    /// Never accepts raw taxpayer/employee table dumps. Cached by input hash + model tag.
+    /// </summary>
+    [HttpPost("summarize-kpi")]
+    [RequireModuleAccess("action_ai_draft_narrative")]
+    public async Task<IActionResult> SummarizeKpi(
+        [FromBody] SummarizeKpiRequest request,
+        CancellationToken ct)
+    {
+        if (request is null || request.Metrics is null || request.Metrics.Count == 0)
+        {
+            return BadRequest(new { error = "حداقل یک شاخص کلیدی برای خلاصه‌سازی الزامی است." });
+        }
+
+        if (request.Metrics.Count > 25)
+        {
+            return BadRequest(new { error = "حداکثر ۲۵ شاخص کلیدی تجمیعی در هر درخواست مجاز است." });
+        }
+
+        var lines = new List<string> { $"عنوان گزارش: {request.Title?.Trim() ?? "خلاصه مدیریتی"}" };
+        foreach (var item in request.Metrics)
+        {
+            if (string.IsNullOrWhiteSpace(item.Label) && string.IsNullOrWhiteSpace(item.Value))
+                continue;
+            lines.Add($"- {item.Label?.Trim()}: {item.Value?.Trim()}");
+        }
+
+        var redacted = PiiRedactor.Redact(string.Join("\n", lines));
+        var model = _options.Model;
+        var inputHash = ComputeSha256Hex($"kpi_v1|{model}|{redacted.RedactedText}");
+
+        var cached = await TryGetCachedResponseAsync("summarize_kpi", inputHash, model, ct);
+        if (!string.IsNullOrWhiteSpace(cached))
+        {
+            var cachedFidelity = NumericFidelityValidator.Validate(cached, redacted.RedactedText);
+            return Ok(new
+            {
+                summary = cached,
+                cached = true,
+                warningUnmatchedNumbers = cachedFidelity.UnmatchedNumbers,
+                model,
+                durationMs = 0L
+            });
+        }
+
+        if (!_options.Enabled)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
+            });
+        }
+
+        const string systemPrompt =
+            "شما تحلیل‌گر ارشد مدیریتی اداره کل امور مالیاتی هستید. " +
+            "شاخص‌های تجمیعی داده‌شده را در ۳ تا ۵ نکته کوتاه و رسمی فارسی جمع‌بندی کنید. " +
+            "قوانین الزامی: ۱) فقط از اعداد و مقادیر موجود در ورودی استفاده کنید و هیچ محاسبه یا عدد جدیدی اضافه نکنید. " +
+            "۲) فقط متن نکات را بدون مقدمه یا توضیح اضافی برگردانید.";
+
+        var llmResult = await _llm.ChatAsync(
+            systemPrompt: systemPrompt,
+            userPrompt: redacted.RedactedText,
+            numPredict: 240,
+            temperature: 0.15,
+            think: false,
+            ct: ct);
+
+        await TryLogInteractionAsync(
+            featureKey: "summarize_kpi",
+            model: llmResult.Model ?? model,
+            inputHash: inputHash,
+            promptSummary: redacted.RedactedText,
+            durationMs: llmResult.DurationMs,
+            succeeded: llmResult.Success,
+            errorCode: llmResult.Error,
+            cachedResponse: llmResult.Success ? llmResult.Content : null,
+            ct: ct);
+
+        if (!llmResult.Success)
+        {
+            var message = llmResult.Error == "LLM_BUSY"
+                ? "سرویس هوش مصنوعی موقتاً مشغول است؛ لطفاً چند لحظه بعد تلاش کنید."
+                : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست.";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = message });
+        }
+
+        var fidelity = NumericFidelityValidator.Validate(llmResult.Content, redacted.RedactedText);
+        return Ok(new
+        {
+            summary = llmResult.Content,
+            cached = false,
+            warningUnmatchedNumbers = fidelity.UnmatchedNumbers,
+            model = llmResult.Model ?? model,
+            durationMs = llmResult.DurationMs
+        });
+    }
+
+    private async Task<string?> TryGetCachedResponseAsync(
+        string featureKey,
+        string inputHash,
+        string model,
+        CancellationToken ct)
+    {
+        return await _dbContext.LlmInteractionLogs
+            .AsNoTracking()
+            .Where(x => x.FeatureKey == featureKey
+                        && x.InputHash == inputHash
+                        && x.Model == model
+                        && x.Succeeded
+                        && x.CachedResponse != null)
+            .OrderByDescending(x => x.CreatedAt)
+            .Select(x => x.CachedResponse)
+            .FirstOrDefaultAsync(ct);
+    }
+
     private async Task TryLogInteractionAsync(
         string featureKey,
         string? model,
@@ -255,7 +478,8 @@ public sealed class LlmAssistantController : ControllerBase
         long durationMs,
         bool succeeded,
         string? errorCode,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? cachedResponse = null)
     {
         try
         {
@@ -273,6 +497,7 @@ public sealed class LlmAssistantController : ControllerBase
                 Model = model,
                 InputHash = inputHash,
                 PromptSummary = truncated,
+                CachedResponse = cachedResponse,
                 DurationMs = durationMs,
                 Succeeded = succeeded,
                 ErrorCode = truncatedError

@@ -29,6 +29,19 @@ export interface DraftJustificationSectionResponse {
   durationMs: number
 }
 
+export interface KpiMetricItem {
+  label: string
+  value: string
+}
+
+export interface LlmSummaryResponse {
+  summary: string
+  cached: boolean
+  warningUnmatchedNumbers: string[]
+  model: string
+  durationMs: number
+}
+
 export interface LlmActionResult<T = string> {
   success: boolean
   data?: T
@@ -119,6 +132,31 @@ export const llmApi = {
     const res = await apiClient.post<DraftJustificationSectionResponse>(
       '/llm/draft-justification-section',
       { caseId, section },
+      { signal, timeout: 190_000 }
+    )
+    return res.data
+  },
+
+  async summarizeAuditLog(
+    auditLogId: string,
+    signal?: AbortSignal
+  ): Promise<LlmSummaryResponse> {
+    const res = await apiClient.post<LlmSummaryResponse>(
+      '/llm/summarize-audit-log',
+      { auditLogId },
+      { signal, timeout: 190_000 }
+    )
+    return res.data
+  },
+
+  async summarizeKpi(
+    title: string,
+    metrics: KpiMetricItem[],
+    signal?: AbortSignal
+  ): Promise<LlmSummaryResponse> {
+    const res = await apiClient.post<LlmSummaryResponse>(
+      '/llm/summarize-kpi',
+      { title, metrics },
       { signal, timeout: 190_000 }
     )
     return res.data

@@ -380,4 +380,133 @@ public class LlmAssistantControllerTests
         var warnings = doc.RootElement.GetProperty("warningUnmatchedNumbers").EnumerateArray().Select(e => e.GetString()).ToArray();
         warnings.Should().ContainSingle().Which.Should().Be("98765");
     }
+
+    [Fact]
+    public async Task SummarizeAuditLog_SecondCallHitsCacheWithoutCallingProvider()
+    {
+        using var db = CreateInMemoryDb();
+        var log = AuditLog.Create(
+            userId: Guid.NewGuid(),
+            username: "admin",
+            action: "Modified",
+            entityName: "PayrollValidationRules",
+            entityId: "1",
+            oldValues: "{\"MaxOvertimeHoursLabor\":120}",
+            newValues: "{\"MaxOvertimeHoursLabor\":135}",
+            affectedColumns: "MaxOvertimeHoursLabor");
+        db.AuditLogs.Add(log);
+        await db.SaveChangesAsync();
+
+        var mockLlm = new Mock<ILlmProvider>();
+        mockLlm.Setup(l => l.ChatAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                null,
+                null,
+                200,
+                0.1,
+                false,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LlmChatResult(true, "کاربر admin سقف اضافه‌کاری را از 120 به 135 تغییر داد.", "qwen3:14b", 800));
+
+        var controller = CreateController(mockLlm.Object, new OllamaOptions { Enabled = true, Model = "qwen3:14b" }, dbContext: db);
+
+        var first = await controller.SummarizeAuditLog(new SummarizeAuditLogRequest(log.Id), CancellationToken.None) as OkObjectResult;
+        var second = await controller.SummarizeAuditLog(new SummarizeAuditLogRequest(log.Id), CancellationToken.None) as OkObjectResult;
+
+        first.Should().NotBeNull();
+        second.Should().NotBeNull();
+        using var firstDoc = JsonDocument.Parse(JsonSerializer.Serialize(first!.Value));
+        using var secondDoc = JsonDocument.Parse(JsonSerializer.Serialize(second!.Value));
+        firstDoc.RootElement.GetProperty("cached").GetBoolean().Should().BeFalse();
+        secondDoc.RootElement.GetProperty("cached").GetBoolean().Should().BeTrue();
+        mockLlm.Verify(l => l.ChatAsync(
+            It.IsAny<string>(), It.IsAny<string>(), null, null, 200, 0.1, false, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task SummarizeAuditLog_PreservesRedactedMarkersInPromptSentToProvider()
+    {
+        using var db = CreateInMemoryDb();
+        var log = AuditLog.Create(
+            userId: Guid.NewGuid(),
+            username: "admin",
+            action: "Modified",
+            entityName: "ExternalSqlConnection",
+            entityId: "42",
+            oldValues: "{\"Password\":\"[REDACTED]\"}",
+            newValues: "{\"Password\":\"[REDACTED]\"}",
+            affectedColumns: "Password");
+        db.AuditLogs.Add(log);
+        await db.SaveChangesAsync();
+
+        string? capturedPrompt = null;
+        var mockLlm = new Mock<ILlmProvider>();
+        mockLlm.Setup(l => l.ChatAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                null,
+                null,
+                200,
+                0.1,
+                false,
+                It.IsAny<CancellationToken>()))
+            .Callback<string, string, string?, JsonElement?, int, double, bool, CancellationToken>((_, user, _, _, _, _, _, _) => capturedPrompt = user)
+            .ReturnsAsync(new LlmChatResult(true, "فیلد رمز عبور ([REDACTED]) تغییر یافت.", "qwen3:14b", 700));
+
+        var controller = CreateController(mockLlm.Object, new OllamaOptions { Enabled = true, Model = "qwen3:14b" }, dbContext: db);
+
+        var result = await controller.SummarizeAuditLog(new SummarizeAuditLogRequest(log.Id), CancellationToken.None) as OkObjectResult;
+
+        result.Should().NotBeNull();
+        capturedPrompt.Should().NotBeNull();
+        capturedPrompt.Should().Contain("[REDACTED]");
+    }
+
+    [Fact]
+    public async Task SummarizeKpi_WhenMoreThan25Metrics_Returns400BadRequest()
+    {
+        var mockLlm = new Mock<ILlmProvider>(MockBehavior.Strict);
+        var controller = CreateController(mockLlm.Object, new OllamaOptions { Enabled = true });
+        var tooMany = Enumerable.Range(1, 26).Select(i => new KpiMetricItemDto($"Metric {i}", $"{i}")).ToList();
+
+        var result = await controller.SummarizeKpi(new SummarizeKpiRequest("Test KPI", tooMany), CancellationToken.None) as BadRequestObjectResult;
+
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+    }
+
+    [Fact]
+    public async Task SummarizeKpi_SecondCallHitsCacheWithoutCallingProvider()
+    {
+        using var db = CreateInMemoryDb();
+        var mockLlm = new Mock<ILlmProvider>();
+        mockLlm.Setup(l => l.ChatAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                null,
+                null,
+                240,
+                0.15,
+                false,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LlmChatResult(true, "مجموع پرونده‌های بررسی‌شده ۱۲۰ مورد است.", "qwen3:14b", 650));
+
+        var controller = CreateController(mockLlm.Object, new OllamaOptions { Enabled = true, Model = "qwen3:14b" }, dbContext: db);
+        var req = new SummarizeKpiRequest("عملکرد ادارات", [new KpiMetricItemDto("تعداد پرونده", "120")]);
+
+        var first = await controller.SummarizeKpi(req, CancellationToken.None) as OkObjectResult;
+        var second = await controller.SummarizeKpi(req, CancellationToken.None) as OkObjectResult;
+
+        first.Should().NotBeNull();
+        second.Should().NotBeNull();
+        using var firstDoc = JsonDocument.Parse(JsonSerializer.Serialize(first!.Value));
+        using var secondDoc = JsonDocument.Parse(JsonSerializer.Serialize(second!.Value));
+        firstDoc.RootElement.GetProperty("cached").GetBoolean().Should().BeFalse();
+        secondDoc.RootElement.GetProperty("cached").GetBoolean().Should().BeTrue();
+        mockLlm.Verify(l => l.ChatAsync(
+            It.IsAny<string>(), It.IsAny<string>(), null, null, 240, 0.15, false, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
 }

@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import ProtectedRoute from '@/components/ProtectedRoute'
+import { AiActionButton } from '@/components/common/AiActionButton'
 import { auditLogsApi, AuditLogItem, AuditLogsResponse } from '@/lib/api/auditLogs'
+import { llmApi, type LlmSummaryResponse } from '@/lib/api/llm'
 import {
   History,
   ShieldCheck,
@@ -109,6 +111,11 @@ export default function AuditLogsPage() {
 
   // Detail modal
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null)
+  const [auditSummary, setAuditSummary] = useState<LlmSummaryResponse | null>(null)
+
+  useEffect(() => {
+    setAuditSummary(null)
+  }, [selectedLog?.id])
   const [showJsonRaw, setShowJsonRaw] = useState(false)
 
   const fetchLogs = useCallback(async () => {
@@ -587,6 +594,39 @@ export default function AuditLogsPage() {
                       {selectedLog.userAgent || '—'}
                     </span>
                   </div>
+                </div>
+
+                {/* Local Offline AI Forensic Summary */}
+                <div className="space-y-2">
+                  <AiActionButton
+                    actionKey="action_ai_audit_summary"
+                    label="توضیح فارسی تغییرات با هوش مصنوعی"
+                    onRun={async (signal) => {
+                      const res = await llmApi.summarizeAuditLog(selectedLog.id, signal)
+                      setAuditSummary(res)
+                    }}
+                  />
+                  {auditSummary && (
+                    <div className="p-3.5 rounded-2xl border border-indigo-200 bg-indigo-50/50 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-indigo-900">
+                          خلاصه فارسی رویداد ({auditSummary.model})
+                        </span>
+                        {auditSummary.cached && (
+                          <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            کش‌شده
+                          </span>
+                        )}
+                      </div>
+                      {auditSummary.warningUnmatchedNumbers?.length > 0 && (
+                        <div className="p-2 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg">
+                          هشدار راستی‌آزمایی اعداد: مقادیر زیر در لاگ مرجع یافت نشدند:{' '}
+                          <span className="font-bold font-mono">{auditSummary.warningUnmatchedNumbers.join('، ')}</span>
+                        </div>
+                      )}
+                      <p className="text-gray-800 leading-6 whitespace-pre-wrap">{auditSummary.summary}</p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Diff Viewer vs Raw JSON */}
