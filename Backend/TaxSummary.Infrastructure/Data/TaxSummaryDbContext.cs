@@ -49,6 +49,7 @@ public class TaxSummaryDbContext : DbContext
 
     // Audit Logging
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<LlmInteractionLog> LlmInteractionLogs => Set<LlmInteractionLog>();
 
     // Reporting & BI Subsystem DbSets
     public DbSet<ReportDomainCategory> ReportCategories => Set<ReportDomainCategory>();
