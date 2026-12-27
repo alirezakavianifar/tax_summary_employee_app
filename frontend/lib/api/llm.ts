@@ -7,6 +7,13 @@ export interface LlmHealthResponse {
   embeddingModel: string
 }
 
+export interface DraftStatusResponse {
+  draft: string
+  warningUnmatchedNumbers: string[]
+  model: string
+  durationMs: number
+}
+
 export interface LlmActionResult<T = string> {
   success: boolean
   data?: T
@@ -78,5 +85,14 @@ export const llmApi = {
   clearHealthCache(): void {
     cachedHealth = null
     inFlightHealth = null
+  },
+
+  async draftStatus(reportId: string, signal?: AbortSignal): Promise<DraftStatusResponse> {
+    const res = await apiClient.post<DraftStatusResponse>(
+      '/llm/draft-status',
+      { reportId },
+      { signal, timeout: 190_000 }
+    )
+    return res.data
   },
 }
