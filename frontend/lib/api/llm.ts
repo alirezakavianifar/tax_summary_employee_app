@@ -14,6 +14,21 @@ export interface DraftStatusResponse {
   durationMs: number
 }
 
+export type JustificationSectionKey =
+  | 'auditExaminationFindings'
+  | 'legalGroundsAndReasoning'
+  | 'inquiriesAndDebtClearanceSummary'
+  | 'receiptsVerificationNotes'
+  | 'auditorConclusion'
+
+export interface DraftJustificationSectionResponse {
+  section: JustificationSectionKey
+  draft: string
+  warningUnmatchedNumbers: string[]
+  model: string
+  durationMs: number
+}
+
 export interface LlmActionResult<T = string> {
   success: boolean
   data?: T
@@ -91,6 +106,19 @@ export const llmApi = {
     const res = await apiClient.post<DraftStatusResponse>(
       '/llm/draft-status',
       { reportId },
+      { signal, timeout: 190_000 }
+    )
+    return res.data
+  },
+
+  async draftJustificationSection(
+    caseId: string,
+    section: JustificationSectionKey,
+    signal?: AbortSignal
+  ): Promise<DraftJustificationSectionResponse> {
+    const res = await apiClient.post<DraftJustificationSectionResponse>(
+      '/llm/draft-justification-section',
+      { caseId, section },
       { signal, timeout: 190_000 }
     )
     return res.data

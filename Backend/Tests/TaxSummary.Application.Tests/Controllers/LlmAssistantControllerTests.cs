@@ -15,7 +15,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using TaxSummary.Api.Attributes;
 using TaxSummary.Api.Controllers;
-using TaxSummary.Application.Services;
+using TaxSummary.Application.DTOs.TaxRefund;
 using TaxSummary.Application.Services.Llm;
 using TaxSummary.Domain.Common;
 using TaxSummary.Domain.Entities;
@@ -39,13 +39,15 @@ public class LlmAssistantControllerTests
     private static LlmAssistantController CreateController(
         ILlmProvider llm,
         OllamaOptions ollamaOptions,
-        IEmployeeReportService? reportService = null,
-        TaxSummaryDbContext? dbContext = null)
+        TaxSummary.Application.Services.IEmployeeReportService? reportService = null,
+        TaxSummaryDbContext? dbContext = null,
+        TaxSummary.Application.Services.ITaxRefundService? taxRefundService = null)
     {
         var controller = new LlmAssistantController(
             llm,
             Options.Create(ollamaOptions),
-            reportService ?? new Mock<IEmployeeReportService>().Object,
+            reportService ?? new Mock<TaxSummary.Application.Services.IEmployeeReportService>().Object,
+            taxRefundService ?? new Mock<TaxSummary.Application.Services.ITaxRefundService>().Object,
             dbContext ?? CreateInMemoryDb(),
             NullLogger<LlmAssistantController>.Instance);
 
@@ -193,7 +195,7 @@ public class LlmAssistantControllerTests
     public async Task DraftStatus_WhenProviderReturnsFaithfulDraft_ReturnsOkWithNoWarningsAndLogsInteraction()
     {
         var reportId = Guid.NewGuid();
-        var mockReports = new Mock<IEmployeeReportService>();
+        var mockReports = new Mock<TaxSummary.Application.Services.IEmployeeReportService>();
         mockReports.Setup(s => s.GenerateDescriptionAsync(reportId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success("همکار گرامی با ۱۲ سال سابقه خدمت در سال ۱۴۰۴ فعالیت داشته است."));
 
@@ -229,7 +231,7 @@ public class LlmAssistantControllerTests
     public async Task DraftStatus_WhenProviderHallucinatesNumber_ReturnsWarningUnmatchedNumbers()
     {
         var reportId = Guid.NewGuid();
-        var mockReports = new Mock<IEmployeeReportService>();
+        var mockReports = new Mock<TaxSummary.Application.Services.IEmployeeReportService>();
         mockReports.Setup(s => s.GenerateDescriptionAsync(reportId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success("همکار گرامی با ۱۲ سال سابقه خدمت."));
 
@@ -260,7 +262,7 @@ public class LlmAssistantControllerTests
     public async Task DraftStatus_WhenProviderUnavailable_Returns503AndLogsFailure()
     {
         var reportId = Guid.NewGuid();
-        var mockReports = new Mock<IEmployeeReportService>();
+        var mockReports = new Mock<TaxSummary.Application.Services.IEmployeeReportService>();
         mockReports.Setup(s => s.GenerateDescriptionAsync(reportId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success("همکار گرامی با ۱۲ سال سابقه خدمت."));
 
@@ -287,5 +289,95 @@ public class LlmAssistantControllerTests
         var logged = await db.LlmInteractionLogs.SingleAsync();
         logged.Succeeded.Should().BeFalse();
         logged.ErrorCode.Should().Be("connection refused");
+    }
+
+    [Fact]
+    public async Task DraftJustificationSection_WithInvalidSection_Returns400BadRequest()
+    {
+        var mockLlm = new Mock<ILlmProvider>(MockBehavior.Strict);
+        var controller = CreateController(mockLlm.Object, new OllamaOptions { Enabled = true });
+
+        var result = await controller.DraftJustificationSection(
+            new DraftJustificationSectionRequest(Guid.NewGuid(), "unknownSection"),
+            CancellationToken.None) as BadRequestObjectResult;
+
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+    }
+
+    [Fact]
+    public async Task DraftJustificationSection_WhenFaithful_ReturnsOkWithNoWarningsAndLogsInteraction()
+    {
+        var caseId = Guid.NewGuid();
+        var mockRefund = new Mock<TaxSummary.Application.Services.ITaxRefundService>();
+        mockRefund.Setup(s => s.GenerateDefaultDraftAsync(caseId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new JustificationReportDto
+            {
+                LegalGroundsAndReasoning = "بر اساس مواد ۲۴۲ و ۲۴۳ قانون مالیات‌های مستقیم مبلغ ۴۵۰,۰۰۰,۰۰۰ ریال قابل استرداد است."
+            }));
+
+        var mockLlm = new Mock<ILlmProvider>();
+        mockLlm.Setup(l => l.ChatAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                null,
+                null,
+                250,
+                0.15,
+                false,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LlmChatResult(true, "مستند به مواد ۲۴۲ و ۲۴۳ ق.م.م مبلغ ۴۵۰,۰۰۰,۰۰۰ ریال قابل استرداد می‌باشد.", "qwen3:14b", 1100));
+
+        using var db = CreateInMemoryDb();
+        var controller = CreateController(mockLlm.Object, new OllamaOptions { Enabled = true, Model = "qwen3:14b" }, dbContext: db, taxRefundService: mockRefund.Object);
+
+        var result = await controller.DraftJustificationSection(
+            new DraftJustificationSectionRequest(caseId, "legalGroundsAndReasoning"),
+            CancellationToken.None) as OkObjectResult;
+
+        result.Should().NotBeNull();
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result!.Value));
+        doc.RootElement.GetProperty("section").GetString().Should().Be("legalGroundsAndReasoning");
+        doc.RootElement.GetProperty("warningUnmatchedNumbers").GetArrayLength().Should().Be(0);
+
+        var logged = await db.LlmInteractionLogs.SingleAsync();
+        logged.FeatureKey.Should().Be("draft_justification:legalGroundsAndReasoning");
+        logged.Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DraftJustificationSection_WhenHallucinatedNumber_FlagsWarningUnmatchedNumbers()
+    {
+        var caseId = Guid.NewGuid();
+        var mockRefund = new Mock<TaxSummary.Application.Services.ITaxRefundService>();
+        mockRefund.Setup(s => s.GenerateDefaultDraftAsync(caseId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new JustificationReportDto
+            {
+                AuditorConclusion = "مانده خالص قابل استرداد مبلغ ۴۵۰,۰۰۰,۰۰۰ ریال است."
+            }));
+
+        var mockLlm = new Mock<ILlmProvider>();
+        mockLlm.Setup(l => l.ChatAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                null,
+                null,
+                250,
+                0.15,
+                false,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LlmChatResult(true, "مانده خالص قابل استرداد مبلغ ۴۵۰,۰۰۰,۰۰۰ ریال طبق نامه ۹۸۷۶۵ است.", "qwen3:14b", 950));
+
+        using var db = CreateInMemoryDb();
+        var controller = CreateController(mockLlm.Object, new OllamaOptions { Enabled = true, Model = "qwen3:14b" }, dbContext: db, taxRefundService: mockRefund.Object);
+
+        var result = await controller.DraftJustificationSection(
+            new DraftJustificationSectionRequest(caseId, "auditorConclusion"),
+            CancellationToken.None) as OkObjectResult;
+
+        result.Should().NotBeNull();
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result!.Value));
+        var warnings = doc.RootElement.GetProperty("warningUnmatchedNumbers").EnumerateArray().Select(e => e.GetString()).ToArray();
+        warnings.Should().ContainSingle().Which.Should().Be("98765");
     }
 }
