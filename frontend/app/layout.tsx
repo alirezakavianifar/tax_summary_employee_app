@@ -5,6 +5,7 @@ import { AuthProvider } from '@/contexts/AuthContext'
 import { BrandingProvider } from '@/contexts/BrandingContext'
 import { MenuSettingsProvider } from '@/contexts/MenuSettingsContext'
 import { ReportAlertsProvider } from '@/contexts/ReportAlertsContext'
+import { HelpProvider } from '@/contexts/HelpContext'
 import AppShell from '@/components/layout/AppShell'
 
 const vazirmatn = localFont({
@@ -112,9 +113,11 @@ export default function RootLayout({
           <BrandingProvider>
             <MenuSettingsProvider>
               <ReportAlertsProvider>
-                <AppShell>
-                  {children}
-                </AppShell>
+                <HelpProvider>
+                  <AppShell>
+                    {children}
+                  </AppShell>
+                </HelpProvider>
               </ReportAlertsProvider>
             </MenuSettingsProvider>
           </BrandingProvider>

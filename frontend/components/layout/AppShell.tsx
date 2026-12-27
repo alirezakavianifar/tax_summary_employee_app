@@ -7,6 +7,8 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useMenuSettings } from '@/contexts/MenuSettingsContext'
 import MenuItemFormModal from '@/components/admin/MenuItemFormModal'
 import DeleteMenuItemModal from '@/components/admin/DeleteMenuItemModal'
+import InteractiveTourOverlay from '@/components/help/InteractiveTourOverlay'
+import ContextualHelpDrawer from '@/components/help/ContextualHelpDrawer'
 import type {
   MenuSettingItem,
   CreateMenuSettingPayload,
@@ -257,6 +259,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           />
         </>
       )}
+
+      <ContextualHelpDrawer />
+      <InteractiveTourOverlay />
     </div>
   )
 }

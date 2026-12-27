@@ -13,10 +13,12 @@ import {
   KeyRound,
   PanelRightClose,
   PanelRightOpen,
+  HelpCircle,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useBranding } from '@/contexts/BrandingContext'
 import { useMenuSettings } from '@/contexts/MenuSettingsContext'
+import { useHelp } from '@/contexts/HelpContext'
 import { AdminReportAlertsBell } from '@/components/reporting/AdminReportAlertsBell'
 import {
   getRolePersianName,
@@ -48,6 +50,7 @@ export default function TopBar({
   const { user, isAuthenticated, logout } = useAuth()
   const { branding, resolvedLogoUrl } = useBranding()
   const { isModuleVisible } = useMenuSettings()
+  const { toggleDrawer } = useHelp()
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
   const userMenuRef = useRef<HTMLDivElement>(null)
   const pathname = usePathname()
@@ -110,6 +113,7 @@ export default function TopBar({
               <button
                 type="button"
                 onClick={onToggleSidebarCollapse}
+                data-tour="topbar-collapse"
                 title={isSidebarCollapsed ? 'باز کردن منوی کناری' : 'جمع کردن منوی کناری'}
                 aria-label={isSidebarCollapsed ? 'باز کردن منوی کناری' : 'جمع کردن منوی کناری'}
                 className="hidden lg:inline-flex items-center justify-center p-2 rounded-xl text-gray-600 hover:text-gray-900 hover:bg-gray-100 transition-colors"
@@ -156,11 +160,23 @@ export default function TopBar({
           )}
         </div>
 
-        {/* Left side (RTL End): Admin Alerts Bell + User Profile / Login Button */}
+        {/* Left side (RTL End): Help Button + Admin Alerts Bell + User Profile / Login Button */}
         <div className="flex items-center gap-2 flex-shrink-0">
+          {isAuthenticated && isModuleVisible('nav_help') && (
+            <button
+              type="button"
+              onClick={toggleDrawer}
+              data-tour="topbar-help"
+              title="راهنمای تعاملی صفحه (F1)"
+              aria-label="راهنمای تعاملی صفحه"
+              className="inline-flex items-center justify-center p-2 rounded-xl text-primary-600 hover:text-primary-800 hover:bg-primary-50 border border-primary-100 transition-colors"
+            >
+              <HelpCircle className="w-5 h-5" />
+            </button>
+          )}
           {isAuthenticated && <AdminReportAlertsBell />}
           {isAuthenticated ? (
-            <div className="relative" ref={userMenuRef}>
+            <div className="relative" ref={userMenuRef} data-tour="topbar-user-menu">
               <button
                 type="button"
                 onClick={() => setIsUserMenuOpen((prev) => !prev)}

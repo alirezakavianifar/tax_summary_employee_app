@@ -429,6 +429,7 @@ export default function PayrollCyclesPage() {
           <div className="flex items-center gap-2 min-w-0">
             <Calendar className="w-5 h-5 text-primary-600 shrink-0" />
             <h1
+              data-tour="payroll-header"
               className="text-lg sm:text-xl font-bold text-gray-900 truncate"
               title="تعریف دوره‌های ماهانه، ارسال برخط اطلاعات به ادارات و تجمیع نهایی کاربرگ‌ها"
             >

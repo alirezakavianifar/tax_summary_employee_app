@@ -53,6 +53,7 @@ export const MODULE_KEY_MAP: Record<string, string> = {
   'tax-debt': 'module_tax_debt',
   'admin': 'module_admin',
   'nav_home': 'nav_home',
+  'nav_help': 'nav_help',
 }
 
 export const ACTION_ROUTE_MAP: Record<string, string> = {
@@ -195,10 +196,17 @@ export function MenuSettingsProvider({ children }: { children: React.ReactNode }
 
       const normalizedKey = (MODULE_KEY_MAP[moduleIdOrKey] || moduleIdOrKey).toLowerCase()
 
-      // Home link is always visible
+      // Home link is always visible unless explicitly hidden by Admin
       if (normalizedKey === 'nav_home') {
         const homeItem = settingsByKey['nav_home']
         return homeItem ? homeItem.isVisible : true
+      }
+
+      // Interactive Help Center is visible by default for authenticated users unless explicitly hidden by Admin
+      if (normalizedKey === 'nav_help') {
+        if (!isAuthenticated) return false
+        const helpItem = settingsByKey['nav_help']
+        return helpItem ? isRolePermitted(helpItem) : true
       }
 
       // If user is not authenticated, show landing showcase modules (admin is always blocked)

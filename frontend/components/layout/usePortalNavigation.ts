@@ -74,6 +74,7 @@ const REGISTRY_TO_SETTING_KEY: Record<string, string> = {
 
 const BUILT_IN_ROOT_KEYS = new Set([
   'nav_home',
+  'nav_help',
   'module_evaluation',
   'module_payroll',
   'module_tax_refund',

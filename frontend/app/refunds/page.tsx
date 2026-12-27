@@ -141,7 +141,7 @@ export default function RefundsDashboardPage() {
                 <Scale className="w-3.5 h-3.5" />
                 سازمان امور مالیاتی کشور - استان خوزستان
               </div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+              <h1 data-tour="refund-header" className="text-2xl sm:text-3xl font-black tracking-tight">
                 سامانه جامع استرداد مالیات اضافه دریافتی
               </h1>
               <p className="text-sm text-purple-100 mt-2 max-w-2xl leading-relaxed">

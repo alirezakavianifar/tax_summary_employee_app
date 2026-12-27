@@ -17,6 +17,9 @@ public static class DefaultMenuSettings
             // 1. Home
             MenuSetting.Create("nav_home", "خانه", "/", null, "Home", true, false, 1, "صفحه اصلی پرتال یکپارچه", null, AllGeneralRoles),
 
+            // 1b. Interactive Help Center
+            MenuSetting.Create("nav_help", "راهنمای تعاملی", "/help", null, "HelpCircle", true, false, 99, "مرکز آموزش تعاملی، تورهای راهنما و سوالات متداول کارکنان", null, AllGeneralRoles),
+
             // 2. Evaluation Module & Actions
             MenuSetting.Create("module_evaluation", "ارزیابی و انتصاب", "/reports", null, "Users", true, false, 2, "سامانه ارزیابی و گزارش‌دهی ارتقاء و انتصاب", null, AllGeneralRoles, "blue", "سرمایه انسانی و ارزیابی"),
             MenuSetting.Create("action_evaluation_list", "مشاهده و مدیریت فرم‌ها", "/reports", "module_evaluation", "FileText", true, false, 1, "فهرست فرم‌های ارزیابی ثبت شده کارکنان", null, AllGeneralRoles),

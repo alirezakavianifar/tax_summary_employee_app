@@ -20,6 +20,7 @@ import {
   SlidersHorizontal,
   Check,
   AlertTriangle,
+  HelpCircle,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useBranding } from '@/contexts/BrandingContext'
@@ -361,6 +362,7 @@ export default function SidebarNav({
     setIsEditMode,
     toggleItemVisibility,
     reorderSiblings,
+    isModuleVisible,
   } = useMenuSettings()
 
   const isAdmin = user?.role === 'Admin'
@@ -754,7 +756,7 @@ export default function SidebarNav({
       {/* Quick Search Box */}
       {(sections.length > 0 || isAdmin) && (
         <div className="px-3 pt-3 pb-2 border-b border-gray-100 space-y-2">
-          <div className="relative">
+          <div className="relative" data-tour="sidebar-search">
             <Search className="w-3.5 h-3.5 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -841,6 +843,7 @@ export default function SidebarNav({
 
       {/* Scrollable Vertical Navigation */}
       <nav
+        data-tour="sidebar-nav"
         aria-label="منوی اصلی سامانه"
         className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1.5"
       >
@@ -1205,9 +1208,24 @@ export default function SidebarNav({
         )}
       </nav>
 
-      {/* Desktop Collapse & Admin Edit Mode Footer */}
-      {(isAdmin || onToggleCollapse) && (
+      {/* Help Center, Desktop Collapse & Admin Edit Mode Footer */}
+      {(isModuleVisible('nav_help') || isAdmin || onToggleCollapse) && (
         <div className="p-2.5 border-t border-gray-100 space-y-1.5">
+          {isModuleVisible('nav_help') && (
+            <Link
+              href="/help"
+              onClick={onNavigate}
+              className={`w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-colors ${
+                pathname === '/help'
+                  ? 'bg-primary-600 text-white shadow-xs'
+                  : 'bg-primary-50/70 text-primary-700 hover:bg-primary-100 border border-primary-200/70'
+              }`}
+            >
+              <HelpCircle className="w-4 h-4" />
+              <span>مرکز راهنمای تعاملی</span>
+            </Link>
+          )}
+
           {isAdmin && (
             <button
               type="button"
