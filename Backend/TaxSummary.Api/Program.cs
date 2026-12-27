@@ -49,10 +49,16 @@ builder.Services.AddAutoMapper(typeof(MappingProfile));
 builder.Services.AddValidatorsFromAssemblyContaining<CreateEmployeeReportValidator>();
 
 // Add JWT Authentication
+const string placeholderJwtKey = "YourSuperSecretKeyMustBeAtLeast32CharactersLongForHS256Algorithm!";
 var jwtSettings = builder.Configuration.GetSection("JwtSettings");
 var secretKey = builder.Configuration["JWT_SECRET_KEY"] 
     ?? jwtSettings["SecretKey"] 
     ?? throw new InvalidOperationException("JWT SecretKey is not configured. Set JWT_SECRET_KEY environment variable or configure JwtSettings:SecretKey.");
+
+if (secretKey.Length < 32)
+{
+    throw new InvalidOperationException("JWT SecretKey must be at least 32 characters long for HS256.");
+}
 
 builder.Services.AddAuthentication(options =>
 {
@@ -98,12 +104,24 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 
-// Add CORS
+// Add CORS (explicit allowlist from Cors:AllowedOrigins; never allow wildcard with credentials)
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?
+    .Where(o => !string.IsNullOrWhiteSpace(o) && o.Trim() != "*")
+    .Select(o => o.Trim().TrimEnd('/'))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray()
+    ?? Array.Empty<string>();
+
+if (allowedOrigins.Length == 0)
+{
+    allowedOrigins = new[] { "http://localhost:3000", "http://127.0.0.1:3000" };
+}
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        policy.SetIsOriginAllowed(_ => true) // Support any intranet IP/hostname (e.g., 10.52.0.114, localhost)
+        policy.WithOrigins(allowedOrigins)
               .AllowAnyMethod()
               .AllowAnyHeader()
               .AllowCredentials(); // Support cookies/credentials
@@ -220,6 +238,11 @@ builder.Services.AddHealthChecks()
     .AddDbContextCheck<TaxSummaryDbContext>("Database");
 
 var app = builder.Build();
+
+if (string.Equals(secretKey, placeholderJwtKey, StringComparison.Ordinal))
+{
+    app.Logger.LogWarning("SECURITY WARNING: Using default placeholder JwtSettings:SecretKey. Set JWT_SECRET_KEY environment variable in production.");
+}
 
 // Initialize database (create, migrate, and seed if empty)
 using (var scope = app.Services.CreateScope())
