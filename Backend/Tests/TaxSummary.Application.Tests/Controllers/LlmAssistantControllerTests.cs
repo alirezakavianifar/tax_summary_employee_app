@@ -1,0 +1,154 @@
+using System.Reflection;
+using System.Security.Claims;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Moq;
+using TaxSummary.Api.Attributes;
+using TaxSummary.Api.Controllers;
+using TaxSummary.Application.Services.Llm;
+using TaxSummary.Domain.Entities;
+using TaxSummary.Domain.Interfaces;
+using TaxSummary.Infrastructure.Services.Llm;
+using Xunit;
+
+namespace TaxSummary.Application.Tests.Controllers;
+
+public class LlmAssistantControllerTests
+{
+    [Fact]
+    public async Task Health_WhenDisabled_ReturnsEnabledFalseHealthyFalseWithoutCallingProvider()
+    {
+        var mockLlm = new Mock<ILlmProvider>(MockBehavior.Strict);
+        var options = Options.Create(new OllamaOptions
+        {
+            Enabled = false,
+            Model = "qwen3:14b",
+            EmbeddingModel = "qwen3-embedding:0.6b"
+        });
+        var controller = new LlmAssistantController(mockLlm.Object, options);
+
+        var result = await controller.Health(CancellationToken.None) as OkObjectResult;
+
+        result.Should().NotBeNull();
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result!.Value));
+        doc.RootElement.GetProperty("enabled").GetBoolean().Should().BeFalse();
+        doc.RootElement.GetProperty("healthy").GetBoolean().Should().BeFalse();
+        doc.RootElement.GetProperty("model").GetString().Should().Be("qwen3:14b");
+        doc.RootElement.GetProperty("embeddingModel").GetString().Should().Be("qwen3-embedding:0.6b");
+        mockLlm.Verify(x => x.IsHealthyAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Health_WhenEnabledAndHealthy_ReturnsEnabledTrueHealthyTrue()
+    {
+        var mockLlm = new Mock<ILlmProvider>();
+        mockLlm.Setup(x => x.IsHealthyAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var options = Options.Create(new OllamaOptions
+        {
+            Enabled = true,
+            Model = "qwen3:14b",
+            EmbeddingModel = "qwen3-embedding:0.6b"
+        });
+        var controller = new LlmAssistantController(mockLlm.Object, options);
+
+        var result = await controller.Health(CancellationToken.None) as OkObjectResult;
+
+        result.Should().NotBeNull();
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result!.Value));
+        doc.RootElement.GetProperty("enabled").GetBoolean().Should().BeTrue();
+        doc.RootElement.GetProperty("healthy").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Health_WhenEnabledAndUnhealthy_ReturnsEnabledTrueHealthyFalse()
+    {
+        var mockLlm = new Mock<ILlmProvider>();
+        mockLlm.Setup(x => x.IsHealthyAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        var options = Options.Create(new OllamaOptions { Enabled = true });
+        var controller = new LlmAssistantController(mockLlm.Object, options);
+
+        var result = await controller.Health(CancellationToken.None) as OkObjectResult;
+
+        result.Should().NotBeNull();
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result!.Value));
+        doc.RootElement.GetProperty("enabled").GetBoolean().Should().BeTrue();
+        doc.RootElement.GetProperty("healthy").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public void Controller_HasAuthorizeEnableRateLimitingLlmPolicyAndRequireModuleAccessAttributes()
+    {
+        var type = typeof(LlmAssistantController);
+
+        type.GetCustomAttribute<AuthorizeAttribute>().Should().NotBeNull();
+
+        var rateLimit = type.GetCustomAttribute<EnableRateLimitingAttribute>();
+        rateLimit.Should().NotBeNull();
+        rateLimit!.PolicyName.Should().Be("LlmPolicy");
+
+        var moduleAccess = type.GetCustomAttribute<RequireModuleAccessAttribute>();
+        moduleAccess.Should().NotBeNull();
+        moduleAccess!.Arguments.Should().Contain("action_ai_assistant");
+    }
+
+    [Fact]
+    public async Task RequireModuleAccessFilter_WhenNonAdminRoleDenied_Returns403Forbidden()
+    {
+        var mockRepo = new Mock<IMenuSettingsRepository>();
+        var setting = MenuSetting.Create(
+            "action_ai_assistant",
+            "دستیار هوش مصنوعی محلی",
+            "/admin/ai",
+            "module_admin",
+            "Sparkles",
+            true,
+            true,
+            6,
+            null,
+            null,
+            "Admin");
+        mockRepo.Setup(r => r.GetByKeyAsync("action_ai_assistant", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(setting);
+
+        var filter = new RequireModuleAccessFilter(
+            "action_ai_assistant",
+            mockRepo.Object,
+            NullLogger<RequireModuleAccessFilter>.Instance);
+
+        var httpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+                new Claim(ClaimTypes.Role, "Employee")
+            ], "TestAuth"))
+        };
+
+        var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
+        var executingContext = new ActionExecutingContext(
+            actionContext,
+            [],
+            new Dictionary<string, object?>(),
+            new object());
+
+        var nextCalled = false;
+        await filter.OnActionExecutionAsync(executingContext, () =>
+        {
+            nextCalled = true;
+            return Task.FromResult<ActionExecutedContext>(null!);
+        });
+
+        nextCalled.Should().BeFalse();
+        var objectResult = executingContext.Result.Should().BeOfType<ObjectResult>().Subject;
+        objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+    }
+}
