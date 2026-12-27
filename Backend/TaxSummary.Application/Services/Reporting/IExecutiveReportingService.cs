@@ -123,6 +123,14 @@ public interface IExecutiveReportingService
         CancellationToken ct = default);
 
     /// <summary>
+    /// به‌روزرسانی درجا عنوان و توضیحات گزارش توسط مدیر سیستم
+    /// </summary>
+    Task<Result<ReportDefinitionDto>> UpdateReportMetadataAsync(
+        string reportCode,
+        UpdateReportMetadataRequestDto request,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// انتقال گزارش به دسته‌بندی/حوزه موضوعی جدید (قابل استفاده برای تمامی گزارش‌های استاندارد، اکسل و SQL Server)
     /// </summary>
     Task<Result<ReportDefinitionDto>> UpdateReportCategoryAsync(

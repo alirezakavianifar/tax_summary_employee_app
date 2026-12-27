@@ -16,6 +16,7 @@ import {
   PivotExecutionResult,
   PivotFieldValuesRequest,
   ReportViewSettings,
+  UpdateReportMetadataRequest,
   ReportOrderItem,
   AdminReportFreshnessSummary,
   MarkReportRefreshedRequest,
@@ -100,6 +101,11 @@ export const reportingApi = {
 
   async updateViewSettings(code: string, viewSettings: ReportViewSettings): Promise<ReportDefinition> {
     const res = await apiClient.patch<ReportDefinition>(`${BASE_URL}/standard/${code}/view-settings`, viewSettings)
+    return res.data
+  },
+
+  async updateReportMetadata(code: string, payload: UpdateReportMetadataRequest): Promise<ReportDefinition> {
+    const res = await apiClient.patch<ReportDefinition>(`${BASE_URL}/standard/${code}/metadata`, payload)
     return res.data
   },
 

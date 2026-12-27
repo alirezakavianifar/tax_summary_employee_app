@@ -142,6 +142,11 @@ public class ReportViewSettingsDto
     /// پیکربندی اختیاری تخصیص و بازنویسی شاخص‌های ارزیابی عملکرد SRS (ماتریس ۸×۷) برای این گزارش
     /// </summary>
     public ReportSrsMetricsConfigDto? SrsMetricsConfig { get; set; }
+
+    /// <summary>
+    /// بازنویسی اختیاری عناوین و برچسب‌های رابط کاربری گزارش (ویرایش درجا توسط مدیر)
+    /// </summary>
+    public Dictionary<string, string>? CustomLabels { get; set; }
 }
 
 public class ReportSrsMetricsConfigDto

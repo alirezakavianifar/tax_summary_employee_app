@@ -150,6 +150,12 @@ export interface ReportViewSettings {
   actorMode: ReportActorMode
   visualSettings?: ReportVisualSettings | null
   srsMetricsConfig?: ReportSrsMetricsConfig | null
+  customLabels?: Record<string, string> | null
+}
+
+export interface UpdateReportMetadataRequest {
+  title?: string
+  description?: string
 }
 
 export interface ResolvedReportCapabilities {

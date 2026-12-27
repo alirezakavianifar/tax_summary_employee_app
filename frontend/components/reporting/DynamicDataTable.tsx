@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {
+  PivotFilterCondition,
   ReportColumnMetadata,
+  ReportFilterParameters,
   ReportRowHighlightMode,
   ReportTableDensity,
 } from '@/types/reporting'
@@ -26,6 +28,7 @@ import {
 import { toPersianDigits } from '@/lib/jalali'
 import { getSemanticBadgeClass } from '@/lib/constants/reportVisuals'
 import { AuditorScorecardDrawer } from './AuditorScorecardDrawer'
+import { ColumnFilterPopover } from './ColumnFilterPopover'
 
 interface DynamicDataTableProps {
   columns: ReportColumnMetadata[]
@@ -60,6 +63,11 @@ interface DynamicDataTableProps {
   skeletonLoading?: boolean
   rowHighlightMode?: ReportRowHighlightMode
   accentDataBarClass?: string
+  enableColumnFilters?: boolean
+  pivotFilters?: PivotFilterCondition[]
+  baseFilters?: ReportFilterParameters
+  onPivotFiltersChange?: (next: PivotFilterCondition[]) => void
+  onDirectSort?: (fieldName: string, descending: boolean) => void
 }
 
 export function DynamicDataTable({
@@ -95,8 +103,17 @@ export function DynamicDataTable({
   skeletonLoading = true,
   rowHighlightMode = 'zebra',
   accentDataBarClass = 'bg-amber-500/15',
+  enableColumnFilters = false,
+  pivotFilters = [],
+  baseFilters,
+  onPivotFiltersChange,
+  onDirectSort,
 }: DynamicDataTableProps) {
   const [selectedAuditor, setSelectedAuditor] = useState<string | null>(null)
+  const [openFilter, setOpenFilter] = useState<{
+    column: ReportColumnMetadata
+    rect: DOMRect
+  } | null>(null)
   const [selectedSrsBreakdown, setSelectedSrsBreakdown] = useState<{
     breakdown: any
     rowNumber: number
@@ -157,12 +174,12 @@ export function DynamicDataTable({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (document.fullscreenElement) return
-      if (selectedAuditor || !canExitOnEscape) return
+      if (selectedAuditor || openFilter || !canExitOnEscape) return
       setFullscreen(false)
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [effectiveFullscreen, selectedAuditor, canExitOnEscape, setFullscreen])
+  }, [effectiveFullscreen, selectedAuditor, openFilter, canExitOnEscape, setFullscreen])
 
   const toggleBrowserFullscreen = async () => {
     if (typeof document === 'undefined') return
@@ -176,6 +193,27 @@ export function DynamicDataTable({
       // Ignore fullscreen API permission denials
     }
   }
+
+  const pivotFilterMap = useMemo(() => {
+    const map = new Map<string, PivotFilterCondition>()
+    ;(pivotFilters || []).forEach((pf) => {
+      if (pf.fieldName) map.set(pf.fieldName.toLowerCase(), pf)
+    })
+    return map
+  }, [pivotFilters])
+
+  const canShowColumnFilter = Boolean(enableColumnFilters && reportCode && onPivotFiltersChange)
+
+  const handleApplyColumnFilter = useCallback(
+    (fieldName: string, condition: PivotFilterCondition | null) => {
+      if (!onPivotFiltersChange) return
+      const others = (pivotFilters || []).filter(
+        (pf) => pf.fieldName.toLowerCase() !== fieldName.toLowerCase()
+      )
+      onPivotFiltersChange(condition ? [...others, condition] : others)
+    },
+    [pivotFilters, onPivotFiltersChange]
+  )
 
   const visibleColumns = columns.filter(
     (c) => c.isVisible !== false && c.fieldName !== '_srsBreakdown'
@@ -502,6 +540,51 @@ export function DynamicDataTable({
             </div>
           )}
 
+          {canShowColumnFilter && pivotFilters.length > 0 && (
+            <div className="px-3.5 py-2 bg-amber-50/60 border-b border-amber-200/70 flex items-center justify-between gap-2 flex-wrap no-print">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-amber-900 ml-1">
+                  <Filter className="w-3.5 h-3.5 text-amber-600" />
+                  <span>فیلترهای ستون:</span>
+                </span>
+                {pivotFilters.map((pf) => {
+                  const colMeta = columns.find(
+                    (c) => c.fieldName.toLowerCase() === pf.fieldName.toLowerCase()
+                  )
+                  const label = colMeta?.persianLabel || pf.fieldName
+                  const summary =
+                    pf.selectedValues.length === 1
+                      ? pf.selectedValues[0]
+                      : `${toPersianDigits(pf.selectedValues.length)} مقدار`
+                  return (
+                    <span
+                      key={pf.fieldName}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border border-amber-300 text-[11px] text-slate-800 shadow-2xs"
+                    >
+                      <span className="font-bold text-amber-800">{label}:</span>
+                      <span className="max-w-[160px] truncate">{summary}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyColumnFilter(pf.fieldName, null)}
+                        className="text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
+                        title={`حذف فیلتر ${label}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  )
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => onPivotFiltersChange?.([])}
+                className="text-[11px] font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer shrink-0"
+              >
+                پاک کردن همه
+              </button>
+            </div>
+          )}
+
           <table className="w-full text-xs text-right border-collapse print-table">
             <thead className={effectiveFullscreen ? 'sticky top-0 z-10 shadow-xs' : ''}>
               <tr className="bg-slate-900 text-white select-none">
@@ -510,11 +593,15 @@ export function DynamicDataTable({
                 </th>
                 {visibleColumns.map((col) => {
                   const isCurrentSort = sortBy?.toLowerCase() === col.fieldName.toLowerCase()
+                  const activeColFilter = pivotFilterMap.get(col.fieldName.toLowerCase())
+                  const isFiltered = Boolean(activeColFilter && activeColFilter.selectedValues.length > 0)
+                  const isPopoverOpen =
+                    openFilter?.column.fieldName.toLowerCase() === col.fieldName.toLowerCase()
                   return (
                     <th
                       key={col.fieldName}
                       onClick={() => col.isSortable !== false && onSortChange && onSortChange(col.fieldName)}
-                      className={`py-3 px-4 font-bold text-[11px] border-b border-slate-800 ${wrapClass} ${getAlignmentClass(
+                      className={`py-3 px-3 font-bold text-[11px] border-b border-slate-800 ${wrapClass} ${getAlignmentClass(
                         col.alignment
                       )} ${
                         col.isSortable !== false && onSortChange
@@ -524,19 +611,48 @@ export function DynamicDataTable({
                     >
                       <div className={`inline-flex items-center gap-1.5 ${getAlignmentClass(col.alignment)}`}>
                         <span>{col.persianLabel}</span>
-                        {col.isSortable !== false && onSortChange && (
-                          <span className="text-slate-400 no-print">
-                            {isCurrentSort ? (
-                              sortDescending ? (
-                                <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
+                        <span className="inline-flex items-center gap-0.5 shrink-0 no-print">
+                          {col.isSortable !== false && onSortChange && (
+                            <span className="text-slate-400">
+                              {isCurrentSort ? (
+                                sortDescending ? (
+                                  <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
+                                ) : (
+                                  <ArrowUp className="w-3.5 h-3.5 text-amber-400" />
+                                )
                               ) : (
-                                <ArrowUp className="w-3.5 h-3.5 text-amber-400" />
-                              )
-                            ) : (
-                              <ArrowUpDown className="w-3 h-3 opacity-40 hover:opacity-100" />
-                            )}
-                          </span>
-                        )}
+                                <ArrowUpDown className="w-3 h-3 opacity-40 hover:opacity-100" />
+                              )}
+                            </span>
+                          )}
+                          {canShowColumnFilter && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                const rect = e.currentTarget.getBoundingClientRect()
+                                setOpenFilter((prev) =>
+                                  prev?.column.fieldName.toLowerCase() === col.fieldName.toLowerCase()
+                                    ? null
+                                    : { column: col, rect }
+                                )
+                              }}
+                              className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                isFiltered || isPopoverOpen
+                                  ? 'bg-amber-500/25 text-amber-300 ring-1 ring-amber-400/50'
+                                  : 'text-slate-400 opacity-60 hover:opacity-100 hover:bg-slate-700 hover:text-white'
+                              }`}
+                              title={
+                                isFiltered
+                                  ? `فیلتر فعال (${toPersianDigits(activeColFilter!.selectedValues.length)} مقدار) — کلیک برای ویرایش`
+                                  : `فیلتر ستون ${col.persianLabel}`
+                              }
+                              aria-label={`فیلتر ستون ${col.persianLabel}`}
+                            >
+                              <Filter className="w-3 h-3" />
+                            </button>
+                          )}
+                        </span>
                       </div>
                     </th>
                   )
@@ -917,6 +1033,22 @@ export function DynamicDataTable({
               </div>
             </div>
           </div>
+        )}
+
+        {/* Excel-like Column Filter Popover */}
+        {openFilter && reportCode && onPivotFiltersChange && (
+          <ColumnFilterPopover
+            reportCode={reportCode}
+            column={openFilter.column}
+            anchorRect={openFilter.rect}
+            baseFilters={baseFilters}
+            activeCondition={pivotFilterMap.get(openFilter.column.fieldName.toLowerCase())}
+            sortBy={sortBy}
+            sortDescending={sortDescending}
+            onDirectSort={onDirectSort}
+            onApply={(condition) => handleApplyColumnFilter(openFilter.column.fieldName, condition)}
+            onClose={() => setOpenFilter(null)}
+          />
         )}
       </div>
     </div>

@@ -796,6 +796,43 @@ public class ExecutiveReportingService : IExecutiveReportingService
         }
     }
 
+    public async Task<Result<ReportDefinitionDto>> UpdateReportMetadataAsync(
+        string reportCode,
+        UpdateReportMetadataRequestDto request,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(reportCode))
+                return Result.Failure<ReportDefinitionDto>("کد گزارش مشخص نشده است.");
+
+            var report = await _reportingRepository.GetReportDefinitionByCodeAsync(reportCode.Trim().ToUpperInvariant(), ct);
+            if (report == null)
+                return Result.Failure<ReportDefinitionDto>($"گزارش با کد '{reportCode}' یافت نشد.");
+
+            var nextTitle = request.Title != null ? request.Title.Trim() : report.Title;
+            if (string.IsNullOrWhiteSpace(nextTitle))
+                return Result.Failure<ReportDefinitionDto>("عنوان گزارش نمی‌تواند خالی باشد.");
+            if (nextTitle.Length > 200)
+                nextTitle = nextTitle[..200];
+
+            var nextDescription = request.Description != null ? request.Description.Trim() : report.Description;
+            if (nextDescription.Length > 500)
+                nextDescription = nextDescription[..500];
+
+            report.Update(nextTitle, nextDescription, report.ConfigurationJson, report.RequiredRole, report.ExpiresAt);
+            await _reportingRepository.UpdateReportDefinitionAsync(report, ct);
+
+            var dto = _mapper.Map<ReportDefinitionDto>(report);
+            PopulateDtoMetadata(report, dto);
+            return Result.Success(dto);
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure<ReportDefinitionDto>($"خطا در ذخیره عنوان و توضیحات گزارش: {ex.Message}");
+        }
+    }
+
     public async Task<Result<ReportDefinitionDto>> UpdateReportCategoryAsync(
         string reportCode,
         int categoryId,
@@ -1924,8 +1961,49 @@ public class ExecutiveReportingService : IExecutiveReportingService
             TaxpayerDrilldownConfig = SanitizeTaxpayerDrilldownConfig(viewSettings?.TaxpayerDrilldownConfig),
             ActorMode = actorMode,
             VisualSettings = SanitizeVisualSettings(viewSettings?.VisualSettings),
-            SrsMetricsConfig = SanitizeSrsMetricsConfig(viewSettings?.SrsMetricsConfig)
+            SrsMetricsConfig = SanitizeSrsMetricsConfig(viewSettings?.SrsMetricsConfig),
+            CustomLabels = SanitizeCustomLabels(viewSettings?.CustomLabels)
         };
+    }
+
+    internal static readonly HashSet<string> ValidCustomLabelKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "tab_table",
+        "tab_pivot",
+        "tab_pivot_badge",
+        "tab_sql_summary",
+        "tab_performance",
+        "tab_performance_badge",
+        "tab_supervisor_performance",
+        "tab_supervisor_performance_badge",
+        "tab_kpi",
+        "tab_kpi_badge",
+        "perf_kpi_banner",
+        "perf_model_srs",
+        "perf_model_srs_badge",
+        "perf_model_legacy",
+        "perf_model_legacy_badge",
+        "perf_model_srs_subtitle",
+        "perf_model_legacy_subtitle"
+    };
+
+    internal static Dictionary<string, string>? SanitizeCustomLabels(Dictionary<string, string>? labels)
+    {
+        if (labels == null || labels.Count == 0)
+            return null;
+
+        var clean = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in labels)
+        {
+            if (string.IsNullOrWhiteSpace(key)) continue;
+            var k = key.Trim().ToLowerInvariant();
+            if (!ValidCustomLabelKeys.Contains(k)) continue;
+            var v = (value ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(v)) continue;
+            clean[k] = v.Length > 180 ? v[..180] : v;
+        }
+
+        return clean.Count > 0 ? clean : null;
     }
 
     internal static readonly string[] ValidSrsIndicators =

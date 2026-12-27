@@ -116,6 +116,8 @@ export default function UsersPage() {
     const [loadingOffices, setLoadingOffices] = useState(false);
     const [editSelectedOfficeIds, setEditSelectedOfficeIds] = useState<string[]>([]);
     const [editOfficeSearch, setEditOfficeSearch] = useState('');
+    const [officesModalUser, setOfficesModalUser] = useState<User | null>(null);
+    const [officesModalSearch, setOfficesModalSearch] = useState('');
 
     const filteredEditOffices = offices.filter(
         o =>
@@ -661,22 +663,58 @@ export default function UsersPage() {
                                                     </td>
                                                     <td className="px-6 py-4">
                                                         {user.role === 'Admin' || user.role === 'DirectorGeneral' ? (
-                                                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                                                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
                                                                 همه ادارات (سازمانی)
                                                             </span>
-                                                        ) : user.assignedOffices && user.assignedOffices.length > 0 ? (
-                                                            <div className="flex flex-wrap gap-1 max-w-[200px]">
-                                                                {user.assignedOffices.map((off) => (
-                                                                    <span
-                                                                        key={off.id}
-                                                                        className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-primary-50 text-primary-700 border border-primary-200"
-                                                                        title={off.name}
+                                                        ) : user.assignedOffices && user.assignedOffices.length > 0 ? (() => {
+                                                            const assigned = user.assignedOffices;
+                                                            const hasAllOffices = offices.length > 0 && assigned.length >= offices.length;
+                                                            if (hasAllOffices) {
+                                                                return (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            setOfficesModalUser(user);
+                                                                            setOfficesModalSearch('');
+                                                                        }}
+                                                                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition cursor-pointer whitespace-nowrap"
+                                                                        title="کلیک برای مشاهده فهرست کامل ادارات مجاز"
                                                                     >
-                                                                        {off.code}
-                                                                    </span>
-                                                                ))}
-                                                            </div>
-                                                        ) : (
+                                                                        <span>همه ادارات ({assigned.length.toLocaleString('fa-IR')} اداره)</span>
+                                                                    </button>
+                                                                );
+                                                            }
+                                                            const MAX_VISIBLE = 2;
+                                                            const sorted = [...assigned].sort((a, b) => (a.code?.length || 0) - (b.code?.length || 0));
+                                                            const visible = sorted.slice(0, MAX_VISIBLE);
+                                                            const remainingCount = assigned.length - visible.length;
+                                                            return (
+                                                                <div className="flex flex-wrap items-center gap-1 max-w-[260px]">
+                                                                    {visible.map((off) => (
+                                                                        <span
+                                                                            key={off.id}
+                                                                            className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-primary-50 text-primary-700 border border-primary-200 max-w-[130px] truncate"
+                                                                            title={off.name && off.name !== off.code ? `${off.code} - ${off.name}` : off.code}
+                                                                        >
+                                                                            {off.code}
+                                                                        </span>
+                                                                    ))}
+                                                                    {remainingCount > 0 && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => {
+                                                                                setOfficesModalUser(user);
+                                                                                setOfficesModalSearch('');
+                                                                            }}
+                                                                            className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition cursor-pointer whitespace-nowrap"
+                                                                            title={`مشاهده همه ${assigned.length.toLocaleString('fa-IR')} اداره مجاز`}
+                                                                        >
+                                                                            +{remainingCount.toLocaleString('fa-IR')} مورد دیگر
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })() : (
                                                             <span className="text-xs text-gray-400">فاقد اداره</span>
                                                         )}
                                                     </td>
@@ -1353,6 +1391,109 @@ export default function UsersPage() {
                         </div>
                     </div>
                 )}
+                {/* Assigned Offices Full List Modal */}
+                {officesModalUser && (() => {
+                    const allAssigned = officesModalUser.assignedOffices || [];
+                    const q = officesModalSearch.trim().toLowerCase();
+                    const filtered = q
+                        ? allAssigned.filter(
+                              (o) =>
+                                  (o.code || '').toLowerCase().includes(q) ||
+                                  (o.name || '').toLowerCase().includes(q)
+                          )
+                        : allAssigned;
+                    const displayName = officesModalUser.employee
+                        ? `${officesModalUser.employee.firstName} ${officesModalUser.employee.lastName}`
+                        : officesModalUser.username;
+                    return (
+                        <div
+                            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+                            onClick={() => setOfficesModalUser(null)}
+                        >
+                            <div
+                                className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-lg max-h-[80vh] flex flex-col overflow-hidden"
+                                onClick={(e) => e.stopPropagation()}
+                                dir="rtl"
+                            >
+                                <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <h3 className="text-sm font-bold truncate">
+                                            ادارات مجاز — {displayName}
+                                        </h3>
+                                        <p className="text-xs text-slate-300 mt-0.5">
+                                            مجموع: {allAssigned.length.toLocaleString('fa-IR')} اداره
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setOfficesModalUser(null)}
+                                        className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-300 hover:text-white transition cursor-pointer"
+                                        aria-label="بستن"
+                                    >
+                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                                        </svg>
+                                    </button>
+                                </div>
+
+                                <div className="p-3 border-b border-gray-100 bg-gray-50">
+                                    <input
+                                        type="text"
+                                        value={officesModalSearch}
+                                        onChange={(e) => setOfficesModalSearch(e.target.value)}
+                                        placeholder="جستجو در نام یا کد اداره..."
+                                        className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                                        autoFocus
+                                    />
+                                </div>
+
+                                <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
+                                    {filtered.length === 0 ? (
+                                        <div className="py-8 text-center text-xs text-gray-400">
+                                            اداره‌ای منطبق با جستجو یافت نشد
+                                        </div>
+                                    ) : (
+                                        filtered.map((off) => (
+                                            <div
+                                                key={off.id}
+                                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-gray-100 bg-gray-50/60 hover:bg-indigo-50/50 transition"
+                                            >
+                                                <span className="text-xs font-medium text-gray-800 truncate">
+                                                    {off.name || off.code}
+                                                </span>
+                                                <span className="text-[11px] font-mono font-semibold text-primary-700 bg-primary-50 border border-primary-200 px-2 py-0.5 rounded shrink-0 max-w-[160px] truncate" title={off.code}>
+                                                    {off.code}
+                                                </span>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+
+                                <div className="px-5 py-3 border-t border-gray-100 bg-gray-50 flex items-center justify-between gap-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const target = officesModalUser;
+                                            setOfficesModalUser(null);
+                                            handleOpenEditModal(target);
+                                        }}
+                                        className="px-4 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition cursor-pointer"
+                                    >
+                                        ویرایش دسترسی‌ها
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setOfficesModalUser(null)}
+                                        className="px-4 py-1.5 text-xs font-semibold text-gray-700 bg-white hover:bg-gray-100 border border-gray-200 rounded-xl transition cursor-pointer"
+                                    >
+                                        بستن
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    );
+                })()}
+
                 {/* Personnel Excel Import Modal */}
                 <PersonnelImportModal
                     isOpen={showImportModal}

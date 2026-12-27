@@ -40,6 +40,7 @@ import {
   Columns3,
   LayoutGrid,
   GitBranch,
+  Pencil,
 } from 'lucide-react'
 import { ReportTweakDrawer } from '@/components/reporting/ReportTweakDrawer'
 import { ReportViewSettingsModal } from '@/components/reporting/ReportViewSettingsModal'
@@ -51,6 +52,7 @@ import { SqlServerSummaryTab } from '@/components/reporting/SqlServerSummaryTab'
 import { TaxpayerDrilldownWorkspace } from '@/components/reporting/TaxpayerDrilldownWorkspace'
 import { PivotWorkspace } from '@/components/reporting/pivot/PivotWorkspace'
 import { AuditorAvatar } from '@/components/reporting/AuditorAvatar'
+import { InlineEditableText } from '@/components/reporting/InlineEditableText'
 import { sqlServerReportApi } from '@/lib/api/sqlServerReport'
 import type { QuickFilterOption, SqlRowEditCapabilities } from '@/types/sqlServerReport'
 import { toPersianDigits, formatIsoToJalali } from '@/lib/jalali'
@@ -86,6 +88,7 @@ function StandardReportDetailContent() {
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null)
   const [isTweakOpen, setIsTweakOpen] = useState(false)
   const [isViewSettingsOpen, setIsViewSettingsOpen] = useState(false)
+  const [isInlineEditMode, setIsInlineEditMode] = useState(false)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   const [isTableFullscreen, setIsTableFullscreen] = useState(initialFullscreen && initialView !== 'pivot' && initialView !== 'taxpayer_drilldown')
   const [isPivotFullscreen, setIsPivotFullscreen] = useState(initialFullscreen && initialView === 'pivot')
@@ -318,6 +321,25 @@ function StandardReportDetailContent() {
     }, autoRefreshSeconds * 1000)
     return () => clearInterval(timer)
   }, [autoRefreshSeconds, code, JSON.stringify(filters)])
+
+  const handleSaveCustomLabel = async (key: string, nextValue: string) => {
+    if (!reportDef) return
+    const currentViewSettings = reportDef.viewSettings || { actorMode: 'auto' as const }
+    const nextLabels: Record<string, string> = { ...(currentViewSettings.customLabels || {}) }
+    const trimmed = nextValue.trim()
+    if (trimmed) {
+      nextLabels[key] = trimmed
+    } else {
+      delete nextLabels[key]
+    }
+    const updated = await reportingApi.updateViewSettings(code, {
+      ...currentViewSettings,
+      customLabels: Object.keys(nextLabels).length > 0 ? nextLabels : null,
+    })
+    setReportDef(updated)
+    setSaveSuccess('برچسب با موفقیت ذخیره شد')
+    window.setTimeout(() => setSaveSuccess(null), 2000)
+  }
 
   const handleViewAuditorCases = (actorName: string) => {
     setActiveView('table')
@@ -655,14 +677,40 @@ function StandardReportDetailContent() {
           {/* Title & Description */}
           <div className="flex items-baseline gap-2 flex-wrap">
             <h1 className="text-base sm:text-lg font-black text-slate-800 truncate">
-              {reportDef?.title || executionResult?.reportTitle || 'گزارش آماری'}
+              <InlineEditableText
+                value={reportDef?.title || executionResult?.reportTitle || 'گزارش آماری'}
+                defaultValue={reportDef?.title || executionResult?.reportTitle || 'گزارش آماری'}
+                isEditMode={isAdmin && isInlineEditMode}
+                allowEmpty={false}
+                maxLength={200}
+                onSave={async (nextTitle) => {
+                  const updated = await reportingApi.updateReportMetadata(code, { title: nextTitle })
+                  setReportDef(updated)
+                  setSaveSuccess('عنوان گزارش با موفقیت ذخیره شد')
+                  window.setTimeout(() => setSaveSuccess(null), 2500)
+                }}
+              />
             </h1>
-            {reportDef?.description && (
+            {(reportDef?.description || (isAdmin && isInlineEditMode)) && (
               <span
                 className="text-xs text-slate-500 hidden lg:inline truncate max-w-xl"
-                title={reportDef.description}
+                title={reportDef?.description || ''}
               >
-                — {reportDef.description}
+                —{' '}
+                <InlineEditableText
+                  value={reportDef?.description || ''}
+                  defaultValue=""
+                  placeholder="افزودن توضیحات گزارش..."
+                  isEditMode={isAdmin && isInlineEditMode}
+                  allowEmpty={true}
+                  maxLength={500}
+                  onSave={async (nextDesc) => {
+                    const updated = await reportingApi.updateReportMetadata(code, { description: nextDesc })
+                    setReportDef(updated)
+                    setSaveSuccess('توضیحات گزارش با موفقیت ذخیره شد')
+                    window.setTimeout(() => setSaveSuccess(null), 2500)
+                  }}
+                />
               </span>
             )}
           </div>
@@ -676,6 +724,23 @@ function StandardReportDetailContent() {
               onExportExcel={handleExportExcel}
               disabled={isLoading || !executionResult}
             />
+          )}
+
+          {/* Admin Inline Label Edit Toggle */}
+          {isAdmin && reportDef && (
+            <IconTooltipAction
+              size="md"
+              onClick={() => setIsInlineEditMode((prev) => !prev)}
+              label={isInlineEditMode ? 'پایان ویرایش عناوین' : 'ویرایش عناوین درجا'}
+              ariaLabel="فعال یا غیرفعال کردن حالت ویرایش درجای عناوین و برچسب‌های گزارش"
+              className={
+                isInlineEditMode
+                  ? 'bg-amber-500 text-slate-950 border border-amber-400 shadow-xs'
+                  : 'bg-amber-50 text-amber-800 hover:bg-amber-500 hover:text-white border border-amber-200 shadow-2xs'
+              }
+            >
+              <Pencil className="w-4 h-4" />
+            </IconTooltipAction>
           )}
 
           {/* Admin Add to Menu action */}
@@ -857,17 +922,33 @@ function StandardReportDetailContent() {
           }`}
         >
           <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            {reportActorType === 'decree'
-              ? 'قرارها'
-              : reportActorType === 'auditor'
-              ? 'ریز داده‌ها'
-              : reportActorType === 'office'
-              ? 'ادارات مالیاتی'
-              : isSqlServer
-              ? 'داده‌های زنده'
-              : 'ریز داده‌ها'}
-          </span>
+          <InlineEditableText
+            value={
+              reportDef?.viewSettings?.customLabels?.tab_table?.trim() ||
+              (reportActorType === 'decree'
+                ? 'قرارها'
+                : reportActorType === 'auditor'
+                ? 'ریز داده‌ها'
+                : reportActorType === 'office'
+                ? 'ادارات مالیاتی'
+                : isSqlServer
+                ? 'داده‌های زنده'
+                : 'ریز داده‌ها')
+            }
+            defaultValue={
+              reportActorType === 'decree'
+                ? 'قرارها'
+                : reportActorType === 'auditor'
+                ? 'ریز داده‌ها'
+                : reportActorType === 'office'
+                ? 'ادارات مالیاتی'
+                : isSqlServer
+                ? 'داده‌های زنده'
+                : 'ریز داده‌ها'
+            }
+            isEditMode={isAdmin && isInlineEditMode}
+            onSave={(val) => handleSaveCustomLabel('tab_table', val)}
+          />
         </button>
 
         {showPivotTab && (
@@ -882,11 +963,21 @@ function StandardReportDetailContent() {
             }`}
           >
             <Columns3 className={`w-3.5 h-3.5 shrink-0 ${activeView === 'pivot' ? 'text-amber-100' : 'text-amber-600'}`} />
-            <span>جدول محوری</span>
+            <InlineEditableText
+              value={reportDef?.viewSettings?.customLabels?.tab_pivot?.trim() || 'جدول محوری'}
+              defaultValue="جدول محوری"
+              isEditMode={isAdmin && isInlineEditMode}
+              onSave={(val) => handleSaveCustomLabel('tab_pivot', val)}
+            />
             <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${
               activeView === 'pivot' ? 'bg-amber-500 text-white' : 'bg-amber-200/80 text-amber-950'
             }`}>
-              Pivot
+              <InlineEditableText
+                value={reportDef?.viewSettings?.customLabels?.tab_pivot_badge?.trim() || 'Pivot'}
+                defaultValue="Pivot"
+                isEditMode={isAdmin && isInlineEditMode}
+                onSave={(val) => handleSaveCustomLabel('tab_pivot_badge', val)}
+              />
             </span>
           </button>
         )}
@@ -903,7 +994,12 @@ function StandardReportDetailContent() {
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-            <span>خلاصه و نمودار</span>
+            <InlineEditableText
+              value={reportDef?.viewSettings?.customLabels?.tab_sql_summary?.trim() || 'خلاصه و نمودار'}
+              defaultValue="خلاصه و نمودار"
+              isEditMode={isAdmin && isInlineEditMode}
+              onSave={(val) => handleSaveCustomLabel('tab_sql_summary', val)}
+            />
           </button>
         )}
 
@@ -925,9 +1021,19 @@ function StandardReportDetailContent() {
             }`}
           >
             <Award className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>کارنامه عملکرد</span>
+            <InlineEditableText
+              value={reportDef?.viewSettings?.customLabels?.tab_performance?.trim() || 'کارنامه عملکرد'}
+              defaultValue="کارنامه عملکرد"
+              isEditMode={isAdmin && isInlineEditMode}
+              onSave={(val) => handleSaveCustomLabel('tab_performance', val)}
+            />
             <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-200/70 text-amber-950">
-              هوشمند
+              <InlineEditableText
+                value={reportDef?.viewSettings?.customLabels?.tab_performance_badge?.trim() || 'هوشمند'}
+                defaultValue="هوشمند"
+                isEditMode={isAdmin && isInlineEditMode}
+                onSave={(val) => handleSaveCustomLabel('tab_performance_badge', val)}
+              />
             </span>
           </button>
         )}
@@ -944,9 +1050,19 @@ function StandardReportDetailContent() {
             }`}
           >
             <Award className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-            <span>کارنامه سرممیزان</span>
+            <InlineEditableText
+              value={reportDef?.viewSettings?.customLabels?.tab_supervisor_performance?.trim() || 'کارنامه سرممیزان'}
+              defaultValue="کارنامه سرممیزان"
+              isEditMode={isAdmin && isInlineEditMode}
+              onSave={(val) => handleSaveCustomLabel('tab_supervisor_performance', val)}
+            />
             <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-purple-200/70 text-purple-950">
-              سرپرست
+              <InlineEditableText
+                value={reportDef?.viewSettings?.customLabels?.tab_supervisor_performance_badge?.trim() || 'سرپرست'}
+                defaultValue="سرپرست"
+                isEditMode={isAdmin && isInlineEditMode}
+                onSave={(val) => handleSaveCustomLabel('tab_supervisor_performance_badge', val)}
+              />
             </span>
           </button>
         )}
@@ -963,9 +1079,19 @@ function StandardReportDetailContent() {
             }`}
           >
             <TrendingUp className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-            <span>داشبورد KPI</span>
+            <InlineEditableText
+              value={reportDef?.viewSettings?.customLabels?.tab_kpi?.trim() || 'داشبورد KPI'}
+              defaultValue="داشبورد KPI"
+              isEditMode={isAdmin && isInlineEditMode}
+              onSave={(val) => handleSaveCustomLabel('tab_kpi', val)}
+            />
             <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-indigo-200/70 text-indigo-950">
-              مدیریتی
+              <InlineEditableText
+                value={reportDef?.viewSettings?.customLabels?.tab_kpi_badge?.trim() || 'مدیریتی'}
+                defaultValue="مدیریتی"
+                isEditMode={isAdmin && isInlineEditMode}
+                onSave={(val) => handleSaveCustomLabel('tab_kpi_badge', val)}
+              />
             </span>
           </button>
         )}
@@ -1206,6 +1332,24 @@ function StandardReportDetailContent() {
             skeletonLoading={effectiveVisuals.skeletonLoading}
             rowHighlightMode={effectiveVisuals.rowHighlightMode}
             accentDataBarClass={effectiveVisuals.palette.dataBarBg}
+            enableColumnFilters={true}
+            pivotFilters={filters.pivotFilters || []}
+            baseFilters={filters}
+            onPivotFiltersChange={(nextPivotFilters) =>
+              setFilters((prev) => ({
+                ...prev,
+                pivotFilters: nextPivotFilters.length > 0 ? nextPivotFilters : undefined,
+                pageNumber: 1,
+              }))
+            }
+            onDirectSort={(fieldName, descending) =>
+              setFilters((prev) => ({
+                ...prev,
+                sortBy: fieldName,
+                sortDescending: descending,
+                pageNumber: 1,
+              }))
+            }
           />
 
           {/* Official Print Signatures Block (Print Only) */}
@@ -1281,6 +1425,9 @@ function StandardReportDetailContent() {
           reportActorType={reportActorType || undefined}
           srsMetricsConfig={reportDef?.viewSettings?.srsMetricsConfig}
           onViewAuditorCases={handleViewAuditorCases}
+          isInlineEditMode={isAdmin && isInlineEditMode}
+          customLabels={reportDef?.viewSettings?.customLabels}
+          onSaveCustomLabel={handleSaveCustomLabel}
         />
       )}
 
@@ -1291,6 +1438,9 @@ function StandardReportDetailContent() {
           reportActorType="supervisor"
           srsMetricsConfig={reportDef?.viewSettings?.srsMetricsConfig}
           onViewAuditorCases={handleViewSupervisorCases}
+          isInlineEditMode={isAdmin && isInlineEditMode}
+          customLabels={reportDef?.viewSettings?.customLabels}
+          onSaveCustomLabel={handleSaveCustomLabel}
         />
       )}
 

@@ -43,6 +43,7 @@ import type { ReportSrsMetricsConfig } from '@/types/reporting'
 import { AuditorScorecardDrawer } from '@/components/reporting/AuditorScorecardDrawer'
 import { SrsScorecardMatrixModal } from '@/components/reporting/SrsScorecardMatrixModal'
 import { AuditorAvatar } from '@/components/reporting/AuditorAvatar'
+import { InlineEditableText } from '@/components/reporting/InlineEditableText'
 import { PERSIAN_MONTH_NAMES, toPersianDigits } from '@/lib/jalali'
 
 interface ReportAuditorPerformanceTabProps {
@@ -50,6 +51,9 @@ interface ReportAuditorPerformanceTabProps {
   reportActorType?: 'auditor' | 'decree' | 'office' | 'supervisor'
   srsMetricsConfig?: ReportSrsMetricsConfig | null
   onViewAuditorCases?: (auditorName: string) => void
+  isInlineEditMode?: boolean
+  customLabels?: Record<string, string> | null
+  onSaveCustomLabel?: (key: string, nextValue: string) => Promise<void> | void
 }
 
 export function ReportAuditorPerformanceTab({
@@ -57,7 +61,12 @@ export function ReportAuditorPerformanceTab({
   reportActorType,
   srsMetricsConfig,
   onViewAuditorCases,
+  isInlineEditMode = false,
+  customLabels,
+  onSaveCustomLabel,
 }: ReportAuditorPerformanceTabProps) {
+  const labelText = (key: string, fallback: string) => customLabels?.[key]?.trim() || fallback
+  const saveLabel = (key: string) => (nextVal: string) => onSaveCustomLabel?.(key, nextVal)
   const isDecree = reportActorType === 'decree' || (reportCode ? reportCode.toUpperCase().includes('REP_2') : false)
   const isOffice = reportActorType === 'office'
   const isSupervisor = reportActorType === 'supervisor'
@@ -716,13 +725,25 @@ export function ReportAuditorPerformanceTab({
               title={isInsightsExpanded ? 'بستن پنل شاخص‌ها و سکوی افتخار' : 'نمایش کامل شاخص‌ها و سکوی افتخار'}
             >
               <Award className={`w-3.5 h-3.5 ${isInsightsExpanded ? 'text-amber-200' : 'text-amber-600'}`} />
-              <span>
-                {isDecree
-                  ? 'داشبورد شاخص‌های کلیدی و سکوی افتخار مجریان (KPI)'
-                  : isOffice
-                  ? 'داشبورد شاخص‌های کلیدی و سکوی افتخار ادارات مالیاتی (KPI)'
-                  : 'داشبورد شاخص‌های کلیدی و سکوی افتخار حسابرسان (KPI)'}
-              </span>
+              <InlineEditableText
+                value={labelText(
+                  'perf_kpi_banner',
+                  isDecree
+                    ? 'داشبورد شاخص‌های کلیدی و سکوی افتخار مجریان (KPI)'
+                    : isOffice
+                    ? 'داشبورد شاخص‌های کلیدی و سکوی افتخار ادارات مالیاتی (KPI)'
+                    : 'داشبورد شاخص‌های کلیدی و سکوی افتخار حسابرسان (KPI)'
+                )}
+                defaultValue={
+                  isDecree
+                    ? 'داشبورد شاخص‌های کلیدی و سکوی افتخار مجریان (KPI)'
+                    : isOffice
+                    ? 'داشبورد شاخص‌های کلیدی و سکوی افتخار ادارات مالیاتی (KPI)'
+                    : 'داشبورد شاخص‌های کلیدی و سکوی افتخار حسابرسان (KPI)'
+                }
+                isEditMode={isInlineEditMode && Boolean(onSaveCustomLabel)}
+                onSave={saveLabel('perf_kpi_banner')}
+              />
               {isInsightsExpanded ? (
                 <ChevronUp className="w-3.5 h-3.5 mr-0.5" />
               ) : (
@@ -1102,9 +1123,19 @@ export function ReportAuditorPerformanceTab({
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>دستورالعمل مصوب ارزیابی عملکرد (SRS)</span>
+                <InlineEditableText
+                  value={labelText('perf_model_srs', 'دستورالعمل مصوب ارزیابی عملکرد (SRS)')}
+                  defaultValue="دستورالعمل مصوب ارزیابی عملکرد (SRS)"
+                  isEditMode={isInlineEditMode && Boolean(onSaveCustomLabel)}
+                  onSave={saveLabel('perf_model_srs')}
+                />
                 <span className="px-1.5 py-0.2 rounded-md bg-white/20 text-[10px] font-mono">
-                  ماتریس ۸×۷
+                  <InlineEditableText
+                    value={labelText('perf_model_srs_badge', 'ماتریس ۸×۷')}
+                    defaultValue="ماتریس ۸×۷"
+                    isEditMode={isInlineEditMode && Boolean(onSaveCustomLabel)}
+                    onSave={saveLabel('perf_model_srs_badge')}
+                  />
                 </span>
               </button>
 
@@ -1121,17 +1152,45 @@ export function ReportAuditorPerformanceTab({
                 }`}
               >
                 <Sliders className="w-3.5 h-3.5" />
-                <span>الگوی شاخص‌های ترکیبی سنیم</span>
+                <InlineEditableText
+                  value={labelText('perf_model_legacy', 'الگوی شاخص‌های ترکیبی سنیم')}
+                  defaultValue="الگوی شاخص‌های ترکیبی سنیم"
+                  isEditMode={isInlineEditMode && Boolean(onSaveCustomLabel)}
+                  onSave={saveLabel('perf_model_legacy')}
+                />
                 <span className="px-1.5 py-0.2 rounded-md bg-white/20 text-[10px] font-mono">
-                  تراز ۱۰۰
+                  <InlineEditableText
+                    value={labelText('perf_model_legacy_badge', 'تراز ۱۰۰')}
+                    defaultValue="تراز ۱۰۰"
+                    isEditMode={isInlineEditMode && Boolean(onSaveCustomLabel)}
+                    onSave={saveLabel('perf_model_legacy_badge')}
+                  />
                 </span>
               </button>
             </div>
 
             <div className="text-xs text-slate-500 font-medium px-1">
-              {evaluationModel === 'srs'
-                ? 'محاسبه کارنامه امتیازی بر مبنای ۸ شاخص مصوب و ۷ دسته‌بندی موضوعی پرونده‌ها'
-                : 'محاسبه نمره کل بر مبنای اوزان و نسبت‌های ۶ شاخص سنیم'}
+              {evaluationModel === 'srs' ? (
+                <InlineEditableText
+                  value={labelText(
+                    'perf_model_srs_subtitle',
+                    'محاسبه کارنامه امتیازی بر مبنای ۸ شاخص مصوب و ۷ دسته‌بندی موضوعی پرونده‌ها'
+                  )}
+                  defaultValue="محاسبه کارنامه امتیازی بر مبنای ۸ شاخص مصوب و ۷ دسته‌بندی موضوعی پرونده‌ها"
+                  isEditMode={isInlineEditMode && Boolean(onSaveCustomLabel)}
+                  onSave={saveLabel('perf_model_srs_subtitle')}
+                />
+              ) : (
+                <InlineEditableText
+                  value={labelText(
+                    'perf_model_legacy_subtitle',
+                    'محاسبه نمره کل بر مبنای اوزان و نسبت‌های ۶ شاخص سنیم'
+                  )}
+                  defaultValue="محاسبه نمره کل بر مبنای اوزان و نسبت‌های ۶ شاخص سنیم"
+                  isEditMode={isInlineEditMode && Boolean(onSaveCustomLabel)}
+                  onSave={saveLabel('perf_model_legacy_subtitle')}
+                />
+              )}
             </div>
           </div>
         ) : (

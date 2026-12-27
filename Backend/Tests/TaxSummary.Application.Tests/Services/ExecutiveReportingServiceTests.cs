@@ -883,4 +883,27 @@ public class ExecutiveReportingServiceTests
         Assert.Equal("c_tin", result.Value.ViewSettings!.TaxpayerDrilldownConfig!.TinField);
         Assert.Equal("قطعی شده", result.Value.ViewSettings.TaxpayerDrilldownConfig.GroupALabel);
     }
+
+    [Fact]
+    public void SanitizeCustomLabels_KeepsValidKeys_Trims_ClampsLength_AndDropsInvalidOrEmpty()
+    {
+        var input = new Dictionary<string, string>
+        {
+            ["tab_pivot"] = "  ماتریس اکسل  ",
+            ["TAB_KPI_BADGE"] = "ویژه مدیر",
+            ["unknown_injected_key"] = "bad",
+            ["tab_table"] = "   ",
+            ["perf_kpi_banner"] = new string('آ', 220)
+        };
+
+        var sanitized = ExecutiveReportingService.SanitizeCustomLabels(input);
+
+        Assert.NotNull(sanitized);
+        Assert.Equal(3, sanitized!.Count);
+        Assert.Equal("ماتریس اکسل", sanitized["tab_pivot"]);
+        Assert.Equal("ویژه مدیر", sanitized["tab_kpi_badge"]);
+        Assert.Equal(180, sanitized["perf_kpi_banner"].Length);
+        Assert.False(sanitized.ContainsKey("unknown_injected_key"));
+        Assert.False(sanitized.ContainsKey("tab_table"));
+    }
 }

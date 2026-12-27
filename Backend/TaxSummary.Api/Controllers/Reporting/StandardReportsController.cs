@@ -253,6 +253,28 @@ public class StandardReportsController : ReportingControllerBase
     }
 
     /// <summary>
+    /// ویرایش درجا عنوان و توضیحات گزارش (مخصوص مدیر سیستم)
+    /// </summary>
+    [HttpPatch("{code}/metadata")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(ReportDefinitionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ReportDefinitionDto>> UpdateReportMetadata(
+        [FromRoute] string code,
+        [FromBody] UpdateReportMetadataRequestDto request,
+        CancellationToken ct)
+    {
+        if (request == null)
+            return BadRequest(new { error = "داده‌های عنوان و توضیحات نامعتبر است." });
+
+        var result = await _reportingService.UpdateReportMetadataAsync(code, request, ct);
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
     /// تغییر دسته‌بندی و حوزه موضوعی گزارش (انتقال با کشیدن و رها کردن در کاتالوگ - مخصوص مدیر سیستم)
     /// </summary>
     [HttpPatch("{code}/category")]

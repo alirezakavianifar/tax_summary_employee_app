@@ -87,6 +87,12 @@ public class UpdateReportFreshnessSettingsRequestDto
     public bool ClearSnooze { get; set; }
 }
 
+public class UpdateReportMetadataRequestDto
+{
+    public string? Title { get; set; }
+    public string? Description { get; set; }
+}
+
 public class ResolvedReportCapabilitiesDto
 {
     public bool ShowPivotTab { get; set; } = true;
