@@ -1976,6 +1976,8 @@ public class ExecutiveReportingService : IExecutiveReportingService
         "tab_performance_badge",
         "tab_supervisor_performance",
         "tab_supervisor_performance_badge",
+        "tab_office_performance",
+        "tab_office_performance_badge",
         "tab_kpi",
         "tab_kpi_badge",
         "perf_kpi_banner",
@@ -2413,6 +2415,7 @@ public class ExecutiveReportingService : IExecutiveReportingService
             ShowSqlSummaryTab = cleanViewSettings?.ShowSqlSummaryTab ?? (sourceKind == "SqlServer"),
             ShowTaxpayerDrilldownTab = cleanViewSettings?.ShowTaxpayerDrilldownTab ?? false,
             HasSupervisorData = mapper.HasSupervisorData,
+            HasOfficeData = mapper.HasOfficeData,
             ActorType = actorType
         };
     }

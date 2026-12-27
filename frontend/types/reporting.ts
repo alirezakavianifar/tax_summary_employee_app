@@ -165,6 +165,7 @@ export interface ResolvedReportCapabilities {
   showSqlSummaryTab: boolean
   showTaxpayerDrilldownTab: boolean
   hasSupervisorData?: boolean
+  hasOfficeData?: boolean
   actorType?: ReportActorType | null
 }
 

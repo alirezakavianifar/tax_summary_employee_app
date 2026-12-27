@@ -101,6 +101,7 @@ public class ResolvedReportCapabilitiesDto
     public bool ShowSqlSummaryTab { get; set; }
     public bool ShowTaxpayerDrilldownTab { get; set; }
     public bool HasSupervisorData { get; set; }
+    public bool HasOfficeData { get; set; }
 
     /// <summary>
     /// نوع موجودیت ارزیابی‌شده در گزارش: "auditor" | "decree" | "office" | "supervisor" | null

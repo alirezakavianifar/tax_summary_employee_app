@@ -87,7 +87,7 @@ export const auditorMetricsApi = {
   async getAvailablePeriods(params?: {
     reportCode?: string
     officeName?: string
-    groupBy?: 'supervisor'
+    groupBy?: 'supervisor' | 'office'
   }): Promise<AuditPeriodsResponse> {
     const res = await apiClient.get<AuditPeriodsResponse>(`${BASE_URL}/periods`, { params })
     return res.data
@@ -100,7 +100,7 @@ export const auditorMetricsApi = {
     fiscalYear?: number
     officeName?: string
     reportCode?: string
-    groupBy?: 'supervisor'
+    groupBy?: 'supervisor' | 'office'
     shamsiYear?: number
     shamsiMonth?: number
   }): Promise<AuditorScorecard[]> {
@@ -115,7 +115,7 @@ export const auditorMetricsApi = {
     auditorName: string,
     fiscalYear?: number,
     reportCode?: string,
-    groupBy?: 'supervisor',
+    groupBy?: 'supervisor' | 'office',
     shamsiYear?: number,
     shamsiMonth?: number
   ): Promise<Auditor360Profile> {
@@ -157,7 +157,7 @@ export const auditorMetricsApi = {
     fiscalYear?: number
     officeName?: string
     reportCode?: string
-    groupBy?: 'supervisor'
+    groupBy?: 'supervisor' | 'office'
     shamsiYear?: number
     shamsiMonth?: number
   }): Promise<SrsEmployeeScorecard[]> {
@@ -172,7 +172,7 @@ export const auditorMetricsApi = {
     auditorName: string,
     fiscalYear?: number,
     reportCode?: string,
-    groupBy?: 'supervisor',
+    groupBy?: 'supervisor' | 'office',
     shamsiYear?: number,
     shamsiMonth?: number
   ): Promise<SrsEmployeeScorecard> {
@@ -224,7 +224,7 @@ export const auditorMetricsApi = {
     fiscalYear?: number
     officeName?: string
     reportCode?: string
-    groupBy?: 'supervisor'
+    groupBy?: 'supervisor' | 'office'
     shamsiYear?: number
     shamsiMonth?: number
   }): Promise<void> {
@@ -233,7 +233,12 @@ export const auditorMetricsApi = {
       responseType: 'blob',
       timeout: 180000, // 3 minutes timeout for large verification workbooks
     })
-    const prefix = params?.groupBy === 'supervisor' ? 'Supervisor_SRS_Verification' : 'Auditor_SRS_Verification'
+    const prefix =
+      params?.groupBy === 'supervisor'
+        ? 'Supervisor_SRS_Verification'
+        : params?.groupBy === 'office'
+        ? 'Office_SRS_Verification'
+        : 'Auditor_SRS_Verification'
     const periodSuffix =
       params?.shamsiYear && params?.shamsiMonth
         ? `_${params.shamsiYear}_${String(params.shamsiMonth).padStart(2, '0')}`

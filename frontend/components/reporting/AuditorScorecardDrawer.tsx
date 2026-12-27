@@ -66,7 +66,7 @@ export function AuditorScorecardDrawer({
         auditorName,
         fiscalYear,
         reportCode,
-        isSupervisor ? 'supervisor' : undefined,
+        isSupervisor ? 'supervisor' : isOffice ? 'office' : undefined,
         shamsiYear,
         shamsiMonth
       )
@@ -94,7 +94,7 @@ export function AuditorScorecardDrawer({
     return () => {
       isMounted = false
     }
-  }, [auditorName, fiscalYear, reportCode, isDecree, isSupervisor, shamsiYear, shamsiMonth])
+  }, [auditorName, fiscalYear, reportCode, isDecree, isOffice, isSupervisor, shamsiYear, shamsiMonth])
 
   if (!auditorName) return null
 

@@ -723,5 +723,64 @@ public class AuditorPerformanceServiceTests
         Assert.False(AuditorPerformanceService.IsAssessmentMonthIndicator("TaxAdjustment"));
         Assert.False(AuditorPerformanceService.IsAssessmentMonthIndicator("FinalizationSpeed"));
     }
+
+    [Fact]
+    public void ResolveCapabilities_WithAuditorAndOfficeColumns_SetsHasOfficeDataTrueAndKeepsAuditorActorType()
+    {
+        var cfg = new CustomDatasetConfigJsonDto
+        {
+            SourceType = "Excel",
+            Columns = new List<CustomDatasetColumnDto>
+            {
+                new() { FieldName = "c_01", OriginalHeader = "نام حسابرس", PersianLabel = "نام حسابرس" },
+                new() { FieldName = "c_02", OriginalHeader = "نام اداره سنیم", PersianLabel = "نام اداره سنیم" }
+            }
+        };
+
+        var report = TaxSummary.Domain.Entities.ReportDefinition.Create(
+            "REP_SQL_OFF",
+            "گزارش تست اداره",
+            "توضیح",
+            TaxSummary.Domain.Enums.ReportDomainSource.TaxAudit,
+            TaxSummary.Domain.Enums.ReportCategory.Operational,
+            TaxSummary.Domain.Enums.ReportType.Tabular,
+            System.Text.Json.JsonSerializer.Serialize(cfg));
+
+        var caps = ExecutiveReportingService.ResolveCapabilities(report, "Excel", report.ConfigurationJson, null);
+
+        Assert.True(caps.HasOfficeData);
+        Assert.Equal("auditor", caps.ActorType);
+    }
+
+    [Fact]
+    public void MapRowToAuditorCaseRecord_OfficeMode_UsesOfficeAsActorAndClearsNationalId()
+    {
+        var columns = new List<CustomDatasetColumnDto>
+        {
+            new() { FieldName = "auditor", OriginalHeader = "نام حسابرس" },
+            new() { FieldName = "auditor_nid", OriginalHeader = "کد ملی حسابرس" },
+            new() { FieldName = "office", OriginalHeader = "نام اداره سنیم" }
+        };
+
+        var mapper = SemanticAuditFieldMapper.FromColumns(columns);
+        var row = new Dictionary<string, object?>
+        {
+            ["auditor"] = "غلامرضا محمدی",
+            ["auditor_nid"] = "1882256212",
+            ["office"] = "۱۶۰۹ اهواز"
+        };
+
+        var rec = AuditorPerformanceService.MapRowToAuditorCaseRecord(
+            field => row.TryGetValue(field, out var v) ? v : null,
+            mapper,
+            mapper.OfficeNameField!,
+            isOfficeMode: true,
+            isSupervisorMode: false);
+
+        Assert.NotNull(rec);
+        Assert.Equal("۱۶۰۹ اهواز", rec!.AuditorName);
+        Assert.Equal("۱۶۰۹ اهواز", rec.FinalOfficeName);
+        Assert.Null(rec.AuditorNationalId);
+    }
 }
 

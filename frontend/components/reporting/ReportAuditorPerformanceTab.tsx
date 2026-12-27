@@ -70,7 +70,11 @@ export function ReportAuditorPerformanceTab({
   const isDecree = reportActorType === 'decree' || (reportCode ? reportCode.toUpperCase().includes('REP_2') : false)
   const isOffice = reportActorType === 'office'
   const isSupervisor = reportActorType === 'supervisor'
-  const groupByParam = isSupervisor ? ('supervisor' as const) : undefined
+  const groupByParam = isSupervisor
+    ? ('supervisor' as const)
+    : isOffice
+    ? ('office' as const)
+    : undefined
   const entitySingular = isSupervisor ? 'سرممیز' : isDecree ? 'مجری قرار' : isOffice ? 'اداره مالیاتی' : 'حسابرس'
   const entityPlural = isSupervisor ? 'سرممیزان' : isDecree ? 'مجریان قرار' : isOffice ? 'ادارات مالیاتی' : 'حسابرسان'
   const entityUnit = isOffice ? 'اداره' : 'نفر'

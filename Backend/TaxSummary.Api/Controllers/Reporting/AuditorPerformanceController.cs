@@ -363,7 +363,9 @@ public class AuditorPerformanceController : ReportingControllerBase
 
         var prefix = string.Equals(groupBy, "supervisor", StringComparison.OrdinalIgnoreCase)
             ? "Supervisor_SRS_Verification"
-            : "Auditor_SRS_Verification";
+            : string.Equals(groupBy, "office", StringComparison.OrdinalIgnoreCase)
+                ? "Office_SRS_Verification"
+                : "Auditor_SRS_Verification";
         var periodSuffix = shamsiYear.HasValue && shamsiMonth.HasValue
             ? $"_{shamsiYear.Value:0000}_{shamsiMonth.Value:00}"
             : shamsiYear.HasValue

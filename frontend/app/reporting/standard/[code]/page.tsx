@@ -73,6 +73,7 @@ function StandardReportDetailContent() {
     | 'pivot'
     | 'performance'
     | 'supervisor_performance'
+    | 'office_performance'
     | 'kpi'
     | 'sql_summary'
     | 'taxpayer_drilldown'
@@ -94,7 +95,7 @@ function StandardReportDetailContent() {
   const [isPivotFullscreen, setIsPivotFullscreen] = useState(initialFullscreen && initialView === 'pivot')
   const [isDrilldownFullscreen, setIsDrilldownFullscreen] = useState(initialFullscreen && initialView === 'taxpayer_drilldown')
   const [activeView, setActiveView] = useState<
-    'table' | 'pivot' | 'performance' | 'supervisor_performance' | 'kpi' | 'sql_summary' | 'taxpayer_drilldown'
+    'table' | 'pivot' | 'performance' | 'supervisor_performance' | 'office_performance' | 'kpi' | 'sql_summary' | 'taxpayer_drilldown'
   >(initialView || 'table')
   const [savedPresets, setSavedPresets] = useState<SavedReportPreset[]>([])
   const [initialPivotPresetConfig, setInitialPivotPresetConfig] = useState<PivotQueryRequest | null>(null)
@@ -154,6 +155,8 @@ function StandardReportDetailContent() {
   const showPivotTab = reportDef?.resolvedCapabilities?.showPivotTab ?? true
   const showPerformanceTab = reportDef?.resolvedCapabilities?.showPerformanceTab ?? false
   const hasSupervisorData = reportDef?.resolvedCapabilities?.hasSupervisorData ?? false
+  const hasOfficeData = reportDef?.resolvedCapabilities?.hasOfficeData ?? false
+  const showOfficePerformanceTab = hasOfficeData && reportActorType !== 'office'
   const showExecutiveKpiTab = reportDef?.resolvedCapabilities?.showExecutiveKpiTab ?? false
   const showSqlSummaryTab = reportDef?.resolvedCapabilities?.showSqlSummaryTab ?? isSqlServer
   const showTaxpayerDrilldownTab = reportDef?.resolvedCapabilities?.showTaxpayerDrilldownTab ?? false
@@ -164,6 +167,7 @@ function StandardReportDetailContent() {
     if (activeView === 'pivot' && !caps.showPivotTab) setActiveView('table')
     else if (activeView === 'performance' && !caps.showPerformanceTab) setActiveView('table')
     else if (activeView === 'supervisor_performance' && !caps.hasSupervisorData) setActiveView('table')
+    else if (activeView === 'office_performance' && !(caps.hasOfficeData && caps.actorType !== 'office')) setActiveView('table')
     else if (activeView === 'kpi' && !caps.showExecutiveKpiTab) setActiveView('table')
     else if (activeView === 'sql_summary' && !caps.showSqlSummaryTab) setActiveView('table')
     else if (activeView === 'taxpayer_drilldown' && !caps.showTaxpayerDrilldownTab) setActiveView('table')
@@ -381,6 +385,16 @@ function StandardReportDetailContent() {
         pageNumber: 1,
       }))
     }
+  }
+
+  const handleViewOfficeCases = (officeName: string) => {
+    setActiveView('table')
+    setFilters((prev) => ({
+      ...prev,
+      department: officeName,
+      auditorName: undefined,
+      pageNumber: 1,
+    }))
   }
 
   const handleClearAuditorFilter = () => {
@@ -1067,6 +1081,35 @@ function StandardReportDetailContent() {
           </button>
         )}
 
+        {showOfficePerformanceTab && (
+          <button
+            type="button"
+            onClick={() => setActiveView('office_performance')}
+            title="ارزیابی عملکرد و کارنامه ادارات مالیاتی"
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeView === 'office_performance'
+                ? 'bg-teal-600 text-white shadow-xs'
+                : 'bg-teal-50 text-teal-900 hover:bg-teal-100 border border-teal-200'
+            }`}
+          >
+            <Building2 className={`w-3.5 h-3.5 shrink-0 ${activeView === 'office_performance' ? 'text-teal-100' : 'text-teal-500'}`} />
+            <InlineEditableText
+              value={reportDef?.viewSettings?.customLabels?.tab_office_performance?.trim() || 'کارنامه ادارات'}
+              defaultValue="کارنامه ادارات"
+              isEditMode={isAdmin && isInlineEditMode}
+              onSave={(val) => handleSaveCustomLabel('tab_office_performance', val)}
+            />
+            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-teal-200/70 text-teal-950">
+              <InlineEditableText
+                value={reportDef?.viewSettings?.customLabels?.tab_office_performance_badge?.trim() || 'اداره'}
+                defaultValue="اداره"
+                isEditMode={isAdmin && isInlineEditMode}
+                onSave={(val) => handleSaveCustomLabel('tab_office_performance_badge', val)}
+              />
+            </span>
+          </button>
+        )}
+
         {showExecutiveKpiTab && (
           <button
             type="button"
@@ -1438,6 +1481,19 @@ function StandardReportDetailContent() {
           reportActorType="supervisor"
           srsMetricsConfig={reportDef?.viewSettings?.srsMetricsConfig}
           onViewAuditorCases={handleViewSupervisorCases}
+          isInlineEditMode={isAdmin && isInlineEditMode}
+          customLabels={reportDef?.viewSettings?.customLabels}
+          onSaveCustomLabel={handleSaveCustomLabel}
+        />
+      )}
+
+      {/* Tab 2c: Tax Office (اداره) Performance & Scorecards View */}
+      {activeView === 'office_performance' && showOfficePerformanceTab && (
+        <ReportAuditorPerformanceTab
+          reportCode={code}
+          reportActorType="office"
+          srsMetricsConfig={reportDef?.viewSettings?.srsMetricsConfig}
+          onViewAuditorCases={handleViewOfficeCases}
           isInlineEditMode={isAdmin && isInlineEditMode}
           customLabels={reportDef?.viewSettings?.customLabels}
           onSaveCustomLabel={handleSaveCustomLabel}

@@ -324,6 +324,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         string? groupBy = null)
     {
         var isSupervisorMode = string.Equals(groupBy, "supervisor", StringComparison.OrdinalIgnoreCase);
+        var isOfficeGroupBy = string.Equals(groupBy, "office", StringComparison.OrdinalIgnoreCase);
 
         // 1. If no report code or SYSTEM, query standard database
         if (string.IsNullOrWhiteSpace(reportCode) || reportCode.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase))
@@ -331,7 +332,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
             if (isSupervisorMode)
                 return Result.Failure<List<AuditorCaseRecord>>("در پایگاه داده اصلی سنیم ستون نام سرممیز وجود ندارد.");
 
-            return await LoadFromSanimAuditDbAsync(fiscalYear, officeName, isOfficeMode: false, ct);
+            return await LoadFromSanimAuditDbAsync(fiscalYear, officeName, isOfficeMode: isOfficeGroupBy, ct);
         }
 
         // 2. Load ReportDefinition and determine actor evaluation mode
@@ -342,7 +343,7 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         var sourceKind = ExecutiveReportingService.DetermineSourceKind(report);
         var viewSettings = ExecutiveReportingService.ParseViewSettingsFromJson(report.ConfigurationJson);
         var capabilities = ExecutiveReportingService.ResolveCapabilities(report, sourceKind, report.ConfigurationJson, viewSettings);
-        var isOfficeMode = !isSupervisorMode && string.Equals(capabilities.ActorType, "office", StringComparison.OrdinalIgnoreCase);
+        var isOfficeMode = !isSupervisorMode && (isOfficeGroupBy || string.Equals(capabilities.ActorType, "office", StringComparison.OrdinalIgnoreCase));
 
         if (report.Code.Equals("REP_SANIM_AUDIT_ASSESSMENT", StringComparison.OrdinalIgnoreCase))
         {
