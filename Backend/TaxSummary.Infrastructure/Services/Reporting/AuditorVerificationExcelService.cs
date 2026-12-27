@@ -49,7 +49,9 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
         string? officeName,
         string? reportCode,
         CancellationToken ct = default,
-        string? groupBy = null)
+        string? groupBy = null,
+        int? shamsiYear = null,
+        int? shamsiMonth = null)
     {
         try
         {
@@ -72,7 +74,18 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
                     ? $"گزارش با کد {reportCode} (گروه‌بندی بر اساس سرممیز)"
                     : $"گزارش اکسل با کد {reportCode}";
 
-            var bytes = BuildVerificationWorkbook(rawCases, rulesResult.Value, sourceTitle);
+            if (JalaliMonthFilterHelper.HasPeriodFilter(shamsiYear, shamsiMonth))
+            {
+                var periodCases = rawCases
+                    .Where(c =>
+                        JalaliMonthFilterHelper.MatchesPeriod(c.AssessmentNoticeDateJalali, shamsiYear, shamsiMonth) ||
+                        JalaliMonthFilterHelper.MatchesPeriod(c.FinalNoticeDateJalali, shamsiYear, shamsiMonth))
+                    .ToList();
+                if (!periodCases.Any())
+                    return Result.Failure<byte[]>($"هیچ پرونده‌ای در دوره «{JalaliMonthFilterHelper.FormatPeriodLabelFa(shamsiYear, shamsiMonth)}» یافت نشد.");
+            }
+
+            var bytes = BuildVerificationWorkbook(rawCases, rulesResult.Value, sourceTitle, shamsiYear, shamsiMonth);
             return Result.Success(bytes);
         }
         catch (Exception ex)
@@ -186,9 +199,13 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
     private byte[] BuildVerificationWorkbook(
         List<AuditorCaseRecord> cases,
         SrsRuleSetConfigDto rules,
-        string sourceTitle)
+        string sourceTitle,
+        int? shamsiYear = null,
+        int? shamsiMonth = null)
     {
         using var package = new ExcelPackage();
+        bool hasPeriodFilter = JalaliMonthFilterHelper.HasPeriodFilter(shamsiYear, shamsiMonth);
+        string periodLabelFa = JalaliMonthFilterHelper.FormatPeriodLabelFa(shamsiYear, shamsiMonth);
 
         // 1. Prepare Category Mapping & Tags
         var allowedTags = (rules.MajorCasesTag ?? "300Parvande, 100Parvande")
@@ -229,12 +246,20 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
         int rowIdx = 1;
         foreach (var c in cases)
         {
+            bool inAssessmentMonth = !hasPeriodFilter || JalaliMonthFilterHelper.MatchesPeriod(c.AssessmentNoticeDateJalali, shamsiYear, shamsiMonth);
+            bool inFinalMonth = !hasPeriodFilter || JalaliMonthFilterHelper.MatchesPeriod(c.FinalNoticeDateJalali, shamsiYear, shamsiMonth);
+            if (hasPeriodFilter && !inAssessmentMonth && !inFinalMonth)
+                continue;
+
             string catCode = AuditorPerformanceService.ClassifyTaxCase(c, top300Tins, allowedTags);
             string catTitle = categoryMap.ContainsKey(catCode) ? categoryMap[catCode] : catCode;
 
-            // Indicator Flags (reuse canonical AuditorPerformanceService predicates)
-            bool isIssued = AuditorPerformanceService.IsCaseIssued(c);
-            bool isFinal = AuditorPerformanceService.IsCaseFinalized(c);
+            // Indicator Flags (reuse canonical AuditorPerformanceService predicates + Iranian event-month attribution)
+            // Assessment Issuance Date (تاریخ صدور تشخیص): FR-01, FR-05, FR-07
+            // Final Assessment Issuance Date (تاریخ صدور قطعی): FR-02, FR-03, FR-04, FR-06, FR-08
+            bool isIssued = inAssessmentMonth && AuditorPerformanceService.IsCaseIssued(c);
+            bool isFinal = inFinalMonth && AuditorPerformanceService.IsCaseFinalized(c);
+            bool isFinalForGrowth = AuditorPerformanceService.IsCaseFinalized(c);
 
             bool isAccepted = isFinal && (
                 (c.FinalizationSource != null && (c.FinalizationSource.Contains("اصلاح") || c.FinalizationSource.Contains("تمکین") || c.FinalizationSource.Contains("حسابرسی سازمان"))) ||
@@ -248,7 +273,7 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
             bool isLegal = catCode.StartsWith("Corporate") || catCode.StartsWith("Vat300") || catCode.StartsWith("VatLegal");
             decimal growthThreshold = isLegal ? rules.GrowthThresholdLegalEntity : rules.GrowthThresholdIndividual;
             bool isGrowthQualified = false;
-            if (isFinal)
+            if (inAssessmentMonth && isFinalForGrowth)
             {
                 if (c.DeclaredTaxAmount < 0)
                     isGrowthQualified = false;
@@ -272,7 +297,7 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
             int allowedIssuance = rules.AllowedDays.ContainsKey(catCode) ? rules.AllowedDays[catCode].IssuanceAllowedDays : 45;
             int allowedFinal = rules.AllowedDays.ContainsKey(catCode) ? rules.AllowedDays[catCode].FinalizationAllowedDays : 45;
 
-            double? validIssuanceDays = AuditorPerformanceService.GetValidIssuanceDays(c);
+            double? validIssuanceDays = inAssessmentMonth ? AuditorPerformanceService.GetValidIssuanceDays(c) : null;
             double issuanceDelay = 0;
             if (validIssuanceDays.HasValue && validIssuanceDays.Value > allowedIssuance)
             {
@@ -286,7 +311,7 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
                 }
             }
 
-            double? validFinalDays = AuditorPerformanceService.GetValidFinalizationDays(c);
+            double? validFinalDays = inFinalMonth ? AuditorPerformanceService.GetValidFinalizationDays(c) : null;
             double finalDelay = 0;
             if (validFinalDays.HasValue && validFinalDays.Value > allowedFinal)
             {
@@ -306,6 +331,8 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
                 Case = c,
                 CategoryCode = catCode,
                 CategoryTitle = catTitle,
+                InAssessmentMonth = inAssessmentMonth,
+                InFinalMonth = inFinalMonth,
                 Fr01Issued = isIssued ? 1 : 0,
                 Fr02Finalized = isFinal ? 1 : 0,
                 Fr03Accepted = isAccepted ? 1 : 0,
@@ -343,7 +370,7 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
 
         // Subtitle
         wsRaw.Cells["A2:AD2"].Merge = true;
-        wsRaw.Cells["A2"].Value = $"منبع داده: {sourceTitle} | تعداد کل سوابق رسیدگی: {evaluatedRows.Count:N0} فقره | تعداد کل حسابرسان: {auditorGroups.Count:N0} نفر";
+        wsRaw.Cells["A2"].Value = $"منبع داده: {sourceTitle} | دوره ارزیابی: {periodLabelFa} | تعداد کل سوابق: {evaluatedRows.Count:N0} فقره | تعداد کل حسابرسان: {auditorGroups.Count:N0} نفر";
         wsRaw.Cells["A2"].Style.Font.Size = 9;
         wsRaw.Cells["A2"].Style.Font.Color.SetColor(Color.FromArgb(100, 116, 139));
         wsRaw.Cells["A2"].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
@@ -406,10 +433,10 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
             wsRaw.Cells[r, 17].Value = c.FinalNoticeDateJalali ?? string.Empty;
             wsRaw.Cells[r, 18].Value = c.CurrentStatus ?? c.AuditStatus ?? string.Empty;
             wsRaw.Cells[r, 19].Value = c.FinalizationSource ?? string.Empty;
-            var validIss = AuditorPerformanceService.GetValidIssuanceDays(c);
-            var validFinal = AuditorPerformanceService.GetValidFinalizationDays(c);
+            var validIss = item.InAssessmentMonth ? AuditorPerformanceService.GetValidIssuanceDays(c) : null;
+            var validFinal = item.InFinalMonth ? AuditorPerformanceService.GetValidFinalizationDays(c) : null;
             wsRaw.Cells[r, 20].Value = validIss.HasValue ? (object)validIss.Value : null;
-            wsRaw.Cells[r, 21].Value = (AuditorPerformanceService.IsCaseFinalized(c) && c.DaysNoticeToFinal.HasValue && c.DaysNoticeToFinal.Value >= 0)
+            wsRaw.Cells[r, 21].Value = (item.InFinalMonth && AuditorPerformanceService.IsCaseFinalized(c) && c.DaysNoticeToFinal.HasValue && c.DaysNoticeToFinal.Value >= 0)
                 ? (object)c.DaysNoticeToFinal.Value
                 : null;
             wsRaw.Cells[r, 22].Value = validFinal.HasValue ? (object)validFinal.Value : null;
@@ -461,7 +488,7 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
 
         // Title Header
         wsRank.Cells["A1:T1"].Merge = true;
-        wsRank.Cells["A1"].Value = "رتبه‌بندی و کارنامه امتیازی حسابرسان بر اساس دستورالعمل مصوب ارزیابی عملکرد (SRS v1.0)";
+        wsRank.Cells["A1"].Value = $"رتبه‌بندی و کارنامه امتیازی حسابرسان بر اساس دستورالعمل مصوب ارزیابی عملکرد (SRS v1.0) — دوره: {periodLabelFa}";
         wsRank.Cells["A1"].Style.Font.Bold = true;
         wsRank.Cells["A1"].Style.Font.Size = 13;
         wsRank.Cells["A1"].Style.Font.Color.SetColor(Color.White);
@@ -470,6 +497,14 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
         wsRank.Cells["A1"].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
         wsRank.Cells["A1"].Style.VerticalAlignment = ExcelVerticalAlignment.Center;
         wsRank.Row(1).Height = 28;
+
+        // Date basis footnote on Row 2
+        wsRank.Cells["A2:T2"].Merge = true;
+        wsRank.Cells["A2"].Value = "مبنای ماه شمسی: تاریخ صدور تشخیص (FR-01، FR-05، FR-07) | تاریخ صدور قطعی (FR-02، FR-03، FR-04، FR-06، FR-08)";
+        wsRank.Cells["A2"].Style.Font.Size = 8.5f;
+        wsRank.Cells["A2"].Style.Font.Color.SetColor(Color.FromArgb(71, 85, 105));
+        wsRank.Cells["A2"].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+        wsRank.Row(2).Height = 16;
 
         // Parameter Matrix Banner at Row 3
         wsRank.Cells["A3:I3"].Merge = true;
@@ -640,8 +675,8 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
                 if (r.Fr04Article238 == 1 && weightsFr04.TryGetValue(cat, out var w04)) stats.Fr04Score += w04;
                 if (r.Fr05Growth == 1 && weightsFr05.TryGetValue(cat, out var w05)) stats.Fr05Score += w05;
                 if (r.Fr06Reduction == 1 && weightsFr06.TryGetValue(cat, out var w06)) stats.Fr06Penalty += Math.Abs(w06);
-                if (AuditorPerformanceService.GetValidIssuanceDays(r.Case).HasValue && weightsFr07.TryGetValue(cat, out var w07)) stats.Fr07PositiveScore += w07;
-                if (AuditorPerformanceService.GetValidFinalizationDays(r.Case).HasValue && weightsFr08.TryGetValue(cat, out var w08)) stats.Fr08PositiveScore += w08;
+                if (r.InAssessmentMonth && AuditorPerformanceService.GetValidIssuanceDays(r.Case).HasValue && weightsFr07.TryGetValue(cat, out var w07)) stats.Fr07PositiveScore += w07;
+                if (r.InFinalMonth && AuditorPerformanceService.GetValidFinalizationDays(r.Case).HasValue && weightsFr08.TryGetValue(cat, out var w08)) stats.Fr08PositiveScore += w08;
 
                 stats.Delay07Penalty += (decimal)r.Fr07DelayDays * rules.DailyDelayPenalty;
                 stats.Delay08Penalty += (decimal)r.Fr08DelayDays * rules.DailyDelayPenalty;
@@ -879,6 +914,8 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
         public AuditorCaseRecord Case { get; set; } = null!;
         public string CategoryCode { get; set; } = string.Empty;
         public string CategoryTitle { get; set; } = string.Empty;
+        public bool InAssessmentMonth { get; set; } = true;
+        public bool InFinalMonth { get; set; } = true;
         public int Fr01Issued { get; set; }
         public int Fr02Finalized { get; set; }
         public int Fr03Accepted { get; set; }

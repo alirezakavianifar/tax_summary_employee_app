@@ -656,5 +656,72 @@ public class AuditorPerformanceServiceTests
 
         Assert.True(caps.HasSupervisorData);
     }
+
+    [Theory]
+    [InlineData("1405-02-13", 1405, 2)]
+    [InlineData("1405/03/26", 1405, 3)]
+    [InlineData("۱۴۰۵/۰۷/۰۹", 1405, 7)]
+    [InlineData("1404-12-29 14:30:00", 1404, 12)]
+    [InlineData("2026-05-03", 1405, 2)]
+    public void JalaliMonthFilterHelper_TryParseJalaliYearMonth_HandlesFormatsAndGregorian(string raw, int expectedYear, int expectedMonth)
+    {
+        var ok = JalaliMonthFilterHelper.TryParseJalaliYearMonth(raw, out int y, out int m);
+
+        Assert.True(ok);
+        Assert.Equal(expectedYear, y);
+        Assert.Equal(expectedMonth, m);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("invalid-date")]
+    public void JalaliMonthFilterHelper_TryParseJalaliYearMonth_RejectsInvalidInputs(string? raw)
+    {
+        Assert.False(JalaliMonthFilterHelper.TryParseJalaliYearMonth(raw, out _, out _));
+        Assert.False(JalaliMonthFilterHelper.MatchesPeriod(raw, 1405, 2));
+        Assert.True(JalaliMonthFilterHelper.MatchesPeriod(raw, null, null));
+    }
+
+    [Fact]
+    public void JalaliMonthFilterHelper_GetMonthDateRange_HandlesLeapAndNonLeapEsfand()
+    {
+        Assert.Equal(("1403/12/01", "1403/12/30"), JalaliMonthFilterHelper.GetMonthDateRange(1403, 12));
+        Assert.Equal(("1404/12/01", "1404/12/29"), JalaliMonthFilterHelper.GetMonthDateRange(1404, 12));
+        Assert.Equal(("1405/02/01", "1405/02/31"), JalaliMonthFilterHelper.GetMonthDateRange(1405, 2));
+        Assert.Equal("اردیبهشت ۱۴۰۵", JalaliMonthFilterHelper.FormatPeriodLabelFa(1405, 2));
+    }
+
+    [Fact]
+    public void SemanticAuditFieldMapper_PrefersIssuanceDateOverServedDate_RegardlessOfColumnOrder()
+    {
+        var columns = new List<CustomDatasetColumnDto>
+        {
+            new() { FieldName = "c_served_notice", OriginalHeader = "تاریخ ابلاغ برگ تشخیص" },
+            new() { FieldName = "c_issue_notice", OriginalHeader = "تاریخ صدور برگ تشخیص" },
+            new() { FieldName = "c_served_final", OriginalHeader = "تاریخ ابلاغ قطعی" },
+            new() { FieldName = "c_issue_final", OriginalHeader = "تاریخ صدور قطعی" },
+        };
+
+        var mapper = SemanticAuditFieldMapper.FromColumns(columns);
+
+        Assert.Equal("c_issue_notice", mapper.NoticeDateField);
+        Assert.Equal("c_issue_final", mapper.FinalNoticeDateField);
+    }
+
+    [Fact]
+    public void IsAssessmentMonthIndicator_MatchesAuthoritativeMonthlyMapping()
+    {
+        Assert.True(AuditorPerformanceService.IsAssessmentMonthIndicator("AssessmentsIssued"));
+        Assert.True(AuditorPerformanceService.IsAssessmentMonthIndicator("AssessmentGrowth"));
+        Assert.True(AuditorPerformanceService.IsAssessmentMonthIndicator("IssuanceSpeed"));
+
+        Assert.False(AuditorPerformanceService.IsAssessmentMonthIndicator("FinalizedAssessments"));
+        Assert.False(AuditorPerformanceService.IsAssessmentMonthIndicator("TaxpayerAcceptance"));
+        Assert.False(AuditorPerformanceService.IsAssessmentMonthIndicator("Article238Agreements"));
+        Assert.False(AuditorPerformanceService.IsAssessmentMonthIndicator("TaxAdjustment"));
+        Assert.False(AuditorPerformanceService.IsAssessmentMonthIndicator("FinalizationSpeed"));
+    }
 }
 

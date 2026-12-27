@@ -42,6 +42,10 @@ Execute proactively without asking extra confirmation when the user explicitly s
   ```
   Outputs `deployment_update.zip` (app binaries + Next.js standalone build only; excludes runtimes, `taxsummary.db`, and uploads). When built, report `deployment_update.zip` with deployment steps (`Extract next to deployment folder -> Run APPLY_UPDATE.bat -> Run START_ALL.bat`). (Do **not** pass `-Quiet`, as it currently triggers a PowerShell 5.1/npm parsing error: `Unknown command: "pm"`.)
 
+## Local Offline LLM (Ollama)
+
+When building, configuring, or testing local LLM features against Ollama (`qwen3:14b` at `http://127.0.0.1:11434`, stored in `E:\Ollama\Models`), read `.agents/skills/tax-ollama-llm/SKILL.md` first (and `llm_integration_analysis.md` for module blueprints). Never call Ollama directly from `frontend/` browser code, never replace deterministic calculation engines, and never bundle Ollama or model blobs into `deployment_update.zip`.
+
 ## Language Policy
 
 **Always respond in English.** Regardless of the language used in prompts or queries, all explanations, responses, and communications must be written in English.

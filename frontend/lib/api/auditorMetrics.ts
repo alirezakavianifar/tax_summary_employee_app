@@ -11,6 +11,8 @@ import {
   SrsRuleSetConfig,
   SaveSrsRuleConfigRequest,
   SrsEmployeeScorecard,
+  AvailableAuditPeriod,
+  AuditPeriodsResponse,
   ImportantCasesInspectionResult,
   ImportantCasesUploadResult,
 } from '@/types/srsAuditorMetrics'
@@ -80,6 +82,18 @@ export const auditorMetricsApi = {
   },
 
   /**
+   * دریافت فهرست سال‌ها و ماه‌های شمسی دارای پرونده جهت ارزیابی ماهانه
+   */
+  async getAvailablePeriods(params?: {
+    reportCode?: string
+    officeName?: string
+    groupBy?: 'supervisor'
+  }): Promise<AuditPeriodsResponse> {
+    const res = await apiClient.get<AuditPeriodsResponse>(`${BASE_URL}/periods`, { params })
+    return res.data
+  },
+
+  /**
    * دریافت ارزیابی و رتبه‌بندی عملکرد تمامی حسابرسان
    */
   async evaluateAuditors(params?: {
@@ -87,6 +101,8 @@ export const auditorMetricsApi = {
     officeName?: string
     reportCode?: string
     groupBy?: 'supervisor'
+    shamsiYear?: number
+    shamsiMonth?: number
   }): Promise<AuditorScorecard[]> {
     const res = await apiClient.get<AuditorScorecard[]>(`${BASE_URL}/evaluation`, { params })
     return res.data
@@ -99,11 +115,13 @@ export const auditorMetricsApi = {
     auditorName: string,
     fiscalYear?: number,
     reportCode?: string,
-    groupBy?: 'supervisor'
+    groupBy?: 'supervisor',
+    shamsiYear?: number,
+    shamsiMonth?: number
   ): Promise<Auditor360Profile> {
     const res = await apiClient.get<Auditor360Profile>(
       `${BASE_URL}/profile/${encodeURIComponent(auditorName)}`,
-      { params: { fiscalYear, reportCode, groupBy } }
+      { params: { fiscalYear, reportCode, groupBy, shamsiYear, shamsiMonth } }
     )
     return res.data
   },
@@ -140,6 +158,8 @@ export const auditorMetricsApi = {
     officeName?: string
     reportCode?: string
     groupBy?: 'supervisor'
+    shamsiYear?: number
+    shamsiMonth?: number
   }): Promise<SrsEmployeeScorecard[]> {
     const res = await apiClient.get<SrsEmployeeScorecard[]>(`${BASE_URL}/srs/evaluation`, { params })
     return res.data
@@ -152,11 +172,13 @@ export const auditorMetricsApi = {
     auditorName: string,
     fiscalYear?: number,
     reportCode?: string,
-    groupBy?: 'supervisor'
+    groupBy?: 'supervisor',
+    shamsiYear?: number,
+    shamsiMonth?: number
   ): Promise<SrsEmployeeScorecard> {
     const res = await apiClient.get<SrsEmployeeScorecard>(
       `${BASE_URL}/srs/scorecard/${encodeURIComponent(auditorName)}`,
-      { params: { fiscalYear, reportCode, groupBy } }
+      { params: { fiscalYear, reportCode, groupBy, shamsiYear, shamsiMonth } }
     )
     return res.data
   },
@@ -203,6 +225,8 @@ export const auditorMetricsApi = {
     officeName?: string
     reportCode?: string
     groupBy?: 'supervisor'
+    shamsiYear?: number
+    shamsiMonth?: number
   }): Promise<void> {
     const res = await apiClient.get(`${BASE_URL}/srs/export-verification-excel`, {
       params,
@@ -210,7 +234,15 @@ export const auditorMetricsApi = {
       timeout: 180000, // 3 minutes timeout for large verification workbooks
     })
     const prefix = params?.groupBy === 'supervisor' ? 'Supervisor_SRS_Verification' : 'Auditor_SRS_Verification'
-    const fileName = `${prefix}_${Date.now()}.xlsx`
+    const periodSuffix =
+      params?.shamsiYear && params?.shamsiMonth
+        ? `_${params.shamsiYear}_${String(params.shamsiMonth).padStart(2, '0')}`
+        : params?.shamsiYear
+        ? `_${params.shamsiYear}`
+        : params?.shamsiMonth
+        ? `_M${String(params.shamsiMonth).padStart(2, '0')}`
+        : ''
+    const fileName = `${prefix}${periodSuffix}_${Date.now()}.xlsx`
     downloadBlob(res.data, fileName)
   },
 

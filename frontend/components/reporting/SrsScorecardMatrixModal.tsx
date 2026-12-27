@@ -150,6 +150,19 @@ export function SrsScorecardMatrixModal({ scorecard, onClose }: SrsScorecardMatr
                       کل پرونده‌های مورد ارزیابی:{' '}
                       <span className="font-bold text-slate-900">{toPersianDigits(scorecard.totalCases)} فقره</span>
                     </div>
+                    {scorecard.periodLabelFa && (
+                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold text-[11px]">
+                        <span>دوره ارزیابی:</span>
+                        <span>{scorecard.periodLabelFa}</span>
+                      </div>
+                    )}
+                    {(scorecard.shamsiYear || scorecard.shamsiMonth) &&
+                      ((scorecard.issuedCasesInPeriod ?? 0) > 0 || (scorecard.finalizedCasesInPeriod ?? 0) > 0) && (
+                        <div className="text-[11px] text-slate-500">
+                          ({toPersianDigits(scorecard.issuedCasesInPeriod ?? 0)} تشخیص صادره •{' '}
+                          {toPersianDigits(scorecard.finalizedCasesInPeriod ?? 0)} قطعی صادره)
+                        </div>
+                      )}
                   </div>
                 </div>
               </div>
@@ -233,7 +246,26 @@ export function SrsScorecardMatrixModal({ scorecard, onClose }: SrsScorecardMatr
                               >
                                 {ind.indicatorOrder <= 8 ? `FR-0${ind.indicatorOrder}` : 'FR'}
                               </span>
-                              <div className="font-bold text-xs text-slate-800">{ind.indicatorTitle}</div>
+                              <div className="font-bold text-xs text-slate-800 flex items-center gap-1.5 flex-wrap">
+                                <span>{ind.indicatorTitle}</span>
+                                {(scorecard.shamsiYear || scorecard.shamsiMonth) && (
+                                  <span
+                                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md border ${
+                                      ind.indicatorCode === 'AssessmentsIssued' ||
+                                      ind.indicatorCode === 'AssessmentGrowth' ||
+                                      ind.indicatorCode === 'IssuanceSpeed'
+                                        ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                        : 'bg-violet-50 text-violet-700 border-violet-200'
+                                    }`}
+                                  >
+                                    {ind.indicatorCode === 'AssessmentsIssued' ||
+                                    ind.indicatorCode === 'AssessmentGrowth' ||
+                                    ind.indicatorCode === 'IssuanceSpeed'
+                                      ? 'صدور تشخیص'
+                                      : 'صدور قطعی'}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </td>
 

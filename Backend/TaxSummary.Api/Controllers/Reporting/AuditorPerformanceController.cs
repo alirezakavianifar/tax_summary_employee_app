@@ -122,6 +122,23 @@ public class AuditorPerformanceController : ReportingControllerBase
     }
 
     /// <summary>
+    /// دریافت فهرست سال‌ها و ماه‌های شمسی دارای پرونده جهت ارزیابی ماهانه
+    /// </summary>
+    [HttpGet("periods")]
+    public async Task<ActionResult<AuditPeriodsResponseDto>> GetAvailablePeriods(
+        [FromQuery] string? reportCode = null,
+        [FromQuery] string? officeName = null,
+        [FromQuery] string? groupBy = null,
+        CancellationToken ct = default)
+    {
+        var result = await _performanceService.GetAvailableAuditPeriodsAsync(reportCode, officeName, groupBy, ct);
+        if (result.IsFailure)
+            return BadRequest(new { error = result.Error });
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
     /// ارزیابی و رتبه‌بندی کلیه حسابرسان بر اساس شاخص‌های فعال (پایگاه داده یا گزارش اکسل)
     /// </summary>
     [HttpGet("evaluation")]
@@ -130,9 +147,14 @@ public class AuditorPerformanceController : ReportingControllerBase
         [FromQuery] string? officeName = null, 
         [FromQuery] string? reportCode = null,
         [FromQuery] string? groupBy = null,
+        [FromQuery] int? shamsiYear = null,
+        [FromQuery] int? shamsiMonth = null,
         CancellationToken ct = default)
     {
-        var result = await _performanceService.EvaluateAuditorsAsync(fiscalYear, officeName, reportCode, ct, groupBy);
+        var periodError = ValidateShamsiPeriod(shamsiYear, shamsiMonth);
+        if (periodError != null) return BadRequest(new { error = periodError });
+
+        var result = await _performanceService.EvaluateAuditorsAsync(fiscalYear, officeName, reportCode, ct, groupBy, shamsiYear, shamsiMonth);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 
@@ -148,9 +170,14 @@ public class AuditorPerformanceController : ReportingControllerBase
         [FromQuery] int? fiscalYear = null, 
         [FromQuery] string? reportCode = null,
         [FromQuery] string? groupBy = null,
+        [FromQuery] int? shamsiYear = null,
+        [FromQuery] int? shamsiMonth = null,
         CancellationToken ct = default)
     {
-        var result = await _performanceService.GetAuditor360ProfileAsync(auditorName, fiscalYear, reportCode, ct, groupBy);
+        var periodError = ValidateShamsiPeriod(shamsiYear, shamsiMonth);
+        if (periodError != null) return BadRequest(new { error = periodError });
+
+        var result = await _performanceService.GetAuditor360ProfileAsync(auditorName, fiscalYear, reportCode, ct, groupBy, shamsiYear, shamsiMonth);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 
@@ -212,9 +239,14 @@ public class AuditorPerformanceController : ReportingControllerBase
         [FromQuery] string? officeName = null, 
         [FromQuery] string? reportCode = null,
         [FromQuery] string? groupBy = null,
+        [FromQuery] int? shamsiYear = null,
+        [FromQuery] int? shamsiMonth = null,
         CancellationToken ct = default)
     {
-        var result = await _performanceService.EvaluateAuditorsSrsAsync(fiscalYear, officeName, reportCode, ct, groupBy);
+        var periodError = ValidateShamsiPeriod(shamsiYear, shamsiMonth);
+        if (periodError != null) return BadRequest(new { error = periodError });
+
+        var result = await _performanceService.EvaluateAuditorsSrsAsync(fiscalYear, officeName, reportCode, ct, groupBy, shamsiYear, shamsiMonth);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 
@@ -230,9 +262,14 @@ public class AuditorPerformanceController : ReportingControllerBase
         [FromQuery] int? fiscalYear = null, 
         [FromQuery] string? reportCode = null,
         [FromQuery] string? groupBy = null,
+        [FromQuery] int? shamsiYear = null,
+        [FromQuery] int? shamsiMonth = null,
         CancellationToken ct = default)
     {
-        var result = await _performanceService.GetAuditorSrsScorecardAsync(auditorName, fiscalYear, reportCode, ct, groupBy);
+        var periodError = ValidateShamsiPeriod(shamsiYear, shamsiMonth);
+        if (periodError != null) return BadRequest(new { error = periodError });
+
+        var result = await _performanceService.GetAuditorSrsScorecardAsync(auditorName, fiscalYear, reportCode, ct, groupBy, shamsiYear, shamsiMonth);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 
@@ -313,17 +350,38 @@ public class AuditorPerformanceController : ReportingControllerBase
         [FromQuery] string? officeName = null,
         [FromQuery] string? reportCode = null,
         [FromQuery] string? groupBy = null,
+        [FromQuery] int? shamsiYear = null,
+        [FromQuery] int? shamsiMonth = null,
         CancellationToken ct = default)
     {
-        var result = await _verificationExcelService.ExportVerificationExcelAsync(fiscalYear, officeName, reportCode, ct, groupBy);
+        var periodError = ValidateShamsiPeriod(shamsiYear, shamsiMonth);
+        if (periodError != null) return BadRequest(new { error = periodError });
+
+        var result = await _verificationExcelService.ExportVerificationExcelAsync(fiscalYear, officeName, reportCode, ct, groupBy, shamsiYear, shamsiMonth);
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
 
         var prefix = string.Equals(groupBy, "supervisor", StringComparison.OrdinalIgnoreCase)
             ? "Supervisor_SRS_Verification"
             : "Auditor_SRS_Verification";
-        string fileName = $"{prefix}_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
+        var periodSuffix = shamsiYear.HasValue && shamsiMonth.HasValue
+            ? $"_{shamsiYear.Value:0000}_{shamsiMonth.Value:00}"
+            : shamsiYear.HasValue
+                ? $"_{shamsiYear.Value:0000}"
+                : shamsiMonth.HasValue
+                    ? $"_M{shamsiMonth.Value:00}"
+                    : string.Empty;
+        string fileName = $"{prefix}{periodSuffix}_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
         return File(result.Value, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+    }
+
+    private static string? ValidateShamsiPeriod(int? shamsiYear, int? shamsiMonth)
+    {
+        if (shamsiYear.HasValue && (shamsiYear.Value < 1300 || shamsiYear.Value > 1500))
+            return "سال شمسی نامعتبر است (محدوده مجاز: ۱۳۰۰ تا ۱۵۰۰).";
+        if (shamsiMonth.HasValue && (shamsiMonth.Value < 1 || shamsiMonth.Value > 12))
+            return "ماه شمسی نامعتبر است (محدوده مجاز: ۱ تا ۱۲).";
+        return null;
     }
 
     /// <summary>

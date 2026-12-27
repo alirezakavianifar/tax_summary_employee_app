@@ -62,8 +62,32 @@ public class SrsEmployeeScorecardDto
     public string PerformanceTier { get; set; } = "B";
     public string TierTitleFa { get; set; } = "مطلوب";
     public string MajorCasesLabel { get; set; } = "۳۰۰ پرونده مهم";
+    public int? ShamsiYear { get; set; }
+    public int? ShamsiMonth { get; set; }
+    public string? PeriodLabelFa { get; set; }
+    public int IssuedCasesInPeriod { get; set; }
+    public int FinalizedCasesInPeriod { get; set; }
     public Dictionary<string, int> CategorySummaries { get; set; } = new();
     public List<SrsIndicatorScoreDto> Indicators { get; set; } = new();
+}
+
+public class AvailableAuditPeriodDto
+{
+    public int ShamsiYear { get; set; }
+    public int ShamsiMonth { get; set; }
+    public string YearMonthKey { get; set; } = string.Empty;
+    public string MonthNameFa { get; set; } = string.Empty;
+    public string LabelFa { get; set; } = string.Empty;
+    public int IssuedCount { get; set; }
+    public int FinalizedCount { get; set; }
+    public int ActiveCaseCount { get; set; }
+}
+
+public class AuditPeriodsResponseDto
+{
+    public List<int> AvailableYears { get; set; } = new();
+    public List<AvailableAuditPeriodDto> Periods { get; set; } = new();
+    public int TotalCases { get; set; }
 }
 
 public class SrsIndicatorScoreDto

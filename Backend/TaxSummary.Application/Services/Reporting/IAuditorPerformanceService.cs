@@ -28,12 +28,12 @@ public interface IAuditorPerformanceService
     /// <summary>
     /// ارزیابی و رتبه‌بندی حسابرسان بر اساس شاخص‌های فعال و اوزان تنظیمی مدیر (پشتیبانی از پایگاه داده و فایل‌های اکسل بارگذاری‌شده)
     /// </summary>
-    Task<Result<List<AuditorScorecardDto>>> EvaluateAuditorsAsync(int? fiscalYear, string? officeName, string? reportCode = null, CancellationToken ct = default, string? groupBy = null);
+    Task<Result<List<AuditorScorecardDto>>> EvaluateAuditorsAsync(int? fiscalYear, string? officeName, string? reportCode = null, CancellationToken ct = default, string? groupBy = null, int? shamsiYear = null, int? shamsiMonth = null);
 
     /// <summary>
     /// دریافت کارنامه جامع و مشخصات ۳۶۰ درجه عملکرد یک حسابرس
     /// </summary>
-    Task<Result<Auditor360ProfileDto>> GetAuditor360ProfileAsync(string auditorName, int? fiscalYear = null, string? reportCode = null, CancellationToken ct = default, string? groupBy = null);
+    Task<Result<Auditor360ProfileDto>> GetAuditor360ProfileAsync(string auditorName, int? fiscalYear = null, string? reportCode = null, CancellationToken ct = default, string? groupBy = null, int? shamsiYear = null, int? shamsiMonth = null);
 
     /// <summary>
     /// شبیه‌سازی و پیش‌نمایش زنده اثر یک فرمول یا وزن جدید بر پرونده‌های پایگاه داده یا گزارش اکسل
@@ -63,12 +63,17 @@ public interface IAuditorPerformanceService
     /// <summary>
     /// ارزیابی و رتبه‌بندی استانی کلیه حسابرسان بر اساس قواعد دستورالعمل ارزیابی عملکرد (SRS)
     /// </summary>
-    Task<Result<List<SrsEmployeeScorecardDto>>> EvaluateAuditorsSrsAsync(int? fiscalYear, string? officeName, string? reportCode = null, CancellationToken ct = default, string? groupBy = null);
+    Task<Result<List<SrsEmployeeScorecardDto>>> EvaluateAuditorsSrsAsync(int? fiscalYear, string? officeName, string? reportCode = null, CancellationToken ct = default, string? groupBy = null, int? shamsiYear = null, int? shamsiMonth = null);
 
     /// <summary>
     /// دریافت کارنامه تفصیلی و ریزامتیازات ماتریسی ۸ در ۷ یک حسابرس بر اساس دستورالعمل ارزیابی عملکرد
     /// </summary>
-    Task<Result<SrsEmployeeScorecardDto>> GetAuditorSrsScorecardAsync(string auditorName, int? fiscalYear = null, string? reportCode = null, CancellationToken ct = default, string? groupBy = null);
+    Task<Result<SrsEmployeeScorecardDto>> GetAuditorSrsScorecardAsync(string auditorName, int? fiscalYear = null, string? reportCode = null, CancellationToken ct = default, string? groupBy = null, int? shamsiYear = null, int? shamsiMonth = null);
+
+    /// <summary>
+    /// دریافت فهرست سال‌ها و ماه‌های شمسی دارای پرونده برای ارزیابی ماهانه
+    /// </summary>
+    Task<Result<AuditPeriodsResponseDto>> GetAvailableAuditPeriodsAsync(string? reportCode = null, string? officeName = null, string? groupBy = null, CancellationToken ct = default);
 
     /// <summary>
     /// بارگذاری فهرست رکوردهای تفصیلی پرونده‌های رسیدگی مالیاتی (پایگاه داده اصلی یا گزارش اکسل سفارشی)

@@ -747,7 +747,9 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         string? officeName, 
         string? reportCode = null,
         CancellationToken ct = default,
-        string? groupBy = null)
+        string? groupBy = null,
+        int? shamsiYear = null,
+        int? shamsiMonth = null)
     {
         try
         {
@@ -762,6 +764,14 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 return Result.Failure<List<AuditorScorecardDto>>(casesResult.Error);
 
             var rawCases = casesResult.Value;
+            if (JalaliMonthFilterHelper.HasPeriodFilter(shamsiYear, shamsiMonth))
+            {
+                rawCases = rawCases
+                    .Where(c =>
+                        JalaliMonthFilterHelper.MatchesPeriod(c.AssessmentNoticeDateJalali, shamsiYear, shamsiMonth) ||
+                        JalaliMonthFilterHelper.MatchesPeriod(c.FinalNoticeDateJalali, shamsiYear, shamsiMonth))
+                    .ToList();
+            }
             if (!rawCases.Any())
                 return Result.Success(new List<AuditorScorecardDto>());
 
@@ -857,14 +867,16 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         int? fiscalYear = null, 
         string? reportCode = null,
         CancellationToken ct = default,
-        string? groupBy = null)
+        string? groupBy = null,
+        int? shamsiYear = null,
+        int? shamsiMonth = null)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(auditorName))
                 return Result.Failure<Auditor360ProfileDto>("نام حسابرس الزامی است");
 
-            var evaluateResult = await EvaluateAuditorsAsync(fiscalYear, null, reportCode, ct, groupBy);
+            var evaluateResult = await EvaluateAuditorsAsync(fiscalYear, null, reportCode, ct, groupBy, shamsiYear, shamsiMonth);
             if (evaluateResult.IsFailure)
                 return Result.Failure<Auditor360ProfileDto>(evaluateResult.Error);
 
@@ -876,14 +888,21 @@ public class AuditorPerformanceService : IAuditorPerformanceService
             if (casesResult.IsFailure)
                 return Result.Failure<Auditor360ProfileDto>(casesResult.Error);
 
-            var cases = casesResult.Value.Where(s => s.AuditorName.Trim() == auditorName.Trim()).ToList();
+            var cases = casesResult.Value.Where(s => s.AuditorName.Trim() == auditorName.Trim());
+            if (JalaliMonthFilterHelper.HasPeriodFilter(shamsiYear, shamsiMonth))
+            {
+                cases = cases.Where(c =>
+                    JalaliMonthFilterHelper.MatchesPeriod(c.AssessmentNoticeDateJalali, shamsiYear, shamsiMonth) ||
+                    JalaliMonthFilterHelper.MatchesPeriod(c.FinalNoticeDateJalali, shamsiYear, shamsiMonth));
+            }
+            var caseList = cases.ToList();
 
-            int highRisk = cases.Count(c => c.RiskLevel != null && (c.RiskLevel.Contains("پرریسک") || c.RiskLevel.Contains("ریسک بالا") || c.RiskLevel.Contains("بالا")));
-            int medRisk = cases.Count(c => c.RiskLevel != null && c.RiskLevel.Contains("متوسط"));
-            int lowRisk = cases.Count(c => c.RiskLevel != null && (c.RiskLevel.Contains("کم") || c.RiskLevel.Contains("پایین")));
+            int highRisk = caseList.Count(c => c.RiskLevel != null && (c.RiskLevel.Contains("پرریسک") || c.RiskLevel.Contains("ریسک بالا") || c.RiskLevel.Contains("بالا")));
+            int medRisk = caseList.Count(c => c.RiskLevel != null && c.RiskLevel.Contains("متوسط"));
+            int lowRisk = caseList.Count(c => c.RiskLevel != null && (c.RiskLevel.Contains("کم") || c.RiskLevel.Contains("پایین")));
 
-            var validNoticeDays = cases.Where(c => c.DaysAssignmentToNotice.HasValue).Select(c => c.DaysAssignmentToNotice!.Value).ToList();
-            var validFinalDays = cases.Where(c => c.DaysNoticeToFinal.HasValue).Select(c => c.DaysNoticeToFinal!.Value).ToList();
+            var validNoticeDays = caseList.Where(c => c.DaysAssignmentToNotice.HasValue).Select(c => c.DaysAssignmentToNotice!.Value).ToList();
+            var validFinalDays = caseList.Where(c => c.DaysNoticeToFinal.HasValue).Select(c => c.DaysNoticeToFinal!.Value).ToList();
 
             double avgNoticeDays = validNoticeDays.Any() ? Math.Round(validNoticeDays.Average(), 1) : 0;
             double avgFinalDays = validFinalDays.Any() ? Math.Round(validFinalDays.Average(), 1) : 0;
@@ -893,12 +912,12 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 ? Math.Round((scorecard.TotalFinalAmount / scorecard.TotalAssessedAmount) * 100m, 1) 
                 : 0m;
 
-            int finalizedCases = cases.Count(c => !string.IsNullOrEmpty(c.AuditStatus) && c.AuditStatus.Contains("قطعی"));
-            decimal caseFinalityRate = cases.Count > 0 
-                ? Math.Round(((decimal)finalizedCases / cases.Count) * 100m, 1) 
+            int finalizedCases = caseList.Count(c => !string.IsNullOrEmpty(c.AuditStatus) && c.AuditStatus.Contains("قطعی"));
+            decimal caseFinalityRate = caseList.Count > 0 
+                ? Math.Round(((decimal)finalizedCases / caseList.Count) * 100m, 1) 
                 : 0m;
 
-            var officeBreakdowns = cases.GroupBy(c => c.FinalOfficeName ?? "نامشخص")
+            var officeBreakdowns = caseList.GroupBy(c => c.FinalOfficeName ?? "نامشخص")
                 .Select(g => new AuditorOfficeBreakdownDto
                 {
                     OfficeName = g.Key,
@@ -1450,12 +1469,90 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         };
     }
 
+    public async Task<Result<AuditPeriodsResponseDto>> GetAvailableAuditPeriodsAsync(
+        string? reportCode = null,
+        string? officeName = null,
+        string? groupBy = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var casesResult = await LoadAuditCasesAsync(reportCode, null, officeName, ct, groupBy);
+            if (casesResult.IsFailure)
+                return Result.Failure<AuditPeriodsResponseDto>(casesResult.Error);
+
+            var rawCases = casesResult.Value;
+            var periodBuckets = new Dictionary<(int Year, int Month), (int Issued, int Finalized, int Active)>();
+
+            foreach (var c in rawCases)
+            {
+                bool hasAssessment = JalaliMonthFilterHelper.TryParseJalaliYearMonth(c.AssessmentNoticeDateJalali, out int aYear, out int aMonth);
+                bool hasFinal = JalaliMonthFilterHelper.TryParseJalaliYearMonth(c.FinalNoticeDateJalali, out int fYear, out int fMonth);
+
+                if (hasAssessment)
+                {
+                    var key = (aYear, aMonth);
+                    periodBuckets.TryGetValue(key, out var counts);
+                    periodBuckets[key] = (counts.Issued + 1, counts.Finalized, counts.Active + 1);
+                }
+
+                if (hasFinal)
+                {
+                    var key = (fYear, fMonth);
+                    bool samePeriodAsAssessment = hasAssessment && aYear == fYear && aMonth == fMonth;
+                    periodBuckets.TryGetValue(key, out var counts);
+                    periodBuckets[key] = (
+                        counts.Issued,
+                        counts.Finalized + 1,
+                        samePeriodAsAssessment ? counts.Active : counts.Active + 1
+                    );
+                }
+            }
+
+            var periods = periodBuckets
+                .OrderByDescending(kv => kv.Key.Year)
+                .ThenByDescending(kv => kv.Key.Month)
+                .Select(kv => new AvailableAuditPeriodDto
+                {
+                    ShamsiYear = kv.Key.Year,
+                    ShamsiMonth = kv.Key.Month,
+                    YearMonthKey = JalaliMonthFilterHelper.FormatYearMonthKey(kv.Key.Year, kv.Key.Month),
+                    MonthNameFa = JalaliMonthFilterHelper.GetPersianMonthName(kv.Key.Month),
+                    LabelFa = JalaliMonthFilterHelper.FormatPeriodLabelFa(kv.Key.Year, kv.Key.Month),
+                    IssuedCount = kv.Value.Issued,
+                    FinalizedCount = kv.Value.Finalized,
+                    ActiveCaseCount = kv.Value.Active
+                })
+                .ToList();
+
+            var availableYears = periods
+                .Select(p => p.ShamsiYear)
+                .Distinct()
+                .OrderByDescending(y => y)
+                .ToList();
+
+            return Result.Success(new AuditPeriodsResponseDto
+            {
+                AvailableYears = availableYears,
+                Periods = periods,
+                TotalCases = rawCases.Count
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting available Iranian audit periods for {ReportCode}", reportCode);
+            return Result.Failure<AuditPeriodsResponseDto>($"خطا در دریافت دوره‌های ماهانه شمسی: {ex.Message}");
+        }
+    }
+
     public async Task<Result<List<SrsEmployeeScorecardDto>>> EvaluateAuditorsSrsAsync(
         int? fiscalYear, 
         string? officeName, 
         string? reportCode = null, 
         CancellationToken ct = default,
-        string? groupBy = null)
+        string? groupBy = null,
+        int? shamsiYear = null,
+        int? shamsiMonth = null)
     {
         try
         {
@@ -1560,7 +1657,21 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                     .ToArray()
                 : allIndicatorsMeta;
 
-            var auditorGroups = rawCases.GroupBy(c => c.AuditorName).ToList();
+            bool hasPeriodFilter = JalaliMonthFilterHelper.HasPeriodFilter(shamsiYear, shamsiMonth);
+            string periodLabelFa = JalaliMonthFilterHelper.FormatPeriodLabelFa(shamsiYear, shamsiMonth);
+
+            var activeCases = hasPeriodFilter
+                ? rawCases
+                    .Where(c =>
+                        JalaliMonthFilterHelper.MatchesPeriod(c.AssessmentNoticeDateJalali, shamsiYear, shamsiMonth) ||
+                        JalaliMonthFilterHelper.MatchesPeriod(c.FinalNoticeDateJalali, shamsiYear, shamsiMonth))
+                    .ToList()
+                : rawCases;
+
+            if (!activeCases.Any())
+                return Result.Success(new List<SrsEmployeeScorecardDto>());
+
+            var auditorGroups = activeCases.GroupBy(c => c.AuditorName).ToList();
             var scorecards = new List<SrsEmployeeScorecardDto>();
 
             foreach (var group in auditorGroups)
@@ -1570,12 +1681,18 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                 int totalCases = group.Count();
 
                 var categoryCounts = allCategories.ToDictionary(c => c, _ => 0);
-                var categorizedCases = new List<(AuditorCaseRecord Case, string Category)>();
+                var categorizedCases = new List<(AuditorCaseRecord Case, string Category, bool InAssessmentMonth, bool InFinalMonth)>();
+                int issuedInPeriod = 0;
+                int finalizedInPeriod = 0;
 
                 foreach (var item in group)
                 {
                     string cat = ClassifyTaxCase(item, top300Tins, allowedTags);
-                    categorizedCases.Add((item, cat));
+                    bool inAssessment = !hasPeriodFilter || JalaliMonthFilterHelper.MatchesPeriod(item.AssessmentNoticeDateJalali, shamsiYear, shamsiMonth);
+                    bool inFinal = !hasPeriodFilter || JalaliMonthFilterHelper.MatchesPeriod(item.FinalNoticeDateJalali, shamsiYear, shamsiMonth);
+                    if (inAssessment && IsCaseIssued(item)) issuedInPeriod++;
+                    if (inFinal && IsCaseFinalized(item)) finalizedInPeriod++;
+                    categorizedCases.Add((item, cat, inAssessment, inFinal));
                     categoryCounts[cat]++;
                 }
 
@@ -1592,10 +1709,18 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                         ? rules.WeightsMatrix[meta.Code] 
                         : new Dictionary<string, decimal>();
 
+                    // Indicator -> Iranian month date field mapping:
+                    // Assessment Issuance Date (تاریخ صدور تشخیص): FR-01, FR-05, FR-07
+                    // Final Assessment Issuance Date (تاریخ صدور قطعی): FR-02, FR-03, FR-04, FR-06, FR-08
+                    bool usesAssessmentMonth = IsAssessmentMonthIndicator(meta.Code);
+
                     foreach (var cat in categories)
                     {
                         decimal weight = indWeights.ContainsKey(cat) ? indWeights[cat] : 0m;
-                        var casesInCat = categorizedCases.Where(x => x.Category == cat).Select(x => x.Case).ToList();
+                        var casesInCat = categorizedCases
+                            .Where(x => x.Category == cat && (usesAssessmentMonth ? x.InAssessmentMonth : x.InFinalMonth))
+                            .Select(x => x.Case)
+                            .ToList();
 
                         var detail = CalculateIndicatorCategoryDetail(
                             meta.Code,
@@ -1651,6 +1776,11 @@ public class AuditorPerformanceService : IAuditorPerformanceService
                     TotalPositivePoints = Math.Round(totalPositivePoints, 2),
                     TotalNegativeDeductions = Math.Round(totalNegativeDeductions, 2),
                     MajorCasesLabel = rules.MajorCasesLabel ?? "۳۰۰ پرونده مهم",
+                    ShamsiYear = shamsiYear,
+                    ShamsiMonth = shamsiMonth,
+                    PeriodLabelFa = periodLabelFa,
+                    IssuedCasesInPeriod = issuedInPeriod,
+                    FinalizedCasesInPeriod = finalizedInPeriod,
                     CategorySummaries = categoryCounts,
                     Indicators = indicatorScores
                 });
@@ -1703,14 +1833,16 @@ public class AuditorPerformanceService : IAuditorPerformanceService
         int? fiscalYear = null, 
         string? reportCode = null, 
         CancellationToken ct = default,
-        string? groupBy = null)
+        string? groupBy = null,
+        int? shamsiYear = null,
+        int? shamsiMonth = null)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(auditorName))
                 return Result.Failure<SrsEmployeeScorecardDto>("نام حسابرس الزامی است");
 
-            var evaluateResult = await EvaluateAuditorsSrsAsync(fiscalYear, null, reportCode, ct, groupBy);
+            var evaluateResult = await EvaluateAuditorsSrsAsync(fiscalYear, null, reportCode, ct, groupBy, shamsiYear, shamsiMonth);
             if (evaluateResult.IsFailure)
                 return Result.Failure<SrsEmployeeScorecardDto>(evaluateResult.Error);
 
@@ -1726,6 +1858,14 @@ public class AuditorPerformanceService : IAuditorPerformanceService
             return Result.Failure<SrsEmployeeScorecardDto>($"خطا در دریافت کارنامه امتیازی حسابرس: {ex.Message}");
         }
     }
+
+    /// <summary>
+    /// تعیین بازه ماه شمسی هر شاخص:
+    /// تاریخ صدور تشخیص -> FR-01 (AssessmentsIssued), FR-05 (AssessmentGrowth), FR-07 (IssuanceSpeed)
+    /// تاریخ صدور قطعی -> FR-02, FR-03, FR-04, FR-06, FR-08
+    /// </summary>
+    public static bool IsAssessmentMonthIndicator(string indicatorCode) =>
+        indicatorCode is "AssessmentsIssued" or "AssessmentGrowth" or "IssuanceSpeed";
 
     public static string ClassifyTaxCase(AuditorCaseRecord rec, HashSet<string> top300Tins, HashSet<string> allowedTags)
     {

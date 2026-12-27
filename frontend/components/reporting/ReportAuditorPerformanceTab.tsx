@@ -30,18 +30,20 @@ import {
   Users,
   Layers,
   Sliders,
+  Calendar,
+  X,
 } from 'lucide-react'
 import { auditorMetricsApi } from '@/lib/api/auditorMetrics'
 import {
   AuditorPerformanceMetric,
   AuditorScorecard,
 } from '@/types/auditorMetrics'
-import { SrsEmployeeScorecard } from '@/types/srsAuditorMetrics'
+import { AvailableAuditPeriod, SrsEmployeeScorecard } from '@/types/srsAuditorMetrics'
 import type { ReportSrsMetricsConfig } from '@/types/reporting'
 import { AuditorScorecardDrawer } from '@/components/reporting/AuditorScorecardDrawer'
 import { SrsScorecardMatrixModal } from '@/components/reporting/SrsScorecardMatrixModal'
 import { AuditorAvatar } from '@/components/reporting/AuditorAvatar'
-import { toPersianDigits } from '@/lib/jalali'
+import { PERSIAN_MONTH_NAMES, toPersianDigits } from '@/lib/jalali'
 
 interface ReportAuditorPerformanceTabProps {
   reportCode: string
@@ -84,6 +86,63 @@ export function ReportAuditorPerformanceTab({
   const [selectedAuditorForDrawer, setSelectedAuditorForDrawer] = useState<string | null>(null)
   const [isInsightsExpanded, setIsInsightsExpanded] = useState<boolean>(false)
   const [isExportingVerification, setIsExportingVerification] = useState(false)
+  const [availableYears, setAvailableYears] = useState<number[]>([])
+  const [availablePeriods, setAvailablePeriods] = useState<AvailableAuditPeriod[]>([])
+  const [selectedShamsiYear, setSelectedShamsiYear] = useState<number | 'all'>('all')
+  const [selectedShamsiMonth, setSelectedShamsiMonth] = useState<number | 'all'>('all')
+
+  const shamsiYearParam = selectedShamsiYear === 'all' ? undefined : selectedShamsiYear
+  const shamsiMonthParam = selectedShamsiMonth === 'all' ? undefined : selectedShamsiMonth
+
+  const activePeriodLabel = useMemo(() => {
+    if (selectedShamsiYear !== 'all' && selectedShamsiMonth !== 'all') {
+      return `${PERSIAN_MONTH_NAMES[selectedShamsiMonth - 1]} ${toPersianDigits(selectedShamsiYear)}`
+    }
+    if (selectedShamsiYear !== 'all') {
+      return `سال ${toPersianDigits(selectedShamsiYear)}`
+    }
+    if (selectedShamsiMonth !== 'all') {
+      return `${PERSIAN_MONTH_NAMES[selectedShamsiMonth - 1]} (همه سال‌ها)`
+    }
+    return 'کل دوره'
+  }, [selectedShamsiYear, selectedShamsiMonth])
+
+  const periodLookup = useMemo(() => {
+    const map = new Map<string, AvailableAuditPeriod>()
+    availablePeriods.forEach((p) => {
+      map.set(`${p.shamsiYear}-${p.shamsiMonth}`, p)
+    })
+    return map
+  }, [availablePeriods])
+
+  const sortedPeriodsAsc = useMemo(() => {
+    return [...availablePeriods].sort((a, b) =>
+      a.shamsiYear !== b.shamsiYear ? a.shamsiYear - b.shamsiYear : a.shamsiMonth - b.shamsiMonth
+    )
+  }, [availablePeriods])
+
+  const currentPeriodIdx = useMemo(() => {
+    if (selectedShamsiYear === 'all' || selectedShamsiMonth === 'all') return -1
+    return sortedPeriodsAsc.findIndex(
+      (p) => p.shamsiYear === selectedShamsiYear && p.shamsiMonth === selectedShamsiMonth
+    )
+  }, [sortedPeriodsAsc, selectedShamsiYear, selectedShamsiMonth])
+
+  const handleStepPeriod = (delta: -1 | 1) => {
+    if (sortedPeriodsAsc.length === 0) return
+    if (currentPeriodIdx === -1) {
+      const target = delta === -1 ? sortedPeriodsAsc[sortedPeriodsAsc.length - 1] : sortedPeriodsAsc[0]
+      setSelectedShamsiYear(target.shamsiYear)
+      setSelectedShamsiMonth(target.shamsiMonth)
+      return
+    }
+    const nextIdx = currentPeriodIdx + delta
+    if (nextIdx >= 0 && nextIdx < sortedPeriodsAsc.length) {
+      const target = sortedPeriodsAsc[nextIdx]
+      setSelectedShamsiYear(target.shamsiYear)
+      setSelectedShamsiMonth(target.shamsiMonth)
+    }
+  }
 
   const handleExportVerificationExcel = async () => {
     try {
@@ -92,6 +151,8 @@ export function ReportAuditorPerformanceTab({
         reportCode: reportCode,
         officeName: selectedOffice === 'all' ? undefined : selectedOffice,
         groupBy: groupByParam,
+        shamsiYear: shamsiYearParam,
+        shamsiMonth: shamsiMonthParam,
       })
     } catch (err: any) {
       let errorMsg = err?.message || 'خطا در دریافت فایل اکسل راستی‌آزمایی'
@@ -144,29 +205,28 @@ export function ReportAuditorPerformanceTab({
   // Reset to first page when filtering or page size changes
   useEffect(() => {
     setCurrentPage(1)
-  }, [searchTerm, selectedOffice, pageSize, evaluationModel])
+  }, [searchTerm, selectedOffice, pageSize, evaluationModel, selectedShamsiYear, selectedShamsiMonth])
 
-  const loadData = async () => {
-    try {
-      setLoading(true)
-      setError(null)
-      const [cardsData, metricsData, srsCardsData, rulesData] = await Promise.all([
-        auditorMetricsApi.evaluateAuditors({ reportCode, groupBy: groupByParam }),
-        auditorMetricsApi.getMetrics(false),
-        auditorMetricsApi.evaluateAuditorsSrs({ reportCode, groupBy: groupByParam }).catch((err) => {
-          console.warn('SRS evaluation not available for this report:', err)
-          return []
-        }),
-        auditorMetricsApi.getSrsRules().catch((err) => {
-          console.warn('Failed to load SRS rule configuration:', err)
-          return null
-        }),
-      ])
-      setScorecards(cardsData || [])
-      setMetrics(metricsData || [])
-      setSrsScorecards(srsCardsData || [])
+  // Load available Iranian (Shamsi) year-months and SRS model configuration once per report
+  useEffect(() => {
+    if (!reportCode) return
+    let cancelled = false
 
-      if (rulesData) {
+    auditorMetricsApi
+      .getAvailablePeriods({ reportCode, groupBy: groupByParam })
+      .then((res) => {
+        if (cancelled || !res) return
+        setAvailableYears(res.availableYears || [])
+        setAvailablePeriods(res.periods || [])
+      })
+      .catch((err) => {
+        console.warn('Failed to load available Iranian periods:', err)
+      })
+
+    auditorMetricsApi
+      .getSrsRules()
+      .then((rulesData) => {
+        if (cancelled || !rulesData) return
         const enableSrs = rulesData.enableSrsModel !== false
         const enableLegacy = rulesData.enableLegacySanimModel !== false
         const configuredDefault = (rulesData.defaultEvaluationModel as 'srs' | 'legacy') || 'srs'
@@ -178,7 +238,43 @@ export function ReportAuditorPerformanceTab({
           defaultModel: effectiveDefault,
         })
         setEvaluationModel(effectiveDefault)
-      }
+      })
+      .catch((err) => {
+        console.warn('Failed to load SRS rule configuration:', err)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [reportCode, groupByParam])
+
+  const loadData = async () => {
+    try {
+      setLoading(true)
+      setError(null)
+      const [cardsData, metricsData, srsCardsData] = await Promise.all([
+        auditorMetricsApi.evaluateAuditors({
+          reportCode,
+          groupBy: groupByParam,
+          shamsiYear: shamsiYearParam,
+          shamsiMonth: shamsiMonthParam,
+        }),
+        auditorMetricsApi.getMetrics(false),
+        auditorMetricsApi
+          .evaluateAuditorsSrs({
+            reportCode,
+            groupBy: groupByParam,
+            shamsiYear: shamsiYearParam,
+            shamsiMonth: shamsiMonthParam,
+          })
+          .catch((err) => {
+            console.warn('SRS evaluation not available for this report:', err)
+            return []
+          }),
+      ])
+      setScorecards(cardsData || [])
+      setMetrics(metricsData || [])
+      setSrsScorecards(srsCardsData || [])
     } catch (err: any) {
       console.error('Failed to load performance data for report:', err)
       setError(
@@ -195,7 +291,7 @@ export function ReportAuditorPerformanceTab({
     if (reportCode) {
       loadData()
     }
-  }, [reportCode, groupByParam])
+  }, [reportCode, groupByParam, selectedShamsiYear, selectedShamsiMonth])
 
   // Extract distinct offices
   const officeOptions = useMemo(() => {
@@ -1080,6 +1176,12 @@ export function ReportAuditorPerformanceTab({
               <span className="text-xs font-bold text-slate-400">
                 ({toPersianDigits(evaluationModel === 'srs' ? filteredSrsScorecards.length : filteredScorecards.length)} {entitySingular})
               </span>
+              {(selectedShamsiYear !== 'all' || selectedShamsiMonth !== 'all') && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold">
+                  <Calendar className="w-3 h-3" />
+                  <span>{activePeriodLabel}</span>
+                </span>
+              )}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {evaluationModel === 'srs'
@@ -1138,6 +1240,115 @@ export function ReportAuditorPerformanceTab({
             </button>
           </div>
         </div>
+
+        {/* Iranian (Shamsi/Jalali) Monthly Filter Bar */}
+        {availablePeriods.length > 0 && (
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 bg-indigo-50/40 border border-indigo-100 rounded-xl px-3.5 py-2.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-indigo-900 ml-1">
+                <Calendar className="w-4 h-4 text-indigo-600" />
+                <span>دوره ماهانه شمسی:</span>
+              </div>
+
+              {/* Prev Month (RTL right arrow -> older month) */}
+              <button
+                type="button"
+                onClick={() => handleStepPeriod(-1)}
+                disabled={currentPeriodIdx === 0}
+                className="p-1 rounded-lg border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                title="ماه شمسی قبل"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+
+              {/* Shamsi Year Select */}
+              <select
+                value={selectedShamsiYear}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setSelectedShamsiYear(val === 'all' ? 'all' : Number(val))
+                }}
+                className="px-2.5 py-1 text-xs font-bold rounded-lg border border-indigo-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 cursor-pointer"
+                aria-label="انتخاب سال شمسی"
+              >
+                <option value="all">همه سال‌ها</option>
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>
+                    سال {toPersianDigits(y)}
+                  </option>
+                ))}
+              </select>
+
+              {/* Iranian Month Select */}
+              <select
+                value={selectedShamsiMonth}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setSelectedShamsiMonth(val === 'all' ? 'all' : Number(val))
+                }}
+                className="px-2.5 py-1 text-xs font-bold rounded-lg border border-indigo-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 cursor-pointer"
+                aria-label="انتخاب ماه شمسی"
+              >
+                <option value="all">همه ماه‌ها</option>
+                {PERSIAN_MONTH_NAMES.map((name, idx) => {
+                  const m = idx + 1
+                  const countInfo =
+                    selectedShamsiYear !== 'all'
+                      ? periodLookup.get(`${selectedShamsiYear}-${m}`)
+                      : availablePeriods.filter((p) => p.shamsiMonth === m).reduce(
+                          (acc, p) => ({
+                            issuedCount: acc.issuedCount + p.issuedCount,
+                            finalizedCount: acc.finalizedCount + p.finalizedCount,
+                            activeCaseCount: acc.activeCaseCount + p.activeCaseCount,
+                          }),
+                          { issuedCount: 0, finalizedCount: 0, activeCaseCount: 0 }
+                        )
+                  const count = countInfo?.activeCaseCount ?? 0
+                  return (
+                    <option key={m} value={m} disabled={count === 0}>
+                      {name}
+                    </option>
+                  )
+                })}
+              </select>
+
+              {/* Next Month (RTL left arrow -> newer month) */}
+              <button
+                type="button"
+                onClick={() => handleStepPeriod(1)}
+                disabled={currentPeriodIdx === -1 || currentPeriodIdx >= sortedPeriodsAsc.length - 1}
+                className="p-1 rounded-lg border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                title="ماه شمسی بعد"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+
+              {(selectedShamsiYear !== 'all' || selectedShamsiMonth !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedShamsiYear('all')
+                    setSelectedShamsiMonth('all')
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold rounded-lg bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-200 transition-colors cursor-pointer"
+                  title="حذف فیلتر ماهانه و نمایش کل دوره"
+                >
+                  <X className="w-3 h-3" />
+                  <span>کل دوره</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 text-[11px] text-indigo-800/80 font-medium">
+              <HelpCircle className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+              <span>
+                <span className="font-bold text-sky-700">تاریخ صدور تشخیص:</span> FR-01، FR-05، FR-07
+                <span className="mx-1.5 text-indigo-300">|</span>
+                <span className="font-bold text-violet-700">تاریخ صدور قطعی:</span> FR-02، FR-03، FR-04، FR-06، FR-08
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Leaderboard Table */}
         <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -1258,8 +1469,20 @@ export function ReportAuditorPerformanceTab({
 
                         <td className="py-2.5 px-4 text-slate-600 text-[11px]">{row.officeName || 'اداره کل'}</td>
 
-                        <td className="py-2.5 px-3 text-center font-mono text-slate-700 font-bold">
-                          {toPersianDigits(row.totalCases)}
+                        <td
+                          className="py-2.5 px-3 text-center font-mono text-slate-700 font-bold"
+                          title={
+                            selectedShamsiYear !== 'all' || selectedShamsiMonth !== 'all'
+                              ? `تشخیص صادره در دوره: ${toPersianDigits(row.issuedCasesInPeriod ?? 0)} | قطعی صادره در دوره: ${toPersianDigits(row.finalizedCasesInPeriod ?? 0)}`
+                              : undefined
+                          }
+                        >
+                          <div>{toPersianDigits(row.totalCases)}</div>
+                          {(selectedShamsiYear !== 'all' || selectedShamsiMonth !== 'all') && (
+                            <div className="text-[9px] font-normal text-slate-400 whitespace-nowrap">
+                              {toPersianDigits(row.issuedCasesInPeriod ?? 0)} تش / {toPersianDigits(row.finalizedCasesInPeriod ?? 0)} قط
+                            </div>
+                          )}
                         </td>
 
                         <td className="py-2.5 px-3 text-center font-mono font-bold text-emerald-700 bg-emerald-50/40">
@@ -1673,6 +1896,8 @@ export function ReportAuditorPerformanceTab({
         auditorName={selectedAuditorForDrawer}
         reportCode={reportCode}
         reportActorType={reportActorType}
+        shamsiYear={shamsiYearParam}
+        shamsiMonth={shamsiMonthParam}
         onClose={() => setSelectedAuditorForDrawer(null)}
         onViewCases={(name) => {
           setSelectedAuditorForDrawer(null)

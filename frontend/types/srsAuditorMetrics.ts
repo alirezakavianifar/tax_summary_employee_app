@@ -239,8 +239,30 @@ export interface SrsEmployeeScorecard {
   performanceTier: 'A' | 'B' | 'C' | 'D'
   tierTitleFa: string
   majorCasesLabel?: string
+  shamsiYear?: number | null
+  shamsiMonth?: number | null
+  periodLabelFa?: string | null
+  issuedCasesInPeriod?: number
+  finalizedCasesInPeriod?: number
   categorySummaries: Record<string, number>
   indicators: SrsIndicatorScore[]
+}
+
+export interface AvailableAuditPeriod {
+  shamsiYear: number
+  shamsiMonth: number
+  yearMonthKey: string
+  monthNameFa: string
+  labelFa: string
+  issuedCount: number
+  finalizedCount: number
+  activeCaseCount: number
+}
+
+export interface AuditPeriodsResponse {
+  availableYears: number[]
+  periods: AvailableAuditPeriod[]
+  totalCases: number
 }
 
 export function getSrsCategoriesMeta(majorCasesLabel?: string): SrsCategoryMeta[] {

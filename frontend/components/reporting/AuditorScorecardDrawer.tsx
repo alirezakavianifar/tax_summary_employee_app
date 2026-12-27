@@ -30,6 +30,8 @@ interface AuditorScorecardDrawerProps {
   fiscalYear?: number
   reportCode?: string
   reportActorType?: 'auditor' | 'decree' | 'office' | 'supervisor'
+  shamsiYear?: number
+  shamsiMonth?: number
   onClose: () => void
   onViewCases?: (auditorName: string) => void
 }
@@ -39,6 +41,8 @@ export function AuditorScorecardDrawer({
   fiscalYear,
   reportCode,
   reportActorType,
+  shamsiYear,
+  shamsiMonth,
   onClose,
   onViewCases,
 }: AuditorScorecardDrawerProps) {
@@ -58,7 +62,14 @@ export function AuditorScorecardDrawer({
     setError(null)
 
     auditorMetricsApi
-      .getAuditorProfile(auditorName, fiscalYear, reportCode, isSupervisor ? 'supervisor' : undefined)
+      .getAuditorProfile(
+        auditorName,
+        fiscalYear,
+        reportCode,
+        isSupervisor ? 'supervisor' : undefined,
+        shamsiYear,
+        shamsiMonth
+      )
       .then((data) => {
         if (isMounted) {
           setProfile(data)
@@ -83,7 +94,7 @@ export function AuditorScorecardDrawer({
     return () => {
       isMounted = false
     }
-  }, [auditorName, fiscalYear, reportCode, isDecree])
+  }, [auditorName, fiscalYear, reportCode, isDecree, isSupervisor, shamsiYear, shamsiMonth])
 
   if (!auditorName) return null
 

@@ -44,6 +44,10 @@ public class SemanticAuditFieldMapper
     {
         var mapper = new SemanticAuditFieldMapper();
         var colList = columns.ToList();
+        string? noticeIssueField = null;
+        string? noticeFallbackField = null;
+        string? finalIssueField = null;
+        string? finalFallbackField = null;
 
         foreach (var col in colList)
         {
@@ -145,14 +149,18 @@ public class SemanticAuditFieldMapper
                 mapper.AssignmentDateField = field;
             }
 
-            // 7. Notice Served / Decree Report Submission Date
-            if (mapper.NoticeDateField == null &&
-                (header.Contains("تاریخ ابلاغ برگ تشخیص") || header.Contains("تاریخ صدور برگ تشخیص") || 
+            // 7. Notice Issuance / Served Date (prefer تاریخ صدور over تاریخ ابلاغ for Iranian monthly basis)
+            if (header.Contains("تاریخ صدور برگ تشخیص") || header.Contains("تاریخ صدور تشخیص"))
+            {
+                if (noticeIssueField == null) noticeIssueField = field;
+            }
+            else if (noticeFallbackField == null &&
+                (header.Contains("تاریخ ابلاغ برگ تشخیص") ||
                  (header.Contains("برگ تشخیص") && header.Contains("تاریخ")) ||
                  header.Contains("تاریخ ثبت گزارش قرار") || header.Contains("ثبت گزارش قرار") ||
                  (header.Contains("گزارش قرار") && header.Contains("تاریخ"))))
             {
-                mapper.NoticeDateField = field;
+                noticeFallbackField = field;
             }
 
             // 8. Risk Level / Stage Complexity
@@ -234,13 +242,17 @@ public class SemanticAuditFieldMapper
                 mapper.FinalizationSourceField = field;
             }
 
-            // 17. Final Notice Date
-            if (mapper.FinalNoticeDateField == null &&
-                (header.Contains("تاریخ ابلاغ قطعی") || header.Contains("تاریخ صدور قطعی") || 
-                 header.Contains("تاریخ ابلاغ برگ قطعی") || header.Contains("تاریخ صدور برگ قطعی") || 
+            // 17. Final Assessment Issuance / Served Date (prefer تاریخ صدور over تاریخ ابلاغ for Iranian monthly basis)
+            if (header.Contains("تاریخ صدور قطعی") || header.Contains("تاریخ صدور برگ قطعی"))
+            {
+                if (finalIssueField == null) finalIssueField = field;
+            }
+            else if (finalFallbackField == null &&
+                (header.Contains("تاریخ ابلاغ قطعی") ||
+                 header.Contains("تاریخ ابلاغ برگ قطعی") ||
                  (header.Contains("برگ قطعی") && header.Contains("تاریخ"))))
             {
-                mapper.FinalNoticeDateField = field;
+                finalFallbackField = field;
             }
 
             // 18. Pre-calculated Sanim Day Differences
@@ -269,6 +281,9 @@ public class SemanticAuditFieldMapper
                 mapper.CaseTypeField = field;
             }
         }
+
+        mapper.NoticeDateField = noticeIssueField ?? noticeFallbackField;
+        mapper.FinalNoticeDateField = finalIssueField ?? finalFallbackField;
 
         // Secondary fallbacks if exact terms were slightly different
         if (mapper.AuditorNameField == null)

@@ -334,4 +334,79 @@ public class AuditorVerificationExcelServiceTests
         Assert.Equal("1000000001", wsRank.Cells["C15"].Value?.ToString());
         Assert.Equal("اداره امور مالیاتی اهواز", wsRank.Cells["D15"].Value?.ToString());
     }
+
+    [Fact]
+    public async Task ExportVerificationExcelAsync_MonthlyFilter_AppliesPerIndicatorEventMonthAttribution()
+    {
+        var rules = CreateSampleRules();
+        var cases = new List<AuditorCaseRecord>
+        {
+            new()
+            {
+                AuditorName = "عباس تختایی",
+                AuditorNationalId = "1000000001",
+                FinalOfficeName = "۱۶۲۷ دزفول",
+                TaxpayerTin = "14001234567",
+                CaseType = "حقوقی",
+                TaxSource = "مالیات بر درآمد شرکت ها",
+                DeclaredTaxAmount = 100m,
+                AssessedTaxAmount = 2_000m, // >700% growth
+                FinalTaxAmount = 2_000m,
+                AuditorAssignmentDateJalali = "1405-01-29",
+                AssessmentNoticeDateJalali = "1405-02-13", // Ordibehesht 1405
+                FinalNoticeDateJalali = "1405-03-26",      // Khordad 1405
+                DaysAssignmentToNotice = 15,
+                DaysNoticeToFinal = 43,
+                DaysAssignmentToFinal = 58,
+                CurrentStatus = "قطعی ابلاغ شده",
+                FinalizationSource = "تمکین مودی"
+            }
+        };
+
+        _performanceServiceMock
+            .Setup(p => p.GetSrsRuleConfigurationAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(rules));
+
+        _performanceServiceMock
+            .Setup(p => p.LoadAuditCasesAsync(It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
+            .ReturnsAsync(Result.Success(cases));
+
+        // Ordibehesht 1405 (assessment issuance month -> FR-01, FR-05, FR-07 only)
+        var resOrdibehesht = await _service.ExportVerificationExcelAsync(null, null, "REP_TEST", CancellationToken.None, null, 1405, 2);
+        Assert.True(resOrdibehesht.IsSuccess);
+        using (var pkg = new ExcelPackage(new MemoryStream(resOrdibehesht.Value!)))
+        {
+            var wsRaw = pkg.Workbook.Worksheets["داده‌های خام رسیدگی"];
+            var wsRank = pkg.Workbook.Worksheets["رتبه‌بندی و محاسبات فرمولی"];
+            Assert.Contains("اردیبهشت ۱۴۰۵", wsRaw.Cells["A2"].Value?.ToString());
+            Assert.Contains("اردیبهشت ۱۴۰۵", wsRank.Cells["A1"].Value?.ToString());
+            Assert.NotNull(wsRaw.Cells[5, 20].Value); // Issuance days populated (FR-07)
+            Assert.Null(wsRaw.Cells[5, 22].Value);    // Total days cleared (FR-08)
+            Assert.Equal(1, Convert.ToInt32(wsRaw.Cells[5, 23].Value)); // FR-01
+            Assert.Equal(0, Convert.ToInt32(wsRaw.Cells[5, 24].Value)); // FR-02
+            Assert.Equal(0, Convert.ToInt32(wsRaw.Cells[5, 25].Value)); // FR-03
+            Assert.Equal(0, Convert.ToInt32(wsRaw.Cells[5, 26].Value)); // FR-04
+            Assert.Equal(1, Convert.ToInt32(wsRaw.Cells[5, 27].Value)); // FR-05
+            Assert.Equal(0, Convert.ToInt32(wsRaw.Cells[5, 28].Value)); // FR-06
+        }
+
+        // Khordad 1405 (final assessment issuance month -> FR-02, FR-03, FR-04, FR-06, FR-08 only)
+        var resKhordad = await _service.ExportVerificationExcelAsync(null, null, "REP_TEST", CancellationToken.None, null, 1405, 3);
+        Assert.True(resKhordad.IsSuccess);
+        using (var pkg = new ExcelPackage(new MemoryStream(resKhordad.Value!)))
+        {
+            var wsRaw = pkg.Workbook.Worksheets["داده‌های خام رسیدگی"];
+            var wsRank = pkg.Workbook.Worksheets["رتبه‌بندی و محاسبات فرمولی"];
+            Assert.Contains("خرداد ۱۴۰۵", wsRaw.Cells["A2"].Value?.ToString());
+            Assert.Contains("خرداد ۱۴۰۵", wsRank.Cells["A1"].Value?.ToString());
+            Assert.Null(wsRaw.Cells[5, 20].Value);    // Issuance days cleared (FR-07)
+            Assert.NotNull(wsRaw.Cells[5, 22].Value); // Total days populated (FR-08)
+            Assert.Equal(0, Convert.ToInt32(wsRaw.Cells[5, 23].Value)); // FR-01
+            Assert.Equal(1, Convert.ToInt32(wsRaw.Cells[5, 24].Value)); // FR-02
+            Assert.Equal(1, Convert.ToInt32(wsRaw.Cells[5, 25].Value)); // FR-03
+            Assert.Equal(0, Convert.ToInt32(wsRaw.Cells[5, 26].Value)); // FR-04
+            Assert.Equal(0, Convert.ToInt32(wsRaw.Cells[5, 27].Value)); // FR-05
+            Assert.Equal(0, Convert.ToInt32(wsRaw.Cells[5, 28].Value)); // FR-06
+        }
+    }
 }
