@@ -42,7 +42,8 @@ public class LlmAssistantControllerTests
         TaxSummary.Application.Services.IEmployeeReportService? reportService = null,
         TaxSummaryDbContext? dbContext = null,
         TaxSummary.Application.Services.ITaxRefundService? taxRefundService = null,
-        TaxSummary.Application.Services.Reporting.IExecutiveReportingService? reportingService = null)
+        TaxSummary.Application.Services.Reporting.IExecutiveReportingService? reportingService = null,
+        TaxSummary.Application.Services.Reporting.IAuditorPerformanceService? auditorService = null)
     {
         var controller = new LlmAssistantController(
             llm,
@@ -50,6 +51,7 @@ public class LlmAssistantControllerTests
             reportService ?? new Mock<TaxSummary.Application.Services.IEmployeeReportService>().Object,
             taxRefundService ?? new Mock<TaxSummary.Application.Services.ITaxRefundService>().Object,
             reportingService ?? new Mock<TaxSummary.Application.Services.Reporting.IExecutiveReportingService>().Object,
+            auditorService ?? new Mock<TaxSummary.Application.Services.Reporting.IAuditorPerformanceService>().Object,
             dbContext ?? CreateInMemoryDb(),
             NullLogger<LlmAssistantController>.Instance);
 

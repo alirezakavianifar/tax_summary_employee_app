@@ -27,6 +27,7 @@ public class LlmColumnMappingTests
             new Mock<IEmployeeReportService>().Object,
             new Mock<ITaxRefundService>().Object,
             new Mock<IExecutiveReportingService>().Object,
+            new Mock<IAuditorPerformanceService>().Object,
             db,
             NullLogger<LlmAssistantController>.Instance);
 

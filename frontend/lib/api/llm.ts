@@ -296,4 +296,23 @@ export const llmApi = {
     )
     return res.data
   },
+
+  async getAuditorCoaching(
+    params: {
+      auditorName: string
+      fiscalYear?: number
+      reportCode?: string
+      groupBy?: string
+      shamsiYear?: number
+      shamsiMonth?: number
+    },
+    signal?: AbortSignal
+  ): Promise<LlmSummaryResponse> {
+    const res = await apiClient.post<LlmSummaryResponse>(
+      '/llm/auditor-coaching',
+      params,
+      { signal, timeout: 190_000 }
+    )
+    return res.data
+  },
 }

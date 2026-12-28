@@ -45,6 +45,7 @@ public class LlmCatalogSearchTests
             new Mock<IEmployeeReportService>().Object,
             new Mock<ITaxRefundService>().Object,
             reporting,
+            new Mock<IAuditorPerformanceService>().Object,
             db,
             NullLogger<LlmAssistantController>.Instance);
 

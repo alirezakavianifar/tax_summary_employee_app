@@ -150,6 +150,7 @@ public class LlmPivotSuggestionTests
             new Mock<IEmployeeReportService>().Object,
             new Mock<ITaxRefundService>().Object,
             mockReporting.Object,
+            new Mock<IAuditorPerformanceService>().Object,
             db,
             NullLogger<LlmAssistantController>.Instance);
 

@@ -31,6 +31,13 @@ public sealed record SuggestColumnMappingRequest(List<ColumnMappingCandidateDto>
 public sealed record RagPageDto(string Label, string Text);
 public sealed record RagIndexDocumentRequest(string DocId, string Title, List<RagPageDto> Pages);
 public sealed record RagSearchRequest(string Query, int TopK = 3, bool Summarize = false);
+public sealed record AuditorCoachingRequest(
+    string AuditorName,
+    int? FiscalYear = null,
+    string? ReportCode = null,
+    string? GroupBy = null,
+    int? ShamsiYear = null,
+    int? ShamsiMonth = null);
 
 [ApiController]
 [Route("api/llm")]
@@ -67,6 +74,7 @@ public sealed class LlmAssistantController : ControllerBase
     private readonly IEmployeeReportService _employeeReportService;
     private readonly ITaxRefundService _taxRefundService;
     private readonly IExecutiveReportingService _executiveReportingService;
+    private readonly IAuditorPerformanceService _auditorPerformanceService;
     private readonly TaxSummaryDbContext _dbContext;
     private readonly ILogger<LlmAssistantController> _logger;
 
@@ -76,6 +84,7 @@ public sealed class LlmAssistantController : ControllerBase
         IEmployeeReportService employeeReportService,
         ITaxRefundService taxRefundService,
         IExecutiveReportingService executiveReportingService,
+        IAuditorPerformanceService auditorPerformanceService,
         TaxSummaryDbContext dbContext,
         ILogger<LlmAssistantController> logger)
     {
@@ -84,6 +93,7 @@ public sealed class LlmAssistantController : ControllerBase
         _employeeReportService = employeeReportService;
         _taxRefundService = taxRefundService;
         _executiveReportingService = executiveReportingService;
+        _auditorPerformanceService = auditorPerformanceService;
         _dbContext = dbContext;
         _logger = logger;
     }
@@ -1201,6 +1211,129 @@ public sealed class LlmAssistantController : ControllerBase
             warningUnmatchedNumbers = fidelity.UnmatchedNumbers,
             embeddingModel = embedModel,
             chatModel = llmResult.Model ?? _options.Model,
+            durationMs = llmResult.DurationMs
+        });
+    }
+
+    /// <summary>
+    /// Generates a short Persian 360-degree coaching paragraph grounded strictly in the deterministic
+    /// SRS scorecard from IAuditorPerformanceService. Cached in LlmInteractionLogs by input hash.
+    /// </summary>
+    [HttpPost("auditor-coaching")]
+    [RequireModuleAccess("action_ai_draft_narrative")]
+    public async Task<IActionResult> AuditorCoaching(
+        [FromBody] AuditorCoachingRequest request,
+        CancellationToken ct)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.AuditorName))
+        {
+            return BadRequest(new { error = "نام حسابرس، سرممیز یا اداره الزامی است." });
+        }
+
+        var scorecardResult = await _auditorPerformanceService.GetAuditorSrsScorecardAsync(
+            request.AuditorName.Trim(),
+            request.FiscalYear,
+            request.ReportCode,
+            ct,
+            request.GroupBy,
+            request.ShamsiYear,
+            request.ShamsiMonth);
+
+        if (scorecardResult.IsFailure || scorecardResult.Value is null)
+        {
+            return NotFound(new { error = scorecardResult.Error ?? "کارنامه عملکرد یافت نشد." });
+        }
+
+        var sc = scorecardResult.Value;
+        var topPositive = sc.Indicators
+            .Where(i => !i.IsNegative && i.TotalPoints > 0)
+            .OrderByDescending(i => i.TotalPoints)
+            .Take(3)
+            .Select(i => $"{i.IndicatorCode} ({i.IndicatorTitle}): +{i.TotalPoints}")
+            .ToList();
+        var topNegative = sc.Indicators
+            .Where(i => i.IsNegative && i.TotalPoints < 0)
+            .OrderBy(i => i.TotalPoints)
+            .Take(3)
+            .Select(i => $"{i.IndicatorCode} ({i.IndicatorTitle}): {i.TotalPoints}")
+            .ToList();
+
+        var facts =
+            $"دوره: {sc.PeriodLabelFa ?? "کل دوره"}\n" +
+            $"تعداد پرونده: {sc.TotalCases}\n" +
+            $"امتیاز کل: {sc.TotalScore}\n" +
+            $"امتیازات مثبت: {sc.TotalPositivePoints}\n" +
+            $"کسورات منفی: {sc.TotalNegativeDeductions}\n" +
+            $"رتبه استانی: {sc.ProvincialRank}\n" +
+            $"سطح عملکرد: {sc.PerformanceTier} ({sc.TierTitleFa})\n" +
+            $"نقاط قوت: {(topPositive.Count > 0 ? string.Join("، ", topPositive) : "-")}\n" +
+            $"موارد نیازمند بهبود: {(topNegative.Count > 0 ? string.Join("، ", topNegative) : "-")}";
+
+        var model = _options.Model;
+        var inputHash = ComputeSha256Hex($"coaching_v1|{model}|{sc.AuditorName}|{facts}");
+
+        var cached = await TryGetCachedResponseAsync("auditor_coaching", inputHash, model, ct);
+        if (!string.IsNullOrWhiteSpace(cached))
+        {
+            var cachedFidelity = NumericFidelityValidator.Validate(cached, facts);
+            return Ok(new
+            {
+                summary = cached,
+                cached = true,
+                warningUnmatchedNumbers = cachedFidelity.UnmatchedNumbers,
+                model,
+                durationMs = 0L
+            });
+        }
+
+        if (!_options.Enabled)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
+            });
+        }
+
+        const string systemPrompt =
+            "شما مشاور ارشد ارزیابی عملکرد اداره کل امور مالیاتی هستید. " +
+            "بر اساس آمار کارنامه زیر یک بند کوتاه، حرفه‌ای و سازنده فارسی (حداکثر ۱۲۰ کلمه) شامل نقاط قوت و اولویت بهبود بنویسید. " +
+            "قوانین الزامی: ۱) فقط از اعداد و شاخص‌های موجود در ورودی استفاده کنید و هیچ امتیاز یا عددی محاسبه یا اضافه نکنید. " +
+            "۲) فقط متن نهایی پاراگراف را برگردانید.";
+
+        var llmResult = await _llm.ChatAsync(
+            systemPrompt: systemPrompt,
+            userPrompt: facts,
+            numPredict: 260,
+            temperature: 0.15,
+            think: false,
+            ct: ct);
+
+        await TryLogInteractionAsync(
+            featureKey: "auditor_coaching",
+            model: llmResult.Model ?? model,
+            inputHash: inputHash,
+            promptSummary: facts,
+            durationMs: llmResult.DurationMs,
+            succeeded: llmResult.Success,
+            errorCode: llmResult.Error,
+            ct: ct,
+            cachedResponse: llmResult.Success ? llmResult.Content : null);
+
+        if (!llmResult.Success)
+        {
+            var message = llmResult.Error == "LLM_BUSY"
+                ? "سرویس هوش مصنوعی موقتاً مشغول است؛ لطفاً چند لحظه بعد تلاش کنید."
+                : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست.";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = message });
+        }
+
+        var fidelity = NumericFidelityValidator.Validate(llmResult.Content, facts);
+        return Ok(new
+        {
+            summary = llmResult.Content,
+            cached = false,
+            warningUnmatchedNumbers = fidelity.UnmatchedNumbers,
+            model = llmResult.Model ?? model,
             durationMs = llmResult.DurationMs
         });
     }
