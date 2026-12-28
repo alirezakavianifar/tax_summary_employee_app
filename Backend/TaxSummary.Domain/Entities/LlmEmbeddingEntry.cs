@@ -13,5 +13,8 @@ public sealed class LlmEmbeddingEntry
     public string Model { get; set; } = string.Empty;
     public int Dimensions { get; set; }
     public byte[] VectorBlob { get; set; } = [];
+    public string? Title { get; set; }
+    public string? ClauseLabel { get; set; }
+    public string? TextExcerpt { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

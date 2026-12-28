@@ -28,6 +28,9 @@ public sealed record CatalogSemanticSearchRequest(string Query, int TopK = 8);
 public sealed record SuggestPivotRequest(string ReportCode, string Query);
 public sealed record ColumnMappingCandidateDto(string FieldName, string Header, string? Sample = null);
 public sealed record SuggestColumnMappingRequest(List<ColumnMappingCandidateDto> Columns);
+public sealed record RagPageDto(string Label, string Text);
+public sealed record RagIndexDocumentRequest(string DocId, string Title, List<RagPageDto> Pages);
+public sealed record RagSearchRequest(string Query, int TopK = 3, bool Summarize = false);
 
 [ApiController]
 [Route("api/llm")]
@@ -56,6 +59,8 @@ public sealed class LlmAssistantController : ControllerBase
 
     private const string CatalogSourceType = "report_catalog";
     private const double MinCatalogSimilarityScore = 0.20;
+    private const string LegalCircularSourceType = "legal_circular";
+    private const double MinRagSimilarityScore = 0.20;
 
     private readonly ILlmProvider _llm;
     private readonly OllamaOptions _options;
@@ -969,6 +974,233 @@ public sealed class LlmAssistantController : ControllerBase
             deterministicCount = deterministic.Count,
             llmSuggestedCount = llmSuggestions.Count,
             model = llmResult.Model ?? _options.Model,
+            durationMs = llmResult.DurationMs
+        });
+    }
+
+    /// <summary>
+    /// Chunks and embeds an approved regulatory document or circular (e.g., Articles 242/243 ق.م.م)
+    /// into SQLite LlmEmbeddingEntries for offline retrieval-first RAG. Skips unchanged chunks.
+    /// </summary>
+    [HttpPost("rag/index-document")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> RagIndexDocument(
+        [FromBody] RagIndexDocumentRequest request,
+        CancellationToken ct)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.DocId) || string.IsNullOrWhiteSpace(request.Title) || request.Pages is null || request.Pages.Count == 0)
+        {
+            return BadRequest(new { error = "شناسه سند، عنوان و حداقل یک صفحه/بخش الزامی است." });
+        }
+
+        if (request.Pages.Count > 100)
+        {
+            return BadRequest(new { error = "حداکثر ۱۰۰ صفحه در هر درخواست نمایه‌سازی مجاز است." });
+        }
+
+        if (!_options.Enabled)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
+            });
+        }
+
+        var model = _options.EmbeddingModel;
+        var docId = request.DocId.Trim();
+        var title = request.Title.Trim();
+        var existingEntries = await _dbContext.LlmEmbeddingEntries
+            .Where(x => x.SourceType == LegalCircularSourceType && x.Model == model && x.SourceKey.StartsWith(docId + "#"))
+            .ToDictionaryAsync(x => x.SourceKey, StringComparer.OrdinalIgnoreCase, ct);
+
+        int indexed = 0, skipped = 0, failed = 0;
+        for (var pIdx = 0; pIdx < request.Pages.Count; pIdx++)
+        {
+            var page = request.Pages[pIdx];
+            var baseLabel = string.IsNullOrWhiteSpace(page.Label) ? $"صفحه {pIdx + 1}" : page.Label.Trim();
+            var chunks = LlmLegalChunker.Chunk(page.Text, baseLabel);
+
+            foreach (var chunk in chunks)
+            {
+                var sourceKey = $"{docId}#{pIdx + 1}#{chunk.Index}";
+                var contentHash = ComputeSha256Hex($"rag_v1|{model}|{title}|{chunk.ClauseLabel}|{chunk.Text}");
+
+                if (existingEntries.TryGetValue(sourceKey, out var existing) &&
+                    string.Equals(existing.ContentHash, contentHash, StringComparison.Ordinal))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                var embedResult = await _llm.EmbedAsync($"{title}\n{chunk.ClauseLabel}\n{chunk.Text}", ct);
+                if (!embedResult.Success || embedResult.Vector.Length == 0)
+                {
+                    failed++;
+                    continue;
+                }
+
+                var normalized = VectorSimilarity.Normalize(embedResult.Vector);
+                var blob = VectorSimilarity.ToBytes(normalized);
+                var excerpt = chunk.Text.Length > 1950 ? chunk.Text[..1950] : chunk.Text;
+
+                if (existing is not null)
+                {
+                    existing.ContentHash = contentHash;
+                    existing.Dimensions = normalized.Length;
+                    existing.VectorBlob = blob;
+                    existing.Title = title;
+                    existing.ClauseLabel = chunk.ClauseLabel;
+                    existing.TextExcerpt = excerpt;
+                    existing.UpdatedAt = DateTime.UtcNow;
+                }
+                else
+                {
+                    _dbContext.LlmEmbeddingEntries.Add(new LlmEmbeddingEntry
+                    {
+                        SourceType = LegalCircularSourceType,
+                        SourceKey = sourceKey,
+                        ContentHash = contentHash,
+                        Model = model,
+                        Dimensions = normalized.Length,
+                        VectorBlob = blob,
+                        Title = title,
+                        ClauseLabel = chunk.ClauseLabel,
+                        TextExcerpt = excerpt,
+                        UpdatedAt = DateTime.UtcNow
+                    });
+                }
+
+                indexed++;
+            }
+        }
+
+        if (indexed > 0)
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+
+        return Ok(new { indexed, skipped, failed, model });
+    }
+
+    /// <summary>
+    /// Retrieval-first local RAG over indexed tax laws/circulars.
+    /// Always returns exact source citations first; calls qwen3:14b only when summarize=true.
+    /// </summary>
+    [HttpPost("rag/search")]
+    [RequireModuleAccess("action_ai_assistant")]
+    public async Task<IActionResult> RagSearch(
+        [FromBody] RagSearchRequest request,
+        CancellationToken ct)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.Query))
+        {
+            return BadRequest(new { error = "متن پرسش الزامی است." });
+        }
+
+        if (!_options.Enabled)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
+            });
+        }
+
+        var topK = Math.Clamp(request.TopK, 1, 8);
+        var queryEmbed = await _llm.EmbedAsync(request.Query.Trim(), ct);
+        if (!queryEmbed.Success || queryEmbed.Vector.Length == 0)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "سرویس تولید بردار معنایی موقتاً در دسترس نیست."
+            });
+        }
+
+        var queryVec = VectorSimilarity.Normalize(queryEmbed.Vector);
+        var embedModel = _options.EmbeddingModel;
+        var stored = await _dbContext.LlmEmbeddingEntries
+            .AsNoTracking()
+            .Where(x => x.SourceType == LegalCircularSourceType && x.Model == embedModel)
+            .ToListAsync(ct);
+
+        var citations = stored
+            .Select(e => new
+            {
+                sourceKey = e.SourceKey,
+                title = e.Title ?? string.Empty,
+                clauseLabel = e.ClauseLabel ?? string.Empty,
+                excerpt = e.TextExcerpt ?? string.Empty,
+                score = Math.Round(VectorSimilarity.CosineSimilarity(queryVec, VectorSimilarity.FromBytes(e.VectorBlob)), 4)
+            })
+            .Where(x => x.score >= MinRagSimilarityScore)
+            .OrderByDescending(x => x.score)
+            .Take(topK)
+            .ToList();
+
+        if (!request.Summarize || citations.Count == 0)
+        {
+            return Ok(new
+            {
+                citations,
+                answer = (string?)null,
+                warningUnmatchedNumbers = Array.Empty<string>(),
+                embeddingModel = embedModel,
+                chatModel = (string?)null,
+                durationMs = 0L
+            });
+        }
+
+        var contextText = string.Join(
+            "\n\n",
+            citations.Select((c, idx) => $"[{idx + 1}] {c.title} ({c.clauseLabel}):\n{c.excerpt}"));
+        var userPrompt = $"پرسش:\n{request.Query.Trim()}\n\nمستندات بازیابی‌شده:\n{contextText}";
+        var inputHash = ComputeSha256Hex($"rag_ans_v1|{request.Query.Trim()}|{contextText}");
+
+        const string systemPrompt =
+            "شما مشاور حقوقی مالیاتی هستید. صرفاً بر اساس «مستندات بازیابی‌شده» زیر، پرسش را در ۲ تا ۴ جمله رسمی فارسی پاسخ دهید. " +
+            "قوانین الزامی: ۱) به شماره منبع (مانند [1]) ارجاع دهید. " +
+            "۲) هیچ ماده قانونی، عدد یا حکمی خارج از مستندات اضافه نکنید. " +
+            "۳) اگر پاسخ در مستندات وجود ندارد، صراحتاً اعلام کنید.";
+
+        var llmResult = await _llm.ChatAsync(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            numPredict: 260,
+            temperature: 0.1,
+            think: false,
+            ct: ct);
+
+        await TryLogInteractionAsync(
+            featureKey: "rag_answer",
+            model: llmResult.Model ?? _options.Model,
+            inputHash: inputHash,
+            promptSummary: request.Query.Trim(),
+            durationMs: llmResult.DurationMs,
+            succeeded: llmResult.Success,
+            errorCode: llmResult.Error,
+            ct: ct);
+
+        if (!llmResult.Success)
+        {
+            return Ok(new
+            {
+                citations,
+                answer = (string?)null,
+                warningUnmatchedNumbers = Array.Empty<string>(),
+                embeddingModel = embedModel,
+                chatModel = _options.Model,
+                durationMs = llmResult.DurationMs,
+                summarizeError = "خلاصه‌سازی موقتاً در دسترس نیست؛ مستندات اصلی در بالا نمایش داده شده‌اند."
+            });
+        }
+
+        var fidelity = NumericFidelityValidator.Validate(llmResult.Content, contextText);
+        return Ok(new
+        {
+            citations,
+            answer = llmResult.Content,
+            warningUnmatchedNumbers = fidelity.UnmatchedNumbers,
+            embeddingModel = embedModel,
+            chatModel = llmResult.Model ?? _options.Model,
             durationMs = llmResult.DurationMs
         });
     }

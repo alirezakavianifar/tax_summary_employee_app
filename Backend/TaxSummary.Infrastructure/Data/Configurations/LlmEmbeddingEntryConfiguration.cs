@@ -31,6 +31,15 @@ public sealed class LlmEmbeddingEntryConfiguration : IEntityTypeConfiguration<Ll
         builder.Property(x => x.VectorBlob)
             .IsRequired();
 
+        builder.Property(x => x.Title)
+            .HasMaxLength(200);
+
+        builder.Property(x => x.ClauseLabel)
+            .HasMaxLength(120);
+
+        builder.Property(x => x.TextExcerpt)
+            .HasMaxLength(2000);
+
         builder.HasIndex(x => new { x.SourceType, x.SourceKey, x.Model })
             .IsUnique();
     }

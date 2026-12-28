@@ -85,6 +85,24 @@ export interface SuggestColumnMappingResponse {
   durationMs: number
 }
 
+export interface RagCitation {
+  sourceKey: string
+  title: string
+  clauseLabel: string
+  excerpt: string
+  score: number
+}
+
+export interface RagSearchResponse {
+  citations: RagCitation[]
+  answer: string | null
+  warningUnmatchedNumbers: string[]
+  embeddingModel: string
+  chatModel: string | null
+  durationMs: number
+  summarizeError?: string
+}
+
 export interface LlmActionResult<T = string> {
   success: boolean
   data?: T
@@ -249,6 +267,32 @@ export const llmApi = {
       '/llm/suggest-column-mapping',
       { columns },
       { signal, timeout: 190_000 }
+    )
+    return res.data
+  },
+
+  async ragSearch(
+    query: string,
+    options?: { topK?: number; summarize?: boolean; signal?: AbortSignal }
+  ): Promise<RagSearchResponse> {
+    const res = await apiClient.post<RagSearchResponse>(
+      '/llm/rag/search',
+      { query, topK: options?.topK ?? 3, summarize: options?.summarize ?? false },
+      { signal: options?.signal, timeout: 190_000 }
+    )
+    return res.data
+  },
+
+  async ragIndexDocument(
+    docId: string,
+    title: string,
+    pages: Array<{ label: string; text: string }>,
+    signal?: AbortSignal
+  ): Promise<{ indexed: number; skipped: number; failed: number; model: string }> {
+    const res = await apiClient.post(
+      '/llm/rag/index-document',
+      { docId, title, pages },
+      { signal, timeout: 180_000 }
     )
     return res.data
   },
