@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -22,6 +23,7 @@ public sealed record SummarizeAuditLogRequest(Guid AuditLogId);
 public sealed record KpiMetricItemDto(string Label, string Value);
 public sealed record SummarizeKpiRequest(string Title, List<KpiMetricItemDto> Metrics);
 public sealed record CatalogSemanticSearchRequest(string Query, int TopK = 8);
+public sealed record SuggestPivotRequest(string ReportCode, string Query);
 
 [ApiController]
 [Route("api/llm")]
@@ -619,6 +621,166 @@ public sealed class LlmAssistantController : ControllerBase
             .ToList();
 
         return Ok(new { results = matches, model });
+    }
+
+    private const string PivotSuggestionSchemaJson = """
+    {
+      "type": "object",
+      "properties": {
+        "supported": { "type": "boolean" },
+        "rowFields": { "type": "array", "items": { "type": "string" } },
+        "columnField": { "type": ["string", "null"] },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "field": { "type": "string" },
+              "aggregation": { "type": "string", "enum": ["Count", "CountDistinct", "Sum", "Average", "Min", "Max"] },
+              "showAs": { "type": "string", "enum": ["Value", "PercentOfGrandTotal", "PercentOfRowTotal", "PercentOfColumnTotal"] }
+            },
+            "required": ["field", "aggregation"]
+          }
+        },
+        "filters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "field": { "type": "string" },
+              "values": { "type": "array", "items": { "type": "string" } },
+              "dateGranularity": { "type": ["string", "null"], "enum": ["exact", "year", "yearMonth", null] }
+            },
+            "required": ["field", "values"]
+          }
+        },
+        "explanationFa": { "type": "string" }
+      },
+      "required": ["supported", "rowFields", "values", "filters", "explanationFa"]
+    }
+    """;
+
+    /// <summary>
+    /// Converts a Persian natural-language reporting request into a strictly allowlist-validated
+    /// PivotQueryRequestDto using Ollama's JSON schema format constraint. Never generates or runs SQL.
+    /// </summary>
+    [HttpPost("suggest-pivot")]
+    [RequireModuleAccess("action_ai_nl_reporting")]
+    public async Task<IActionResult> SuggestPivot(
+        [FromBody] SuggestPivotRequest request,
+        CancellationToken ct)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.ReportCode) || string.IsNullOrWhiteSpace(request.Query))
+        {
+            return BadRequest(new { error = "کد گزارش و متن درخواست الزامی است." });
+        }
+
+        if (!_options.Enabled)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
+            });
+        }
+
+        var userRole = User?.FindFirst(ClaimTypes.Role)?.Value;
+        var catalogResult = await _executiveReportingService.GetCatalogAsync(userRole, null, includeInactive: false, ct);
+        if (catalogResult.IsFailure || catalogResult.Value is null)
+        {
+            return BadRequest(new { error = catalogResult.Error ?? "خطا در دریافت فهرست گزارش‌ها." });
+        }
+
+        var report = catalogResult.Value.FirstOrDefault(r =>
+            string.Equals(r.Code, request.ReportCode.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (report is null)
+        {
+            return NotFound(new { error = "گزارش یافت نشد یا دسترسی به آن مجاز نیست." });
+        }
+
+        var allowedFields = (report.Columns ?? [])
+            .Where(c => !string.IsNullOrWhiteSpace(c.FieldName))
+            .Take(60)
+            .Select(c => new
+            {
+                field = c.FieldName,
+                label = c.PersianLabel,
+                type = c.DataType
+            })
+            .ToList();
+
+        var redactedQuery = PiiRedactor.Redact(request.Query.Trim());
+        var userPayload = JsonSerializer.Serialize(new
+        {
+            ALLOWED_FIELDS = allowedFields,
+            REQUEST = redactedQuery.RedactedText
+        });
+        var inputHash = ComputeSha256Hex($"pivot_v1|{report.Code}|{userPayload}");
+
+        const string systemPrompt =
+            "You convert Persian tax reporting requests into a strict JSON pivot specification. " +
+            "Rules: 1) Use ONLY field names from ALLOWED_FIELDS (or '_row_count' for Count values). Never invent fields or SQL. " +
+            "2) Allowed aggregations: Count, CountDistinct, Sum, Average, Min, Max. " +
+            "3) If the request cannot be mapped safely, set supported=false and explain briefly in Persian. " +
+            "4) Return JSON matching the schema only.";
+
+        using var schemaDoc = JsonDocument.Parse(PivotSuggestionSchemaJson);
+        var llmResult = await _llm.ChatAsync(
+            systemPrompt: systemPrompt,
+            userPrompt: userPayload,
+            jsonSchemaFormat: schemaDoc.RootElement.Clone(),
+            numPredict: 320,
+            temperature: 0.0,
+            think: false,
+            ct: ct);
+
+        await TryLogInteractionAsync(
+            featureKey: "suggest_pivot",
+            model: llmResult.Model ?? _options.Model,
+            inputHash: inputHash,
+            promptSummary: $"{report.Code}: {redactedQuery.RedactedText}",
+            durationMs: llmResult.DurationMs,
+            succeeded: llmResult.Success,
+            errorCode: llmResult.Error,
+            ct: ct);
+
+        if (!llmResult.Success)
+        {
+            var message = llmResult.Error == "LLM_BUSY"
+                ? "سرویس هوش مصنوعی موقتاً مشغول است؛ لطفاً چند لحظه بعد تلاش کنید."
+                : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست.";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = message });
+        }
+
+        LlmPivotSuggestionRawDto? raw = null;
+        try
+        {
+            raw = JsonSerializer.Deserialize<LlmPivotSuggestionRawDto>(
+                llmResult.Content,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+        catch (JsonException)
+        {
+            return Ok(new
+            {
+                supported = false,
+                pivotRequest = (object?)null,
+                explanationFa = "خروجی هوش مصنوعی قالب JSON معتبر نداشت.",
+                rejectedFields = Array.Empty<string>(),
+                model = llmResult.Model ?? _options.Model,
+                durationMs = llmResult.DurationMs
+            });
+        }
+
+        var validated = PivotSuggestionValidator.Validate(raw, report.Columns);
+        return Ok(new
+        {
+            supported = validated.Supported,
+            pivotRequest = validated.PivotRequest,
+            explanationFa = validated.ExplanationFa,
+            rejectedFields = validated.RejectedFields,
+            model = llmResult.Model ?? _options.Model,
+            durationMs = llmResult.DurationMs
+        });
     }
 
     private async Task<string?> TryGetCachedResponseAsync(

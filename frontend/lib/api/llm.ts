@@ -54,6 +54,15 @@ export interface CatalogSemanticSearchResponse {
   model: string
 }
 
+export interface SuggestPivotResponse {
+  supported: boolean
+  pivotRequest: Record<string, unknown> | null
+  explanationFa: string
+  rejectedFields: string[]
+  model: string
+  durationMs: number
+}
+
 export interface LlmActionResult<T = string> {
   success: boolean
   data?: T
@@ -194,6 +203,19 @@ export const llmApi = {
     model: string
   }> {
     const res = await apiClient.post('/llm/catalog-reindex', {}, { signal, timeout: 180_000 })
+    return res.data
+  },
+
+  async suggestPivot(
+    reportCode: string,
+    query: string,
+    signal?: AbortSignal
+  ): Promise<SuggestPivotResponse> {
+    const res = await apiClient.post<SuggestPivotResponse>(
+      '/llm/suggest-pivot',
+      { reportCode, query },
+      { signal, timeout: 190_000 }
+    )
     return res.data
   },
 }
