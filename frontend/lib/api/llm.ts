@@ -42,6 +42,18 @@ export interface LlmSummaryResponse {
   durationMs: number
 }
 
+export interface CatalogSemanticResultItem {
+  code: string
+  title: string
+  description: string
+  score: number
+}
+
+export interface CatalogSemanticSearchResponse {
+  results: CatalogSemanticResultItem[]
+  model: string
+}
+
 export interface LlmActionResult<T = string> {
   success: boolean
   data?: T
@@ -159,6 +171,29 @@ export const llmApi = {
       { title, metrics },
       { signal, timeout: 190_000 }
     )
+    return res.data
+  },
+
+  async searchCatalog(
+    query: string,
+    topK = 8,
+    signal?: AbortSignal
+  ): Promise<CatalogSemanticSearchResponse> {
+    const res = await apiClient.post<CatalogSemanticSearchResponse>(
+      '/llm/catalog-search',
+      { query, topK },
+      { signal, timeout: 60_000 }
+    )
+    return res.data
+  },
+
+  async reindexCatalog(signal?: AbortSignal): Promise<{
+    indexed: number
+    skipped: number
+    failed: number
+    model: string
+  }> {
+    const res = await apiClient.post('/llm/catalog-reindex', {}, { signal, timeout: 180_000 })
     return res.data
   },
 }

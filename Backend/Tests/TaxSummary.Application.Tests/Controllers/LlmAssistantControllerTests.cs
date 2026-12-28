@@ -41,13 +41,15 @@ public class LlmAssistantControllerTests
         OllamaOptions ollamaOptions,
         TaxSummary.Application.Services.IEmployeeReportService? reportService = null,
         TaxSummaryDbContext? dbContext = null,
-        TaxSummary.Application.Services.ITaxRefundService? taxRefundService = null)
+        TaxSummary.Application.Services.ITaxRefundService? taxRefundService = null,
+        TaxSummary.Application.Services.Reporting.IExecutiveReportingService? reportingService = null)
     {
         var controller = new LlmAssistantController(
             llm,
             Options.Create(ollamaOptions),
             reportService ?? new Mock<TaxSummary.Application.Services.IEmployeeReportService>().Object,
             taxRefundService ?? new Mock<TaxSummary.Application.Services.ITaxRefundService>().Object,
+            reportingService ?? new Mock<TaxSummary.Application.Services.Reporting.IExecutiveReportingService>().Object,
             dbContext ?? CreateInMemoryDb(),
             NullLogger<LlmAssistantController>.Instance);
 
