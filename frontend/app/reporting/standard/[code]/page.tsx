@@ -114,6 +114,7 @@ function StandardReportDetailContent() {
   const { reportVisualPolicy, prefersReducedMotion } = useBranding()
   const { settings, refreshSettings, isActionVisible } = useMenuSettings()
   const canEditReport = isAdmin || isActionVisible('action_reporting_edit_custom_dataset', 'module_reporting')
+  const canDeleteReport = isAdmin || isActionVisible('action_reporting_delete_custom_dataset', 'module_reporting')
   const [pinSubmitting, setPinSubmitting] = useState(false)
 
   const isCurrentReportInMenu = React.useMemo(() => {
@@ -790,24 +791,28 @@ function StandardReportDetailContent() {
           {/* Custom Report Actions: Tweak & Delete | System Report View Settings */}
           {isCustom ? (
             <>
-              <IconTooltipAction
-                size="md"
-                onClick={() => setIsTweakOpen(true)}
-                label="سفارشی‌سازی (Tweak)"
-                className="bg-purple-50 text-purple-700 hover:bg-purple-600 hover:text-white border border-purple-200 shadow-2xs"
-              >
-                <SlidersHorizontal className="w-4 h-4" />
-              </IconTooltipAction>
+              {canEditReport && (
+                <IconTooltipAction
+                  size="md"
+                  onClick={() => setIsTweakOpen(true)}
+                  label="سفارشی‌سازی (Tweak)"
+                  className="bg-purple-50 text-purple-700 hover:bg-purple-600 hover:text-white border border-purple-200 shadow-2xs"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                </IconTooltipAction>
+              )}
 
-              <IconTooltipAction
-                size="md"
-                onClick={() => setIsDeleteModalOpen(true)}
-                label="حذف گزارش"
-                ariaLabel="حذف دائمی این گزارش و داده‌های جدول آن"
-                className="bg-red-50 text-red-600 hover:bg-red-600 hover:text-white border border-red-200 shadow-2xs"
-              >
-                <Trash2 className="w-4 h-4" />
-              </IconTooltipAction>
+              {canDeleteReport && (
+                <IconTooltipAction
+                  size="md"
+                  onClick={() => setIsDeleteModalOpen(true)}
+                  label="حذف گزارش"
+                  ariaLabel="حذف دائمی این گزارش و داده‌های جدول آن"
+                  className="bg-red-50 text-red-600 hover:bg-red-600 hover:text-white border border-red-200 shadow-2xs"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </IconTooltipAction>
+              )}
             </>
           ) : (
             canEditReport &&
@@ -1596,7 +1601,7 @@ function StandardReportDetailContent() {
 
       {/* Delete Confirmation Modal */}
       <DeleteReportModal
-        isOpen={isDeleteModalOpen}
+        isOpen={canDeleteReport && isDeleteModalOpen}
         report={reportDef}
         onClose={() => setIsDeleteModalOpen(false)}
         onDeleted={() => {
