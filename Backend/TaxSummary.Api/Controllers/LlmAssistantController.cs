@@ -8,12 +8,14 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TaxSummary.Api.Attributes;
+using TaxSummary.Application.DTOs.Reporting;
 using TaxSummary.Application.Services;
 using TaxSummary.Application.Services.Llm;
 using TaxSummary.Application.Services.Reporting;
 using TaxSummary.Domain.Entities;
 using TaxSummary.Infrastructure.Data;
 using TaxSummary.Infrastructure.Services.Llm;
+using TaxSummary.Infrastructure.Services.Reporting;
 
 namespace TaxSummary.Api.Controllers;
 
@@ -24,6 +26,8 @@ public sealed record KpiMetricItemDto(string Label, string Value);
 public sealed record SummarizeKpiRequest(string Title, List<KpiMetricItemDto> Metrics);
 public sealed record CatalogSemanticSearchRequest(string Query, int TopK = 8);
 public sealed record SuggestPivotRequest(string ReportCode, string Query);
+public sealed record ColumnMappingCandidateDto(string FieldName, string Header, string? Sample = null);
+public sealed record SuggestColumnMappingRequest(List<ColumnMappingCandidateDto> Columns);
 
 [ApiController]
 [Route("api/llm")]
@@ -778,6 +782,192 @@ public sealed class LlmAssistantController : ControllerBase
             pivotRequest = validated.PivotRequest,
             explanationFa = validated.ExplanationFa,
             rejectedFields = validated.RejectedFields,
+            model = llmResult.Model ?? _options.Model,
+            durationMs = llmResult.DurationMs
+        });
+    }
+
+    private const string ColumnMappingSchemaJson = """
+    {
+      "type": "object",
+      "properties": {
+        "mappings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fieldName": { "type": "string" },
+              "suggestedRole": { "type": "string" },
+              "confidence": { "type": "number" },
+              "reasonFa": { "type": "string" }
+            },
+            "required": ["fieldName", "suggestedRole", "confidence", "reasonFa"]
+          }
+        }
+      },
+      "required": ["mappings"]
+    }
+    """;
+
+    /// <summary>
+    /// Hybrid semantic column header mapper: runs deterministic SemanticAuditFieldMapper first
+    /// and sends ONLY unmapped headers (with optional redacted sample) to local Ollama.
+    /// Returns human-confirmation-only suggestions.
+    /// </summary>
+    [HttpPost("suggest-column-mapping")]
+    [RequireModuleAccess("action_ai_nl_reporting")]
+    public async Task<IActionResult> SuggestColumnMapping(
+        [FromBody] SuggestColumnMappingRequest request,
+        CancellationToken ct)
+    {
+        if (request?.Columns is null || request.Columns.Count == 0)
+        {
+            return BadRequest(new { error = "حداقل یک ستون برای پیشنهاد نگاشت الزامی است." });
+        }
+
+        if (request.Columns.Count > 60)
+        {
+            return BadRequest(new { error = "حداکثر ۶۰ ستون در هر درخواست مجاز است." });
+        }
+
+        var datasetColumns = request.Columns
+            .Where(c => !string.IsNullOrWhiteSpace(c.FieldName))
+            .Select(c => new CustomDatasetColumnDto
+            {
+                FieldName = c.FieldName.Trim(),
+                OriginalHeader = c.Header?.Trim() ?? string.Empty,
+                PersianLabel = c.Header?.Trim() ?? string.Empty
+            })
+            .ToList();
+
+        var mapper = SemanticAuditFieldMapper.FromColumns(datasetColumns);
+        var deterministic = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        void Register(string? field, string role)
+        {
+            if (!string.IsNullOrWhiteSpace(field) && !deterministic.ContainsKey(field))
+                deterministic[field] = role;
+        }
+
+        Register(mapper.AuditorNameField, "auditor_name");
+        Register(mapper.AuditorNationalIdField, "auditor_national_id");
+        Register(mapper.SupervisorNameField, "supervisor_name");
+        Register(mapper.SupervisorNationalIdField, "supervisor_national_id");
+        Register(mapper.TaxpayerTinField, "taxpayer_tin");
+        Register(mapper.OfficeNameField, "office_name");
+        Register(mapper.TaxSourceField, "tax_source");
+        Register(mapper.CaseTypeField, "case_type");
+        Register(mapper.DeclaredTaxField, "declared_tax");
+        Register(mapper.AssessedTaxField, "assessed_tax");
+        Register(mapper.FinalTaxField, "final_tax");
+        Register(mapper.AssignmentDateField, "assignment_date");
+        Register(mapper.NoticeDateField, "notice_date");
+        Register(mapper.FinalNoticeDateField, "final_notice_date");
+        Register(mapper.RiskLevelField, "risk_level");
+        Register(mapper.AuditStatusField, "audit_status");
+        Register(mapper.CurrentStatusField, "current_status");
+        Register(mapper.DeclarationIdField, "declaration_id");
+        Register(mapper.ImportanceTypeField, "importance_type");
+        Register(mapper.FinalizationSourceField, "finalization_source");
+
+        var merged = deterministic
+            .Select(kv => new ColumnMappingResultItem(
+                FieldName: kv.Key,
+                SuggestedRole: kv.Value,
+                Confidence: 1.0,
+                Source: "deterministic",
+                ReasonFa: "تشخیص قطعی بر اساس قوانین سامانه"))
+            .ToList();
+
+        var unmapped = request.Columns
+            .Where(c => !string.IsNullOrWhiteSpace(c.FieldName) && !deterministic.ContainsKey(c.FieldName.Trim()))
+            .Take(30)
+            .Select(c => new
+            {
+                fieldName = c.FieldName.Trim(),
+                header = c.Header?.Trim() ?? string.Empty,
+                sample = string.IsNullOrWhiteSpace(c.Sample) ? null : PiiRedactor.Redact(c.Sample.Trim()).RedactedText
+            })
+            .ToList();
+
+        if (unmapped.Count == 0)
+        {
+            return Ok(new
+            {
+                mappings = merged,
+                deterministicCount = merged.Count,
+                llmSuggestedCount = 0,
+                model = _options.Model,
+                durationMs = 0L
+            });
+        }
+
+        if (!_options.Enabled)
+        {
+            return Ok(new
+            {
+                mappings = merged,
+                deterministicCount = merged.Count,
+                llmSuggestedCount = 0,
+                model = _options.Model,
+                durationMs = 0L
+            });
+        }
+
+        var userPayload = JsonSerializer.Serialize(new
+        {
+            ALLOWED_ROLES = ColumnMappingSuggestionValidator.AllowedRoles.OrderBy(x => x).ToArray(),
+            UNMAPPED_COLUMNS = unmapped
+        });
+        var inputHash = ComputeSha256Hex($"colmap_v1|{userPayload}");
+
+        const string systemPrompt =
+            "Map unmapped Persian Excel/SQL column headers to the best semantic role from ALLOWED_ROLES. " +
+            "Use 'unknown' if confidence is below 0.6. Do not invent role names. Return JSON only.";
+
+        using var schemaDoc = JsonDocument.Parse(ColumnMappingSchemaJson);
+        var llmResult = await _llm.ChatAsync(
+            systemPrompt: systemPrompt,
+            userPrompt: userPayload,
+            jsonSchemaFormat: schemaDoc.RootElement.Clone(),
+            numPredict: 320,
+            temperature: 0.0,
+            think: false,
+            ct: ct);
+
+        await TryLogInteractionAsync(
+            featureKey: "suggest_column_mapping",
+            model: llmResult.Model ?? _options.Model,
+            inputHash: inputHash,
+            promptSummary: $"Unmapped columns: {unmapped.Count}",
+            durationMs: llmResult.DurationMs,
+            succeeded: llmResult.Success,
+            errorCode: llmResult.Error,
+            ct: ct);
+
+        var llmSuggestions = new List<ColumnMappingResultItem>();
+        if (llmResult.Success)
+        {
+            try
+            {
+                var raw = JsonSerializer.Deserialize<LlmColumnMappingRawResponseDto>(
+                    llmResult.Content,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                var unmappedSet = unmapped.Select(u => u.fieldName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                llmSuggestions = ColumnMappingSuggestionValidator.Validate(raw, unmappedSet);
+            }
+            catch (JsonException)
+            {
+                // Keep deterministic results intact if LLM output could not be parsed
+            }
+        }
+
+        merged.AddRange(llmSuggestions);
+        return Ok(new
+        {
+            mappings = merged,
+            deterministicCount = deterministic.Count,
+            llmSuggestedCount = llmSuggestions.Count,
             model = llmResult.Model ?? _options.Model,
             durationMs = llmResult.DurationMs
         });

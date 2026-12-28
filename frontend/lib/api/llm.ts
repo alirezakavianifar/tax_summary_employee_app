@@ -63,6 +63,28 @@ export interface SuggestPivotResponse {
   durationMs: number
 }
 
+export interface ColumnMappingCandidate {
+  fieldName: string
+  header: string
+  sample?: string
+}
+
+export interface ColumnMappingSuggestion {
+  fieldName: string
+  suggestedRole: string
+  confidence: number
+  source: 'deterministic' | 'llm'
+  reasonFa: string
+}
+
+export interface SuggestColumnMappingResponse {
+  mappings: ColumnMappingSuggestion[]
+  deterministicCount: number
+  llmSuggestedCount: number
+  model: string
+  durationMs: number
+}
+
 export interface LlmActionResult<T = string> {
   success: boolean
   data?: T
@@ -214,6 +236,18 @@ export const llmApi = {
     const res = await apiClient.post<SuggestPivotResponse>(
       '/llm/suggest-pivot',
       { reportCode, query },
+      { signal, timeout: 190_000 }
+    )
+    return res.data
+  },
+
+  async suggestColumnMapping(
+    columns: ColumnMappingCandidate[],
+    signal?: AbortSignal
+  ): Promise<SuggestColumnMappingResponse> {
+    const res = await apiClient.post<SuggestColumnMappingResponse>(
+      '/llm/suggest-column-mapping',
+      { columns },
       { signal, timeout: 190_000 }
     )
     return res.data
