@@ -48,20 +48,20 @@ public sealed class LlmAssistantController : ControllerBase
 {
     private const string DraftStatusPromptVersion = "v1";
     private const string DraftStatusSystemPrompt =
-        "Ø´Ù…Ø§ Ø¯Ø³ØªÛŒØ§Ø± Ù†Ú¯Ø§Ø±Ø´ Ø§Ø¯Ø§Ø±ÛŒ Ø§Ø¯Ø§Ø±Ù‡ Ú©Ù„ Ø§Ù…ÙˆØ± Ù…Ø§Ù„ÛŒØ§ØªÛŒ Ù‡Ø³ØªÛŒØ¯. " +
-        "Ù…ØªÙ† ÙˆØ±ÙˆØ¯ÛŒ Ø±Ø§ Ø¨Ù‡ ÛŒÚ© Ù¾Ø§Ø±Ø§Ú¯Ø±Ø§Ù Ø±Ø³Ù…ÛŒØŒ Ø±ÙˆØ§Ù† Ùˆ Ù…Ø®ØªØµØ± ÙØ§Ø±Ø³ÛŒ (Ø­Ø¯Ø§Ú©Ø«Ø± Û±Û¸Û° Ú©Ù„Ù…Ù‡) Ø¨Ø§Ø²Ù†ÙˆÛŒØ³ÛŒ Ú©Ù†ÛŒØ¯. " +
-        "Ù‚ÙˆØ§Ù†ÛŒÙ† Ø§Ù„Ø²Ø§Ù…ÛŒ: Û±) ÙÙ‚Ø· Ø§Ø² Ø§Ø¹Ø¯Ø§Ø¯ØŒ ØªØ§Ø±ÛŒØ®â€ŒÙ‡Ø§ØŒ Ø¹Ù†Ø§ÙˆÛŒÙ† Ùˆ Ø­Ù‚Ø§ÛŒÙ‚ Ù…ÙˆØ¬ÙˆØ¯ Ø¯Ø± Ù…ØªÙ† ÙˆØ±ÙˆØ¯ÛŒ Ø§Ø³ØªÙØ§Ø¯Ù‡ Ú©Ù†ÛŒØ¯ Ùˆ Ù‡ÛŒÚ† Ø¹Ø¯Ø¯ ÛŒØ§ ØªØ§Ø±ÛŒØ® Ø¬Ø¯ÛŒØ¯ÛŒ Ø§Ø¶Ø§ÙÙ‡ Ù†Ú©Ù†ÛŒØ¯. " +
-        "Û²) Ø§Ú¯Ø± Ù†Ø´Ø§Ù†Ú¯Ø±ÛŒ Ù…Ø§Ù†Ù†Ø¯ [ID_REDACTED] ÙˆØ¬ÙˆØ¯ Ø¯Ø§Ø´Øª Ø¢Ù† Ø±Ø§ ØªØºÛŒÛŒØ± Ù†Ø¯Ù‡ÛŒØ¯ ÛŒØ§ Ø­Ø°Ù Ú©Ù†ÛŒØ¯. " +
-        "Û³) ÙÙ‚Ø· Ù…ØªÙ† Ù†Ù‡Ø§ÛŒÛŒ Ø¨Ø§Ø²Ù†ÙˆÛŒØ³ÛŒâ€ŒØ´Ø¯Ù‡ Ø±Ø§ Ø¨Ø¯ÙˆÙ† ØªÙˆØ¶ÛŒØ­ Ø§Ø¶Ø§ÙÙ‡ Ø¨Ø±Ú¯Ø±Ø¯Ø§Ù†ÛŒØ¯.";
+        "شما دستیار نگارش اداری اداره کل امور مالیاتی هستید. " +
+        "متن ورودی را به یک پاراگراف رسمی، روان و مختصر فارسی (حداکثر ۱۸۰ کلمه) بازنویسی کنید. " +
+        "قوانین الزامی: ۱) فقط از اعداد، تاریخ‌ها، عناوین و حقایق موجود در متن ورودی استفاده کنید و هیچ عدد یا تاریخ جدیدی اضافه نکنید. " +
+        "۲) اگر نشانگری مانند [ID_REDACTED] وجود داشت آن را تغییر ندهید یا حذف کنید. " +
+        "۳) فقط متن نهایی بازنویسی‌شده را بدون توضیح اضافه برگردانید.";
 
     private const string JustificationPromptVersion = "v1";
     private static readonly Dictionary<string, string> JustificationSectionTitles = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["auditExaminationFindings"] = "Ø¨Ø±Ø±Ø³ÛŒ Ùˆ ÛŒØ§ÙØªÙ‡â€ŒÙ‡Ø§ÛŒ Ø­Ø³Ø§Ø¨Ø±Ø³ÛŒ",
-        ["legalGroundsAndReasoning"] = "Ù…Ø³ØªÙ†Ø¯Ø§Øª Ùˆ Ø§Ø³ØªØ¯Ù„Ø§Ù„ Ù‚Ø§Ù†ÙˆÙ†ÛŒ",
-        ["inquiriesAndDebtClearanceSummary"] = "Ø®Ù„Ø§ØµÙ‡ Ø§Ø³ØªØ¹Ù„Ø§Ù…Ø§Øª Ùˆ ØªØ³ÙˆÛŒÙ‡ Ø¨Ø¯Ù‡ÛŒ",
-        ["receiptsVerificationNotes"] = "Ù…Ù„Ø§Ø­Ø¸Ø§Øª Ø¨Ø±Ø±Ø³ÛŒ Ù‚Ø¨ÙˆØ¶ Ù¾Ø±Ø¯Ø§Ø®ØªÛŒ",
-        ["auditorConclusion"] = "Ù†ØªÛŒØ¬Ù‡â€ŒÚ¯ÛŒØ±ÛŒ Ùˆ Ù¾ÛŒØ´Ù†Ù‡Ø§Ø¯ Ú©Ø§Ø±Ø´Ù†Ø§Ø³"
+        ["auditExaminationFindings"] = "بررسی و یافته‌های حسابرسی",
+        ["legalGroundsAndReasoning"] = "مستندات و استدلال قانونی",
+        ["inquiriesAndDebtClearanceSummary"] = "خلاصه استعلامات و تسویه بدهی",
+        ["receiptsVerificationNotes"] = "ملاحظات بررسی قبوض پرداختی",
+        ["auditorConclusion"] = "نتیجه‌گیری و پیشنهاد کارشناس"
     };
 
     private const string CatalogSourceType = "report_catalog";
@@ -124,21 +124,21 @@ public sealed class LlmAssistantController : ControllerBase
     {
         if (request is null || request.ReportId == Guid.Empty)
         {
-            return BadRequest(new { error = "Ø´Ù†Ø§Ø³Ù‡ Ú¯Ø²Ø§Ø±Ø´ Ú©Ø§Ø±Ù…Ù†Ø¯ Ù†Ø§Ù…Ø¹ØªØ¨Ø± Ø§Ø³Øª." });
+            return BadRequest(new { error = "شناسه گزارش کارمند نامعتبر است." });
         }
 
         if (!_options.Enabled)
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
             {
-                error = "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…Ø­Ù„ÛŒ Ø¯Ø± Ø­Ø§Ù„ Ø­Ø§Ø¶Ø± ØºÛŒØ±ÙØ¹Ø§Ù„ Ø§Ø³Øª."
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
             });
         }
 
         var factsResult = await _employeeReportService.GenerateDescriptionAsync(request.ReportId, ct);
         if (factsResult.IsFailure || string.IsNullOrWhiteSpace(factsResult.Value))
         {
-            return NotFound(new { error = factsResult.Error ?? "Ú¯Ø²Ø§Ø±Ø´ Ú©Ø§Ø±Ù…Ù†Ø¯ ÛŒØ§ÙØª Ù†Ø´Ø¯." });
+            return NotFound(new { error = factsResult.Error ?? "گزارش کارمند یافت نشد." });
         }
 
         var redacted = PiiRedactor.Redact(factsResult.Value);
@@ -165,8 +165,8 @@ public sealed class LlmAssistantController : ControllerBase
         if (!llmResult.Success)
         {
             var message = llmResult.Error == "LLM_BUSY"
-                ? "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…ÙˆÙ‚ØªØ§Ù‹ Ù…Ø´ØºÙˆÙ„ Ø§Ø³ØªØ› Ù„Ø·ÙØ§Ù‹ Ú†Ù†Ø¯ Ù„Ø­Ø¸Ù‡ Ø¨Ø¹Ø¯ ØªÙ„Ø§Ø´ Ú©Ù†ÛŒØ¯."
-                : "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…Ø­Ù„ÛŒ Ù…ÙˆÙ‚ØªØ§Ù‹ Ø¯Ø± Ø¯Ø³ØªØ±Ø³ Ù†ÛŒØ³ØªØ› Ù…ÛŒâ€ŒØªÙˆØ§Ù†ÛŒØ¯ Ø§Ø² Ø¯Ú©Ù…Ù‡ ØªÙˆÙ„ÛŒØ¯ Ø®ÙˆØ¯Ú©Ø§Ø± ØªÙˆØ¶ÛŒØ­Ø§Øª Ø§Ø³ØªÙØ§Ø¯Ù‡ Ú©Ù†ÛŒØ¯.";
+                ? "سرویس هوش مصنوعی موقتاً مشغول است؛ لطفاً چند لحظه بعد تلاش کنید."
+                : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست؛ می‌توانید از دکمه تولید خودکار توضیحات استفاده کنید.";
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = message });
         }
 
@@ -181,7 +181,7 @@ public sealed class LlmAssistantController : ControllerBase
     }
 
     /// <summary>
-    /// Drafts a single section of a Tax Refund Justification Report (Ú¯Ø²Ø§Ø±Ø´ ØªÙˆØ¬ÛŒÙ‡ÛŒ) using strictly
+    /// Drafts a single section of a Tax Refund Justification Report (گزارش توجیهی) using strictly
     /// deterministic facts from ITaxRefundService.GenerateDefaultDraftAsync. Never mutates the case.
     /// </summary>
     [HttpPost("draft-justification-section")]
@@ -192,26 +192,26 @@ public sealed class LlmAssistantController : ControllerBase
     {
         if (request is null || request.CaseId == Guid.Empty || string.IsNullOrWhiteSpace(request.Section))
         {
-            return BadRequest(new { error = "Ø´Ù†Ø§Ø³Ù‡ Ù¾Ø±ÙˆÙ†Ø¯Ù‡ ÛŒØ§ Ø¨Ø®Ø´ Ú¯Ø²Ø§Ø±Ø´ ØªÙˆØ¬ÛŒÙ‡ÛŒ Ù†Ø§Ù…Ø¹ØªØ¨Ø± Ø§Ø³Øª." });
+            return BadRequest(new { error = "شناسه پرونده یا بخش گزارش توجیهی نامعتبر است." });
         }
 
         if (!JustificationSectionTitles.TryGetValue(request.Section.Trim(), out var sectionTitle))
         {
-            return BadRequest(new { error = "Ø¨Ø®Ø´ Ø§Ù†ØªØ®Ø§Ø¨â€ŒØ´Ø¯Ù‡ Ø¨Ø±Ø§ÛŒ Ú¯Ø²Ø§Ø±Ø´ ØªÙˆØ¬ÛŒÙ‡ÛŒ Ù…Ø¬Ø§Ø² Ù†ÛŒØ³Øª." });
+            return BadRequest(new { error = "بخش انتخاب‌شده برای گزارش توجیهی مجاز نیست." });
         }
 
         if (!_options.Enabled)
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
             {
-                error = "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…Ø­Ù„ÛŒ Ø¯Ø± Ø­Ø§Ù„ Ø­Ø§Ø¶Ø± ØºÛŒØ±ÙØ¹Ø§Ù„ Ø§Ø³Øª."
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
             });
         }
 
         var draftResult = await _taxRefundService.GenerateDefaultDraftAsync(request.CaseId, ct);
         if (draftResult.IsFailure || draftResult.Value is null)
         {
-            return NotFound(new { error = draftResult.Error ?? "Ù¾Ø±ÙˆÙ†Ø¯Ù‡ Ø§Ø³ØªØ±Ø¯Ø§Ø¯ ÛŒØ§ÙØª Ù†Ø´Ø¯." });
+            return NotFound(new { error = draftResult.Error ?? "پرونده استرداد یافت نشد." });
         }
 
         var dto = draftResult.Value;
@@ -230,18 +230,18 @@ public sealed class LlmAssistantController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(sectionFacts))
         {
-            return BadRequest(new { error = "Ø¯Ø§Ø¯Ù‡ Ù…Ø±Ø¬Ø¹ Ú©Ø§ÙÛŒ Ø¨Ø±Ø§ÛŒ Ø¨Ø§Ø²Ù†ÙˆÛŒØ³ÛŒ Ø§ÛŒÙ† Ø¨Ø®Ø´ ÙˆØ¬ÙˆØ¯ Ù†Ø¯Ø§Ø±Ø¯." });
+            return BadRequest(new { error = "داده مرجع کافی برای بازنویسی این بخش وجود ندارد." });
         }
 
         var redacted = PiiRedactor.Redact(sectionFacts);
         var inputHash = ComputeSha256Hex($"{JustificationPromptVersion}|{canonicalKey}|{redacted.RedactedText}");
         var systemPrompt =
-            $"Ø´Ù…Ø§ Ø¯Ø³ØªÛŒØ§Ø± Ù†Ú¯Ø§Ø±Ø´ Ø§Ø¯Ø§Ø±ÛŒ Ø§Ø¯Ø§Ø±Ù‡ Ú©Ù„ Ø§Ù…ÙˆØ± Ù…Ø§Ù„ÛŒØ§ØªÛŒ Ù‡Ø³ØªÛŒØ¯. " +
-            $"Ø¨Ù†Ø¯ Â«{sectionTitle}Â» Ú¯Ø²Ø§Ø±Ø´ ØªÙˆØ¬ÛŒÙ‡ÛŒ Ø§Ø³ØªØ±Ø¯Ø§Ø¯ Ø±Ø§ Ø¨Ù‡ ÛŒÚ© Ù¾Ø§Ø±Ø§Ú¯Ø±Ø§Ù Ø±Ø³Ù…ÛŒØŒ Ø¯Ù‚ÛŒÙ‚ Ùˆ Ù…Ø®ØªØµØ± ÙØ§Ø±Ø³ÛŒ (Ø­Ø¯Ø§Ú©Ø«Ø± Û±Û²Û° Ú©Ù„Ù…Ù‡) Ø¨Ø§Ø²Ù†ÙˆÛŒØ³ÛŒ Ú©Ù†ÛŒØ¯. " +
-            "Ù‚ÙˆØ§Ù†ÛŒÙ† Ø§Ù„Ø²Ø§Ù…ÛŒ: Û±) ÙÙ‚Ø· Ø§Ø² Ø§Ø¹Ø¯Ø§Ø¯ØŒ ØªØ§Ø±ÛŒØ®â€ŒÙ‡Ø§ØŒ Ù…ÙˆØ§Ø¯ Ù‚Ø§Ù†ÙˆÙ†ÛŒ Ùˆ Ø´Ù…Ø§Ø±Ù‡ Ù†Ø§Ù…Ù‡â€ŒÙ‡Ø§ÛŒ Ù…ÙˆØ¬ÙˆØ¯ Ø¯Ø± Ù…ØªÙ† ÙˆØ±ÙˆØ¯ÛŒ Ø§Ø³ØªÙØ§Ø¯Ù‡ Ú©Ù†ÛŒØ¯. " +
-            "Û²) Ù‡ÛŒÚ† Ø¹Ø¯Ø¯ØŒ ØªØ§Ø±ÛŒØ® ÛŒØ§ Ø´Ù…Ø§Ø±Ù‡ Ù†Ø§Ù…Ù‡â€ŒØ§ÛŒ Ø§Ø¶Ø§ÙÙ‡ Ù†Ú©Ù†ÛŒØ¯. " +
-            "Û³) Ø§Ú¯Ø± Ù†Ø´Ø§Ù†Ú¯Ø±ÛŒ Ù…Ø§Ù†Ù†Ø¯ [IBAN_REDACTED] ÛŒØ§ [ID_REDACTED] ÙˆØ¬ÙˆØ¯ Ø¯Ø§Ø´Øª Ø¢Ù† Ø±Ø§ Ø­ÙØ¸ Ú©Ù†ÛŒØ¯. " +
-            "Û´) ÙÙ‚Ø· Ù…ØªÙ† Ù†Ù‡Ø§ÛŒÛŒ Ù¾Ø§Ø±Ø§Ú¯Ø±Ø§Ù Ø±Ø§ Ø¨Ø±Ú¯Ø±Ø¯Ø§Ù†ÛŒØ¯.";
+            $"شما دستیار نگارش اداری اداره کل امور مالیاتی هستید. " +
+            $"بند «{sectionTitle}» گزارش توجیهی استرداد را به یک پاراگراف رسمی، دقیق و مختصر فارسی (حداکثر ۱۲۰ کلمه) بازنویسی کنید. " +
+            "قوانین الزامی: ۱) فقط از اعداد، تاریخ‌ها، مواد قانونی و شماره نامه‌های موجود در متن ورودی استفاده کنید. " +
+            "۲) هیچ عدد، تاریخ یا شماره نامه‌ای اضافه نکنید. " +
+            "۳) اگر نشانگری مانند [IBAN_REDACTED] یا [ID_REDACTED] وجود داشت آن را حفظ کنید. " +
+            "۴) فقط متن نهایی پاراگراف را برگردانید.";
 
         var llmResult = await _llm.ChatAsync(
             systemPrompt: systemPrompt,
@@ -264,8 +264,8 @@ public sealed class LlmAssistantController : ControllerBase
         if (!llmResult.Success)
         {
             var message = llmResult.Error == "LLM_BUSY"
-                ? "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…ÙˆÙ‚ØªØ§Ù‹ Ù…Ø´ØºÙˆÙ„ Ø§Ø³ØªØ› Ù„Ø·ÙØ§Ù‹ Ú†Ù†Ø¯ Ù„Ø­Ø¸Ù‡ Ø¨Ø¹Ø¯ ØªÙ„Ø§Ø´ Ú©Ù†ÛŒØ¯."
-                : "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…Ø­Ù„ÛŒ Ù…ÙˆÙ‚ØªØ§Ù‹ Ø¯Ø± Ø¯Ø³ØªØ±Ø³ Ù†ÛŒØ³ØªØ› Ù…ÛŒâ€ŒØªÙˆØ§Ù†ÛŒØ¯ Ø§Ø² Ø¯Ú©Ù…Ù‡ ØªÙˆÙ„ÛŒØ¯ Ù¾ÛŒØ´â€ŒÙ†ÙˆÛŒØ³ Ø§Ø³ØªÙØ§Ø¯Ù‡ Ú©Ù†ÛŒØ¯.";
+                ? "سرویس هوش مصنوعی موقتاً مشغول است؛ لطفاً چند لحظه بعد تلاش کنید."
+                : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست؛ می‌توانید از دکمه تولید پیش‌نویس استفاده کنید.";
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = message });
         }
 
@@ -292,7 +292,7 @@ public sealed class LlmAssistantController : ControllerBase
     {
         if (request is null || request.AuditLogId == Guid.Empty)
         {
-            return BadRequest(new { error = "Ø´Ù†Ø§Ø³Ù‡ Ù„Ø§Ú¯ Ø§Ù…Ù†ÛŒØªÛŒ Ù†Ø§Ù…Ø¹ØªØ¨Ø± Ø§Ø³Øª." });
+            return BadRequest(new { error = "شناسه لاگ امنیتی نامعتبر است." });
         }
 
         var log = await _dbContext.AuditLogs
@@ -300,17 +300,17 @@ public sealed class LlmAssistantController : ControllerBase
             .FirstOrDefaultAsync(x => x.Id == request.AuditLogId, ct);
         if (log is null)
         {
-            return NotFound(new { error = "Ø±Ú©ÙˆØ±Ø¯ Ù„Ø§Ú¯ Ø§Ù…Ù†ÛŒØªÛŒ ÛŒØ§ÙØª Ù†Ø´Ø¯." });
+            return NotFound(new { error = "رکورد لاگ امنیتی یافت نشد." });
         }
 
         var rawFacts =
-            $"Ú©Ø§Ø±Ø¨Ø±: {log.Username ?? "Ø³ÛŒØ³ØªÙ…"}\n" +
-            $"Ø¹Ù…Ù„ÛŒØ§Øª: {log.Action}\n" +
-            $"Ù…ÙˆØ¬ÙˆØ¯ÛŒØª: {log.EntityName} ({log.EntityId})\n" +
-            $"Ø²Ù…Ø§Ù† (UTC): {log.Timestamp:yyyy-MM-dd HH:mm:ss}\n" +
-            $"ÙÛŒÙ„Ø¯Ù‡Ø§ÛŒ ØªØºÛŒÛŒØ±ÛŒØ§ÙØªÙ‡: {log.AffectedColumns ?? "-"}\n" +
-            $"Ù…Ù‚Ø§Ø¯ÛŒØ± Ù‚Ø¨Ù„ÛŒ: {log.OldValues ?? "-"}\n" +
-            $"Ù…Ù‚Ø§Ø¯ÛŒØ± Ø¬Ø¯ÛŒØ¯: {log.NewValues ?? "-"}";
+            $"کاربر: {log.Username ?? "سیستم"}\n" +
+            $"عملیات: {log.Action}\n" +
+            $"موجودیت: {log.EntityName} ({log.EntityId})\n" +
+            $"زمان (UTC): {log.Timestamp:yyyy-MM-dd HH:mm:ss}\n" +
+            $"فیلدهای تغییریافته: {log.AffectedColumns ?? "-"}\n" +
+            $"مقادیر قبلی: {log.OldValues ?? "-"}\n" +
+            $"مقادیر جدید: {log.NewValues ?? "-"}";
 
         var redacted = PiiRedactor.Redact(rawFacts);
         var model = _options.Model;
@@ -334,16 +334,16 @@ public sealed class LlmAssistantController : ControllerBase
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
             {
-                error = "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…Ø­Ù„ÛŒ Ø¯Ø± Ø­Ø§Ù„ Ø­Ø§Ø¶Ø± ØºÛŒØ±ÙØ¹Ø§Ù„ Ø§Ø³Øª."
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
             });
         }
 
         const string systemPrompt =
-            "Ø´Ù…Ø§ ØªØ­Ù„ÛŒÙ„â€ŒÚ¯Ø± Ø§Ù…Ù†ÛŒØª Ø³Ø§Ù…Ø§Ù†Ù‡ Ø§Ø¯Ø§Ø±Ù‡ Ú©Ù„ Ø§Ù…ÙˆØ± Ù…Ø§Ù„ÛŒØ§ØªÛŒ Ù‡Ø³ØªÛŒØ¯. " +
-            "ØªØºÛŒÛŒØ± Ø«Ø¨Øªâ€ŒØ´Ø¯Ù‡ Ø¯Ø± Ù„Ø§Ú¯ Ø±Ø§ Ø¯Ø± Û± ØªØ§ Û³ Ø¬Ù…Ù„Ù‡ Ø±Ø³Ù…ÛŒØŒ Ø¯Ù‚ÛŒÙ‚ Ùˆ Ø®ÙˆØ§Ù†Ø§ÛŒ ÙØ§Ø±Ø³ÛŒ Ø®Ù„Ø§ØµÙ‡ Ú©Ù†ÛŒØ¯. " +
-            "Ù‚ÙˆØ§Ù†ÛŒÙ† Ø§Ù„Ø²Ø§Ù…ÛŒ: Û±) Ø§Ú¯Ø± Ù†Ø´Ø§Ù†Ú¯Ø± [REDACTED] ÛŒØ§ [ID_REDACTED] ÛŒØ§ [IBAN_REDACTED] ÙˆØ¬ÙˆØ¯ Ø¯Ø§Ø´Øª Ø¢Ù† Ø±Ø§ Ø­Ø¯Ø³ Ù†Ø²Ù†ÛŒØ¯ØŒ Ø­Ø°Ù Ù†Ú©Ù†ÛŒØ¯ Ùˆ Ø¹ÛŒÙ†Ø§Ù‹ Ø­ÙØ¸ Ú©Ù†ÛŒØ¯. " +
-            "Û²) Ù‡ÛŒÚ† Ø¹Ø¯Ø¯ØŒ Ù†Ø§Ù… ÛŒØ§ Ù…Ù‚Ø¯Ø§Ø±ÛŒ Ø®Ø§Ø±Ø¬ Ø§Ø² Ù…ØªÙ† ÙˆØ±ÙˆØ¯ÛŒ Ø§Ø¶Ø§ÙÙ‡ Ù†Ú©Ù†ÛŒØ¯. " +
-            "Û³) ÙÙ‚Ø· Ø®Ù„Ø§ØµÙ‡ Ù†Ù‡Ø§ÛŒÛŒ Ø±Ø§ Ø¨Ø±Ú¯Ø±Ø¯Ø§Ù†ÛŒØ¯.";
+            "شما تحلیل‌گر امنیت سامانه اداره کل امور مالیاتی هستید. " +
+            "تغییر ثبت‌شده در لاگ را در ۱ تا ۳ جمله رسمی، دقیق و خوانای فارسی خلاصه کنید. " +
+            "قوانین الزامی: ۱) اگر نشانگر [REDACTED] یا [ID_REDACTED] یا [IBAN_REDACTED] وجود داشت آن را حدس نزنید، حذف نکنید و عیناً حفظ کنید. " +
+            "۲) هیچ عدد، نام یا مقداری خارج از متن ورودی اضافه نکنید. " +
+            "۳) فقط خلاصه نهایی را برگردانید.";
 
         var llmResult = await _llm.ChatAsync(
             systemPrompt: systemPrompt,
@@ -367,8 +367,8 @@ public sealed class LlmAssistantController : ControllerBase
         if (!llmResult.Success)
         {
             var message = llmResult.Error == "LLM_BUSY"
-                ? "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…ÙˆÙ‚ØªØ§Ù‹ Ù…Ø´ØºÙˆÙ„ Ø§Ø³ØªØ› Ù„Ø·ÙØ§Ù‹ Ú†Ù†Ø¯ Ù„Ø­Ø¸Ù‡ Ø¨Ø¹Ø¯ ØªÙ„Ø§Ø´ Ú©Ù†ÛŒØ¯."
-                : "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…Ø­Ù„ÛŒ Ù…ÙˆÙ‚ØªØ§Ù‹ Ø¯Ø± Ø¯Ø³ØªØ±Ø³ Ù†ÛŒØ³Øª.";
+                ? "سرویس هوش مصنوعی موقتاً مشغول است؛ لطفاً چند لحظه بعد تلاش کنید."
+                : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست.";
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = message });
         }
 
@@ -395,15 +395,15 @@ public sealed class LlmAssistantController : ControllerBase
     {
         if (request is null || request.Metrics is null || request.Metrics.Count == 0)
         {
-            return BadRequest(new { error = "Ø­Ø¯Ø§Ù‚Ù„ ÛŒÚ© Ø´Ø§Ø®Øµ Ú©Ù„ÛŒØ¯ÛŒ Ø¨Ø±Ø§ÛŒ Ø®Ù„Ø§ØµÙ‡â€ŒØ³Ø§Ø²ÛŒ Ø§Ù„Ø²Ø§Ù…ÛŒ Ø§Ø³Øª." });
+            return BadRequest(new { error = "حداقل یک شاخص کلیدی برای خلاصه‌سازی الزامی است." });
         }
 
         if (request.Metrics.Count > 25)
         {
-            return BadRequest(new { error = "Ø­Ø¯Ø§Ú©Ø«Ø± Û²Ûµ Ø´Ø§Ø®Øµ Ú©Ù„ÛŒØ¯ÛŒ ØªØ¬Ù…ÛŒØ¹ÛŒ Ø¯Ø± Ù‡Ø± Ø¯Ø±Ø®ÙˆØ§Ø³Øª Ù…Ø¬Ø§Ø² Ø§Ø³Øª." });
+            return BadRequest(new { error = "حداکثر ۲۵ شاخص کلیدی تجمیعی در هر درخواست مجاز است." });
         }
 
-        var lines = new List<string> { $"Ø¹Ù†ÙˆØ§Ù† Ú¯Ø²Ø§Ø±Ø´: {request.Title?.Trim() ?? "Ø®Ù„Ø§ØµÙ‡ Ù…Ø¯ÛŒØ±ÛŒØªÛŒ"}" };
+        var lines = new List<string> { $"عنوان گزارش: {request.Title?.Trim() ?? "خلاصه مدیریتی"}" };
         foreach (var item in request.Metrics)
         {
             if (string.IsNullOrWhiteSpace(item.Label) && string.IsNullOrWhiteSpace(item.Value))
@@ -433,15 +433,15 @@ public sealed class LlmAssistantController : ControllerBase
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
             {
-                error = "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…Ø­Ù„ÛŒ Ø¯Ø± Ø­Ø§Ù„ Ø­Ø§Ø¶Ø± ØºÛŒØ±ÙØ¹Ø§Ù„ Ø§Ø³Øª."
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
             });
         }
 
         const string systemPrompt =
-            "Ø´Ù…Ø§ ØªØ­Ù„ÛŒÙ„â€ŒÚ¯Ø± Ø§Ø±Ø´Ø¯ Ù…Ø¯ÛŒØ±ÛŒØªÛŒ Ø§Ø¯Ø§Ø±Ù‡ Ú©Ù„ Ø§Ù…ÙˆØ± Ù…Ø§Ù„ÛŒØ§ØªÛŒ Ù‡Ø³ØªÛŒØ¯. " +
-            "Ø´Ø§Ø®Øµâ€ŒÙ‡Ø§ÛŒ ØªØ¬Ù…ÛŒØ¹ÛŒ Ø¯Ø§Ø¯Ù‡â€ŒØ´Ø¯Ù‡ Ø±Ø§ Ø¯Ø± Û³ ØªØ§ Ûµ Ù†Ú©ØªÙ‡ Ú©ÙˆØªØ§Ù‡ Ùˆ Ø±Ø³Ù…ÛŒ ÙØ§Ø±Ø³ÛŒ Ø¬Ù…Ø¹â€ŒØ¨Ù†Ø¯ÛŒ Ú©Ù†ÛŒØ¯. " +
-            "Ù‚ÙˆØ§Ù†ÛŒÙ† Ø§Ù„Ø²Ø§Ù…ÛŒ: Û±) ÙÙ‚Ø· Ø§Ø² Ø§Ø¹Ø¯Ø§Ø¯ Ùˆ Ù…Ù‚Ø§Ø¯ÛŒØ± Ù…ÙˆØ¬ÙˆØ¯ Ø¯Ø± ÙˆØ±ÙˆØ¯ÛŒ Ø§Ø³ØªÙØ§Ø¯Ù‡ Ú©Ù†ÛŒØ¯ Ùˆ Ù‡ÛŒÚ† Ù…Ø­Ø§Ø³Ø¨Ù‡ ÛŒØ§ Ø¹Ø¯Ø¯ Ø¬Ø¯ÛŒØ¯ÛŒ Ø§Ø¶Ø§ÙÙ‡ Ù†Ú©Ù†ÛŒØ¯. " +
-            "Û²) ÙÙ‚Ø· Ù…ØªÙ† Ù†Ú©Ø§Øª Ø±Ø§ Ø¨Ø¯ÙˆÙ† Ù…Ù‚Ø¯Ù…Ù‡ ÛŒØ§ ØªÙˆØ¶ÛŒØ­ Ø§Ø¶Ø§ÙÛŒ Ø¨Ø±Ú¯Ø±Ø¯Ø§Ù†ÛŒØ¯.";
+            "شما تحلیل‌گر ارشد مدیریتی اداره کل امور مالیاتی هستید. " +
+            "شاخص‌های تجمیعی داده‌شده را در ۳ تا ۵ نکته کوتاه و رسمی فارسی جمع‌بندی کنید. " +
+            "قوانین الزامی: ۱) فقط از اعداد و مقادیر موجود در ورودی استفاده کنید و هیچ محاسبه یا عدد جدیدی اضافه نکنید. " +
+            "۲) فقط متن نکات را بدون مقدمه یا توضیح اضافی برگردانید.";
 
         var llmResult = await _llm.ChatAsync(
             systemPrompt: systemPrompt,
@@ -465,8 +465,8 @@ public sealed class LlmAssistantController : ControllerBase
         if (!llmResult.Success)
         {
             var message = llmResult.Error == "LLM_BUSY"
-                ? "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…ÙˆÙ‚ØªØ§Ù‹ Ù…Ø´ØºÙˆÙ„ Ø§Ø³ØªØ› Ù„Ø·ÙØ§Ù‹ Ú†Ù†Ø¯ Ù„Ø­Ø¸Ù‡ Ø¨Ø¹Ø¯ ØªÙ„Ø§Ø´ Ú©Ù†ÛŒØ¯."
-                : "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…Ø­Ù„ÛŒ Ù…ÙˆÙ‚ØªØ§Ù‹ Ø¯Ø± Ø¯Ø³ØªØ±Ø³ Ù†ÛŒØ³Øª.";
+                ? "سرویس هوش مصنوعی موقتاً مشغول است؛ لطفاً چند لحظه بعد تلاش کنید."
+                : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست.";
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = message });
         }
 
@@ -493,14 +493,14 @@ public sealed class LlmAssistantController : ControllerBase
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
             {
-                error = "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…Ø­Ù„ÛŒ Ø¯Ø± Ø­Ø§Ù„ Ø­Ø§Ø¶Ø± ØºÛŒØ±ÙØ¹Ø§Ù„ Ø§Ø³Øª."
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
             });
         }
 
         var catalogResult = await _executiveReportingService.GetCatalogAsync("Admin", null, includeInactive: false, ct);
         if (catalogResult.IsFailure || catalogResult.Value is null)
         {
-            return BadRequest(new { error = catalogResult.Error ?? "Ø®Ø·Ø§ Ø¯Ø± Ø®ÙˆØ§Ù†Ø¯Ù† ÙÙ‡Ø±Ø³Øª Ú¯Ø²Ø§Ø±Ø´â€ŒÙ‡Ø§." });
+            return BadRequest(new { error = catalogResult.Error ?? "خطا در خواندن فهرست گزارش‌ها." });
         }
 
         var model = _options.EmbeddingModel;
@@ -512,7 +512,7 @@ public sealed class LlmAssistantController : ControllerBase
         foreach (var report in catalogResult.Value)
         {
             var colLabels = report.Columns is { Count: > 0 }
-                ? string.Join("ØŒ ", report.Columns.Select(c => c.PersianLabel).Where(l => !string.IsNullOrWhiteSpace(l)).Take(30))
+                ? string.Join("، ", report.Columns.Select(c => c.PersianLabel).Where(l => !string.IsNullOrWhiteSpace(l)).Take(30))
                 : string.Empty;
             var docText = $"{report.Title}\n{report.Description}\n{report.Category}\n{colLabels}".Trim();
             var contentHash = ComputeSha256Hex($"cat_v1|{model}|{docText}");
@@ -578,14 +578,14 @@ public sealed class LlmAssistantController : ControllerBase
     {
         if (request is null || string.IsNullOrWhiteSpace(request.Query))
         {
-            return BadRequest(new { error = "Ù…ØªÙ† Ø¬Ø³ØªØ¬Ùˆ Ø§Ù„Ø²Ø§Ù…ÛŒ Ø§Ø³Øª." });
+            return BadRequest(new { error = "متن جستجو الزامی است." });
         }
 
         if (!_options.Enabled)
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
             {
-                error = "Ø³Ø±ÙˆÛŒØ³ Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒ Ù…Ø­Ù„ÛŒ Ø¯Ø± Ø­Ø§Ù„ Ø­Ø§Ø¶Ø± ØºÛŒØ±ÙØ¹Ø§Ù„ Ø§Ø³Øª."
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
             });
         }
 
@@ -594,7 +594,7 @@ public sealed class LlmAssistantController : ControllerBase
         var catalogResult = await _executiveReportingService.GetCatalogAsync(userRole, null, includeInactive: false, ct);
         if (catalogResult.IsFailure || catalogResult.Value is null)
         {
-            return BadRequest(new { error = catalogResult.Error ?? "Ø®Ø·Ø§ Ø¯Ø± Ø¯Ø±ÛŒØ§ÙØª Ú¯Ø²Ø§Ø±Ø´â€ŒÙ‡Ø§ÛŒ Ù…Ø¬Ø§Ø²." });
+            return BadRequest(new { error = catalogResult.Error ?? "خطا در دریافت گزارش‌های مجاز." });
         }
 
         var authorizedByCode = catalogResult.Value
@@ -609,7 +609,7 @@ public sealed class LlmAssistantController : ControllerBase
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
             {
-                error = "Ø³Ø±ÙˆÛŒØ³ ØªÙˆÙ„ÛŒØ¯ Ø¨Ø±Ø¯Ø§Ø± Ù…Ø¹Ù†Ø§ÛŒÛŒ Ù…ÙˆÙ‚ØªØ§Ù‹ Ø¯Ø± Ø¯Ø³ØªØ±Ø³ Ù†ÛŒØ³Øª."
+                error = "سرویس تولید بردار معنایی موقتاً در دسترس نیست."
             });
         }
 

@@ -1730,6 +1730,39 @@ public static class DbInitializer
                 CREATE INDEX IF NOT EXISTS ""IX_TaxSqlStatementSources_ConnectionId"" ON ""TaxSqlStatementSources"" (""ConnectionId"");
                 CREATE INDEX IF NOT EXISTS ""IX_TaxSqlStatementSources_CreatedAt"" ON ""TaxSqlStatementSources"" (""CreatedAt"");
 
+                CREATE TABLE IF NOT EXISTS ""LlmInteractionLogs"" (
+                    ""Id"" TEXT NOT NULL CONSTRAINT ""PK_LlmInteractionLogs"" PRIMARY KEY,
+                    ""CreatedAt"" TEXT NOT NULL,
+                    ""UserId"" TEXT NULL,
+                    ""Username"" TEXT NULL,
+                    ""Role"" TEXT NULL,
+                    ""FeatureKey"" TEXT NOT NULL,
+                    ""Model"" TEXT NULL,
+                    ""InputHash"" TEXT NULL,
+                    ""PromptSummary"" TEXT NULL,
+                    ""CachedResponse"" TEXT NULL,
+                    ""DurationMs"" INTEGER NOT NULL,
+                    ""Succeeded"" INTEGER NOT NULL,
+                    ""ErrorCode"" TEXT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ""IX_LlmInteractionLogs_FeatureKey_InputHash"" ON ""LlmInteractionLogs"" (""FeatureKey"", ""InputHash"");
+                CREATE INDEX IF NOT EXISTS ""IX_LlmInteractionLogs_CreatedAt"" ON ""LlmInteractionLogs"" (""CreatedAt"");
+
+                CREATE TABLE IF NOT EXISTS ""LlmEmbeddingEntries"" (
+                    ""Id"" TEXT NOT NULL CONSTRAINT ""PK_LlmEmbeddingEntries"" PRIMARY KEY,
+                    ""SourceType"" TEXT NOT NULL,
+                    ""SourceKey"" TEXT NOT NULL,
+                    ""ContentHash"" TEXT NOT NULL,
+                    ""Model"" TEXT NOT NULL,
+                    ""Dimensions"" INTEGER NOT NULL,
+                    ""VectorBlob"" BLOB NOT NULL,
+                    ""Title"" TEXT NULL,
+                    ""ClauseLabel"" TEXT NULL,
+                    ""TextExcerpt"" TEXT NULL,
+                    ""UpdatedAt"" TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_LlmEmbeddingEntries_SourceType_SourceKey_Model"" ON ""LlmEmbeddingEntries"" (""SourceType"", ""SourceKey"", ""Model"");
+
                 UPDATE ""MenuSettings"" SET ""Route"" = '/tax-debt/delete' WHERE ""MenuKey"" = 'action_tax_debt_delete' AND ""Route"" = '/tax-debt';
             ";
             await command.ExecuteNonQueryAsync();
