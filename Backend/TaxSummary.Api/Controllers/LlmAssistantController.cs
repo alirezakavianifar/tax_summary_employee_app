@@ -54,6 +54,8 @@ public sealed record ExtractedDocumentMetadataDto(
     bool ExtractedByLlm);
 public sealed record ClassifyTaxDebtCreditsRequest(List<CreditClassificationCandidateDto> Items);
 public sealed record SuggestTaxDebtSqlMappingRequest(List<TaxStatementSqlMappingCandidateDto> Columns);
+public sealed record PayrollCycleBriefingRequest(Guid CycleId);
+public sealed record PayrollRuleQaRequest(string Question);
 
 [ApiController]
 [Route("api/llm")]
@@ -1764,6 +1766,215 @@ public sealed class LlmAssistantController : ControllerBase
             rejectedColumns,
             model = usedModel,
             durationMs
+        });
+    }
+
+    /// <summary>
+    /// Read-only pre-finalization anomaly briefing for a PayrollCycle grounded in live DB counts
+    /// and active PayrollValidationRules. Never mutates cycle or department statuses.
+    /// </summary>
+    [HttpPost("payroll/cycle-briefing")]
+    public async Task<IActionResult> GetPayrollCycleBriefing(
+        [FromBody] PayrollCycleBriefingRequest request,
+        CancellationToken ct)
+    {
+        if (request == null || request.CycleId == Guid.Empty)
+        {
+            return BadRequest(new { error = "شناسه دوره حقوق و اضافه کار نامعتبر است." });
+        }
+
+        var cycle = await _dbContext.PayrollCycles
+            .AsNoTracking()
+            .Include(c => c.DepartmentEntries)
+            .FirstOrDefaultAsync(c => c.Id == request.CycleId, ct);
+
+        if (cycle == null)
+        {
+            return NotFound(new { error = "دوره حقوق و اضافه کار یافت نشد." });
+        }
+
+        var rules = await _dbContext.PayrollValidationRules
+            .AsNoTracking()
+            .OrderByDescending(r => r.UpdatedAt)
+            .FirstOrDefaultAsync(ct) ?? PayrollValidationRules.CreateDefault();
+
+        var totalDepts = cycle.DepartmentEntries.Count;
+        var pendingCount = cycle.DepartmentEntries.Count(d => d.Status == PayrollDepartmentStatus.Pending);
+        var approvedCount = cycle.DepartmentEntries.Count(d => d.Status == PayrollDepartmentStatus.Approved);
+        var rejectedCount = cycle.DepartmentEntries.Count(d => !string.IsNullOrWhiteSpace(d.RejectionReason));
+        var otherCount = Math.Max(0, totalDepts - pendingCount - approvedCount);
+
+        var facts =
+            $"دوره: {cycle.Title} ({cycle.FiscalYear}/{cycle.FiscalMonth:00}) - وضعیت: {cycle.Status}\n" +
+            $"تعداد کل ادارات: {totalDepts} | تاییدشده: {approvedCount} | در انتظار ارسال: {pendingCount} | سایر وضعیت‌ها: {otherCount} | دارای یادداشت رد/اصلاح: {rejectedCount}\n" +
+            $"قوانین فعال: سقف اضافه کار استاندارد {rules.MaxOvertimeHoursStandard} ساعت، سقف مشاغل کارگری {rules.MaxOvertimeHoursLabor} ساعت، سقف درصد رفاهی {rules.MaxWelfarePercentage} درصد.";
+
+        var model = string.IsNullOrWhiteSpace(_options.Model) ? "qwen3:14b" : _options.Model;
+        var inputHash = ComputeSha256Hex($"payroll_brief:v1:{model}:{facts}");
+
+        var cached = await TryGetCachedResponseAsync("payroll_cycle_briefing", inputHash, model, ct);
+        if (cached != null)
+        {
+            var cachedFidelity = NumericFidelityValidator.Validate(cached, facts);
+            return Ok(new
+            {
+                summary = cached,
+                cached = true,
+                warningUnmatchedNumbers = cachedFidelity.UnmatchedNumbers,
+                model,
+                durationMs = 0L
+            });
+        }
+
+        if (!_options.Enabled)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
+            });
+        }
+
+        const string systemPrompt =
+            "شما مشاور کنترل پیش از نهایی‌سازی حقوق و اضافه کار هستید. " +
+            "بر اساس آمار زیر یک گزارش کوتاه فارسی (حداکثر ۱۲۰ کلمه) درباره آمادگی نهایی‌سازی و موارد نیازمند بررسی بنویسید. " +
+            "قوانین الزامی: ۱) فقط از اعداد ورودی استفاده کنید و هیچ عدد جدیدی نسازید. ۲) هیچ تغییر وضعیتی را به عنوان انجام‌شده اعلام نکنید.";
+
+        var llmResult = await _llm.ChatAsync(
+            systemPrompt: systemPrompt,
+            userPrompt: facts,
+            numPredict: 260,
+            temperature: 0.1,
+            think: false,
+            ct: ct);
+
+        await TryLogInteractionAsync(
+            featureKey: "payroll_cycle_briefing",
+            model: llmResult.Model ?? model,
+            inputHash: inputHash,
+            promptSummary: facts,
+            durationMs: llmResult.DurationMs,
+            succeeded: llmResult.Success,
+            errorCode: llmResult.Error,
+            ct: ct,
+            cachedResponse: llmResult.Success ? llmResult.Content : null);
+
+        if (!llmResult.Success)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = llmResult.Error == "LLM_BUSY"
+                    ? "سرویس هوش مصنوعی موقتاً مشغول است."
+                    : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست."
+            });
+        }
+
+        var fidelity = NumericFidelityValidator.Validate(llmResult.Content, facts);
+        return Ok(new
+        {
+            summary = llmResult.Content,
+            cached = false,
+            warningUnmatchedNumbers = fidelity.UnmatchedNumbers,
+            model = llmResult.Model ?? model,
+            durationMs = llmResult.DurationMs
+        });
+    }
+
+    /// <summary>
+    /// Answers Persian questions about the currently active PayrollValidationRules.
+    /// Grounded strictly in authoritative DB rule values; never modifies rules or cycles.
+    /// </summary>
+    [HttpPost("payroll/rule-qa")]
+    public async Task<IActionResult> AskPayrollRuleQuestion(
+        [FromBody] PayrollRuleQaRequest request,
+        CancellationToken ct)
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.Question))
+        {
+            return BadRequest(new { error = "متن پرسش الزامی است." });
+        }
+
+        var rules = await _dbContext.PayrollValidationRules
+            .AsNoTracking()
+            .OrderByDescending(r => r.UpdatedAt)
+            .FirstOrDefaultAsync(ct) ?? PayrollValidationRules.CreateDefault();
+
+        var ruleFacts =
+            $"سقف اضافه کار استاندارد: {rules.MaxOvertimeHoursStandard} ساعت\n" +
+            $"سقف اضافه کار مشاغل کارگری: {rules.MaxOvertimeHoursLabor} ساعت\n" +
+            $"آستانه حداقل اضافه کار فعال است: {(rules.EnableMinOvertimeThreshold ? $"بله ({rules.MinOvertimeHoursThreshold} ساعت)" : "خیر")}\n" +
+            $"اجبار به عدد صحیح برای اضافه کار: {(rules.RequireIntegerOvertime ? "بله" : "خیر")}\n" +
+            $"سقف درصد رفاهی مجاز: {rules.MaxWelfarePercentage} درصد\n" +
+            $"آستانه حداقل درصد رفاهی فعال است: {(rules.EnableMinWelfareThreshold ? $"بله ({rules.MinWelfarePercentageThreshold} درصد)" : "خیر")}";
+
+        var redactedQuestion = PiiRedactor.Redact(request.Question.Trim()).RedactedText;
+        var userPrompt = $"قوانین معتبر فعلی:\n{ruleFacts}\n\nپرسش کاربر:\n{redactedQuestion}";
+
+        var model = string.IsNullOrWhiteSpace(_options.Model) ? "qwen3:14b" : _options.Model;
+        var inputHash = ComputeSha256Hex($"payroll_rule_qa:v1:{model}:{userPrompt}");
+
+        var cached = await TryGetCachedResponseAsync("payroll_rule_qa", inputHash, model, ct);
+        if (cached != null)
+        {
+            var cachedFidelity = NumericFidelityValidator.Validate(cached, ruleFacts + " " + redactedQuestion);
+            return Ok(new
+            {
+                summary = cached,
+                cached = true,
+                warningUnmatchedNumbers = cachedFidelity.UnmatchedNumbers,
+                model,
+                durationMs = 0L
+            });
+        }
+
+        if (!_options.Enabled)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
+            });
+        }
+
+        const string systemPrompt =
+            "شما راهنمای قوانین اعتبارسنجی حقوق و اضافه کار هستید. فقط بر اساس قوانین معتبر فعلی به پرسش کاربر پاسخ کوتاه و دقیق فارسی (حداکثر ۱۰۰ کلمه) بدهید. " +
+            "هیچ عددی را تغییر ندهید یا قانون جدیدی اضافه نکنید.";
+
+        var llmResult = await _llm.ChatAsync(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            numPredict: 220,
+            temperature: 0.0,
+            think: false,
+            ct: ct);
+
+        await TryLogInteractionAsync(
+            featureKey: "payroll_rule_qa",
+            model: llmResult.Model ?? model,
+            inputHash: inputHash,
+            promptSummary: redactedQuestion,
+            durationMs: llmResult.DurationMs,
+            succeeded: llmResult.Success,
+            errorCode: llmResult.Error,
+            ct: ct,
+            cachedResponse: llmResult.Success ? llmResult.Content : null);
+
+        if (!llmResult.Success)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = llmResult.Error == "LLM_BUSY"
+                    ? "سرویس هوش مصنوعی موقتاً مشغول است."
+                    : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست."
+            });
+        }
+
+        var fidelity = NumericFidelityValidator.Validate(llmResult.Content, ruleFacts + " " + redactedQuestion);
+        return Ok(new
+        {
+            summary = llmResult.Content,
+            cached = false,
+            warningUnmatchedNumbers = fidelity.UnmatchedNumbers,
+            model = llmResult.Model ?? model,
+            durationMs = llmResult.DurationMs
         });
     }
 

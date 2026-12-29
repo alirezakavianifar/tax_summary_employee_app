@@ -357,6 +357,30 @@ export const llmApi = {
     )
     return res.data
   },
+
+  async getPayrollCycleBriefing(
+    cycleId: string,
+    signal?: AbortSignal
+  ): Promise<LlmSummaryResponse> {
+    const res = await apiClient.post<LlmSummaryResponse>(
+      '/llm/payroll/cycle-briefing',
+      { cycleId },
+      { signal, timeout: 310_000 }
+    )
+    return res.data
+  },
+
+  async askPayrollRuleQuestion(
+    question: string,
+    signal?: AbortSignal
+  ): Promise<LlmSummaryResponse> {
+    const res = await apiClient.post<LlmSummaryResponse>(
+      '/llm/payroll/rule-qa',
+      { question },
+      { signal, timeout: 310_000 }
+    )
+    return res.data
+  },
 }
 
 export interface TaxDebtCreditClassificationItem {
