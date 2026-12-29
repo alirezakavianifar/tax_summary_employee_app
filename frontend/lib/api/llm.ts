@@ -328,6 +328,71 @@ export const llmApi = {
     )
     return res.data
   },
+
+  async classifyTaxDebtCredits(
+    items: Array<{
+      txnType?: string | null
+      desc?: string | null
+      settleMark?: string | null
+      settleDate?: string | null
+    }>,
+    signal?: AbortSignal
+  ): Promise<TaxDebtCreditClassificationResponse> {
+    const res = await apiClient.post<TaxDebtCreditClassificationResponse>(
+      '/llm/tax-debt/classify-credits',
+      { items },
+      { signal, timeout: 310_000 }
+    )
+    return res.data
+  },
+
+  async suggestTaxDebtSqlMapping(
+    columns: Array<{ columnName: string; sample?: string | null }>,
+    signal?: AbortSignal
+  ): Promise<TaxDebtSqlMappingResponse> {
+    const res = await apiClient.post<TaxDebtSqlMappingResponse>(
+      '/llm/tax-debt/suggest-sql-mapping',
+      { columns },
+      { signal, timeout: 310_000 }
+    )
+    return res.data
+  },
+}
+
+export interface TaxDebtCreditClassificationItem {
+  key: string
+  txnType: string | null
+  desc: string | null
+  suggestedCategory: 'payment' | 'offset'
+  confidence: number
+  source: 'deterministic' | 'llm'
+  reasonFa: string
+}
+
+export interface TaxDebtCreditClassificationResponse {
+  items: TaxDebtCreditClassificationItem[]
+  deterministicCount: number
+  llmSuggestedCount: number
+  uniqueUnclassifiedCount: number
+  model: string | null
+  durationMs: number
+}
+
+export interface TaxDebtSqlMappingItem {
+  columnName: string
+  suggestedField: string
+  confidence: number
+  source: 'deterministic' | 'llm'
+  reasonFa: string
+}
+
+export interface TaxDebtSqlMappingResponse {
+  mappings: TaxDebtSqlMappingItem[]
+  deterministicCount: number
+  llmSuggestedCount: number
+  rejectedColumns: string[]
+  model: string | null
+  durationMs: number
 }
 
 export interface ExtractedDocumentMetadataDto {

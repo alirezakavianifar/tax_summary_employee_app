@@ -52,6 +52,8 @@ public sealed record ExtractedDocumentMetadataDto(
     string? Model,
     long DurationMs,
     bool ExtractedByLlm);
+public sealed record ClassifyTaxDebtCreditsRequest(List<CreditClassificationCandidateDto> Items);
+public sealed record SuggestTaxDebtSqlMappingRequest(List<TaxStatementSqlMappingCandidateDto> Columns);
 
 [ApiController]
 [Route("api/llm")]
@@ -1518,6 +1520,251 @@ public sealed class LlmAssistantController : ControllerBase
             Model: llmResult.Model ?? model,
             DurationMs: llmResult.DurationMs,
             ExtractedByLlm: true));
+    }
+
+    /// <summary>
+    /// Hybrid Tax Debt credit/offset classifier. Deterministic regex matches bypass the LLM completely;
+    /// only deduplicated unclassified descriptions are sent to local qwen3:14b as advisory suggestions.
+    /// </summary>
+    [HttpPost("tax-debt/classify-credits")]
+    public async Task<IActionResult> ClassifyTaxDebtCredits(
+        [FromBody] ClassifyTaxDebtCreditsRequest request,
+        CancellationToken ct)
+    {
+        if (request?.Items == null || request.Items.Count == 0)
+        {
+            return BadRequest(new { error = "فهرست ردیف‌ها خالی است." });
+        }
+
+        var results = new List<CreditClassificationResultItemDto>();
+        var unclassifiedUnique = new Dictionary<string, CreditClassificationCandidateDto>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in request.Items)
+        {
+            var key = TaxDebtLlmClassifier.BuildCreditKey(item.TxnType, item.Desc);
+            var (matched, cat, reason) = TaxDebtLlmClassifier.MatchDeterministicCreditRule(
+                item.TxnType, item.Desc, item.SettleMark, item.SettleDate);
+
+            if (matched)
+            {
+                results.Add(new CreditClassificationResultItemDto(
+                    Key: key,
+                    TxnType: item.TxnType,
+                    Desc: item.Desc,
+                    SuggestedCategory: cat,
+                    Confidence: 1.0,
+                    Source: "deterministic",
+                    ReasonFa: reason));
+            }
+            else if (!unclassifiedUnique.ContainsKey(key)
+                     && unclassifiedUnique.Count < TaxDebtLlmClassifier.MaxUnclassifiedCreditsPerBatch)
+            {
+                unclassifiedUnique[key] = item;
+            }
+        }
+
+        var deterministicCount = results.Count;
+        var llmCount = 0;
+        long durationMs = 0;
+        string? usedModel = null;
+
+        if (unclassifiedUnique.Count > 0)
+        {
+            if (!_options.Enabled)
+            {
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+                {
+                    error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
+                });
+            }
+
+            var model = string.IsNullOrWhiteSpace(_options.Model) ? "qwen3:14b" : _options.Model;
+            usedModel = model;
+
+            var payloadLines = unclassifiedUnique.Select(kv => new
+            {
+                key = kv.Key,
+                txnType = PiiRedactor.Redact(kv.Value.TxnType ?? string.Empty).RedactedText,
+                desc = PiiRedactor.Redact(kv.Value.Desc ?? string.Empty).RedactedText
+            }).ToList();
+
+            var userPrompt = JsonSerializer.Serialize(new { items = payloadLines });
+            var inputHash = ComputeSha256Hex($"td_credit:v1:{model}:{userPrompt}");
+
+            const string systemPrompt =
+                "شما تحلیل‌گر حسابداری مالیاتی هستید. برای هر مورد فقط یکی از دو دسته 'payment' (پرداخت نقدی/بانکی/تسویه واقعی) یا 'offset' (تهاتر/تعدیل/تخصیص مجدد/سایر) را پیشنهاد دهید. " +
+                "فقط JSON معتبر با ساختار زیر برگردانید: {\"items\": [{\"key\": string, \"category\": \"payment\"|\"offset\", \"confidence\": number, \"reasonFa\": string}]}.";
+
+            var llmResult = await _llm.ChatAsync(
+                systemPrompt: systemPrompt,
+                userPrompt: userPrompt,
+                numPredict: 450,
+                temperature: 0.0,
+                think: false,
+                ct: ct);
+
+            durationMs = llmResult.DurationMs;
+            usedModel = llmResult.Model ?? model;
+
+            await TryLogInteractionAsync(
+                featureKey: "tax_debt_classify_credits",
+                model: usedModel,
+                inputHash: inputHash,
+                promptSummary: $"det={deterministicCount} unclass={unclassifiedUnique.Count}",
+                durationMs: durationMs,
+                succeeded: llmResult.Success,
+                errorCode: llmResult.Error,
+                ct: ct);
+
+            if (!llmResult.Success)
+            {
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+                {
+                    error = llmResult.Error == "LLM_BUSY"
+                        ? "سرویس هوش مصنوعی موقتاً مشغول است."
+                        : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست."
+                });
+            }
+
+            var parsed = TaxDebtLlmClassifier.ParseCreditSuggestions(llmResult.Content);
+            foreach (var kv in unclassifiedUnique)
+            {
+                if (parsed.TryGetValue(kv.Key, out var suggestion))
+                {
+                    results.Add(new CreditClassificationResultItemDto(
+                        kv.Key, kv.Value.TxnType, kv.Value.Desc,
+                        suggestion.Category, suggestion.Confidence, "llm", suggestion.ReasonFa));
+                    llmCount++;
+                }
+            }
+        }
+
+        return Ok(new
+        {
+            items = results,
+            deterministicCount,
+            llmSuggestedCount = llmCount,
+            uniqueUnclassifiedCount = unclassifiedUnique.Count,
+            model = usedModel,
+            durationMs
+        });
+    }
+
+    /// <summary>
+    /// 18-field canonical Tax Statement SQL/Excel column mapping fallback.
+    /// Deterministic alias matches bypass the LLM completely; LLM suggestions are allowlist-validated.
+    /// </summary>
+    [HttpPost("tax-debt/suggest-sql-mapping")]
+    public async Task<IActionResult> SuggestTaxDebtSqlMapping(
+        [FromBody] SuggestTaxDebtSqlMappingRequest request,
+        CancellationToken ct)
+    {
+        if (request?.Columns == null || request.Columns.Count == 0)
+        {
+            return BadRequest(new { error = "فهرست ستون‌ها خالی است." });
+        }
+
+        var mappings = new List<TaxStatementSqlMappingResultItemDto>();
+        var unmapped = new List<TaxStatementSqlMappingCandidateDto>();
+
+        foreach (var col in request.Columns)
+        {
+            var (matched, canonicalField) = TaxDebtLlmClassifier.MatchDeterministicSqlColumn(col.ColumnName);
+            if (matched)
+            {
+                mappings.Add(new TaxStatementSqlMappingResultItemDto(
+                    col.ColumnName, canonicalField, 1.0, "deterministic", "تطبیق قطعی با نام استاندارد ستون"));
+            }
+            else if (unmapped.Count < TaxDebtLlmClassifier.MaxUnmappedColumnsPerBatch)
+            {
+                unmapped.Add(col);
+            }
+        }
+
+        var deterministicCount = mappings.Count;
+        var llmCount = 0;
+        var rejectedColumns = new List<string>();
+        long durationMs = 0;
+        string? usedModel = null;
+
+        if (unmapped.Count > 0)
+        {
+            if (!_options.Enabled)
+            {
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+                {
+                    error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
+                });
+            }
+
+            var model = string.IsNullOrWhiteSpace(_options.Model) ? "qwen3:14b" : _options.Model;
+            usedModel = model;
+            var allowedCols = unmapped.Select(c => c.ColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var payload = unmapped.Select(c => new
+            {
+                columnName = c.ColumnName,
+                sample = string.IsNullOrWhiteSpace(c.Sample) ? null : PiiRedactor.Redact(c.Sample).RedactedText
+            }).ToList();
+
+            var userPrompt = JsonSerializer.Serialize(new
+            {
+                allowedTargetFields = TaxDebtLlmClassifier.CanonicalSqlFields.Keys,
+                columns = payload
+            });
+            var inputHash = ComputeSha256Hex($"td_sqlmap:v1:{model}:{userPrompt}");
+
+            const string systemPrompt =
+                "شما متخصص نگاشت ستون‌های صورت وضعیت مالیاتی به ۱۸ فیلد استاندارد هستید. " +
+                "هر ستون را فقط به یکی از کلیدهای allowedTargetFields نگاشت کنید و اگر تطبیق معتبری نیست آن را نادیده بگیرید. " +
+                "فقط JSON معتبر با ساختار زیر برگردانید: {\"mappings\": [{\"columnName\": string, \"suggestedField\": string, \"confidence\": number, \"reasonFa\": string}]}.";
+
+            var llmResult = await _llm.ChatAsync(
+                systemPrompt: systemPrompt,
+                userPrompt: userPrompt,
+                numPredict: 450,
+                temperature: 0.0,
+                think: false,
+                ct: ct);
+
+            durationMs = llmResult.DurationMs;
+            usedModel = llmResult.Model ?? model;
+
+            await TryLogInteractionAsync(
+                featureKey: "tax_debt_sql_mapping",
+                model: usedModel,
+                inputHash: inputHash,
+                promptSummary: $"det={deterministicCount} unmapped={unmapped.Count}",
+                durationMs: durationMs,
+                succeeded: llmResult.Success,
+                errorCode: llmResult.Error,
+                ct: ct);
+
+            if (!llmResult.Success)
+            {
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+                {
+                    error = llmResult.Error == "LLM_BUSY"
+                        ? "سرویس هوش مصنوعی موقتاً مشغول است."
+                        : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست."
+                });
+            }
+
+            var (accepted, rejected) = TaxDebtLlmClassifier.ParseSqlMappingSuggestions(llmResult.Content, allowedCols);
+            mappings.AddRange(accepted);
+            rejectedColumns.AddRange(rejected);
+            llmCount = accepted.Count;
+        }
+
+        return Ok(new
+        {
+            mappings,
+            deterministicCount,
+            llmSuggestedCount = llmCount,
+            rejectedColumns,
+            model = usedModel,
+            durationMs
+        });
     }
 
     private static string StripCodeFences(string raw)
