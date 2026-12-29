@@ -185,6 +185,12 @@ export interface OfficeDto {
   description?: string
   isActive: boolean
   employeeCount: number
+  userCount?: number
+  refundCaseCount?: number
+  auditAssessmentCount?: number
+  savedPresetCount?: number
+  canonicalKey?: string | null
+  isAuditGroup?: boolean
   createdAt: string
 }
 

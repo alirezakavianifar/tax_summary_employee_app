@@ -78,4 +78,69 @@ public class OfficesController : ControllerBase
             return BadRequest(new { error = ex.Message });
         }
     }
+
+    /// <summary>
+    /// Delete an unused office (Admin only). Fails if any employees, users, or records reference it.
+    /// </summary>
+    [HttpDelete("{id:guid}")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var deleted = await _officeService.DeleteOfficeAsync(id, cancellationToken);
+            if (!deleted)
+                return NotFound(new { error = "اداره یافت نشد" });
+
+            return NoContent();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { error = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Merge one or more source offices into a target surviving office (Admin only).
+    /// </summary>
+    [HttpPost("merge")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<MergeOfficesResultDto>> Merge([FromBody] MergeOfficesRequestDto dto, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _officeService.MergeOfficesAsync(dto, cancellationToken);
+            return Ok(result);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Automatically detect and merge duplicate offices using OfficeNameNormalizer rules (Admin only).
+    /// </summary>
+    [HttpPost("auto-merge-duplicates")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<AutoMergeDuplicatesResultDto>> AutoMergeDuplicates(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _officeService.AutoMergeDuplicatesAsync(cancellationToken);
+            return Ok(result);
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
 }

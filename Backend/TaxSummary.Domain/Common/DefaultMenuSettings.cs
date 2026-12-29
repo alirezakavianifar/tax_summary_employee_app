@@ -75,7 +75,8 @@ public static class DefaultMenuSettings
             MenuSetting.Create("action_admin_menus", "مدیریت منوها و دسترسی‌ها", "/admin/menu-settings", "module_admin", "Menu", true, true, 2, "پیکربندی نمایش و مخفی‌سازی گزینه‌های منو", null, AdminOnlyRoles),
             MenuSetting.Create("action_admin_audit_logs", "لاگ‌ها و رویدادهای امنیتی", "/admin/audit-logs", "module_admin", "History", true, true, 3, "مشاهده و پایش تاریخچه تغییرات و رخدادهای امنیتی سامانه", null, AdminOnlyRoles),
             MenuSetting.Create("action_admin_auditor_metrics", "شاخص‌های عملکرد حسابرسان", "/admin/auditor-metrics", "module_admin", "Award", true, true, 4, "پیکربندی فرمول‌ها، اوزان و کارنامه ۳۶۰ درجه عملکرد حسابرسان", null, "Admin,Manager,DirectorGeneral"),
-            MenuSetting.Create("action_admin_branding", "تنظیمات هویت و برندینگ سازمان", "/admin/branding", "module_admin", "Palette", true, true, 5, "پیکربندی لوگو، نام سازمان و عناوین سراسری سامانه", null, AdminOnlyRoles)
+            MenuSetting.Create("action_admin_branding", "تنظیمات هویت و برندینگ سازمان", "/admin/branding", "module_admin", "Palette", true, true, 5, "پیکربندی لوگو، نام سازمان و عناوین سراسری سامانه", null, AdminOnlyRoles),
+            MenuSetting.Create("action_admin_offices", "مدیریت ادارات و واحدها", "/admin/offices", "module_admin", "Building2", true, true, 6, "مشاهده، ویرایش، ادغام و مدیریت ادارات و واحدهای مالیاتی", null, AdminOnlyRoles)
         };
     }
 }
