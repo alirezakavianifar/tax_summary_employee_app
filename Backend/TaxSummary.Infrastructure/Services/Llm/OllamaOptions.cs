@@ -13,4 +13,5 @@ public sealed class OllamaOptions
     public int NumCtx { get; set; } = 2048;
     public string KeepAlive { get; set; } = "5m";
     public int QueueWaitSeconds { get; set; } = 5;
+    public bool EnablePdfOcrFallback { get; set; } = false;
 }

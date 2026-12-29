@@ -38,6 +38,20 @@ public sealed record AuditorCoachingRequest(
     string? GroupBy = null,
     int? ShamsiYear = null,
     int? ShamsiMonth = null);
+public sealed record ExtractDocumentMetadataRequest(Guid CaseId, Guid DocumentId);
+public sealed record ExtractedDocumentMetadataDto(
+    string? LetterNumber,
+    string? IssueDateJalali,
+    string? IssuingAuthority,
+    long? AmountRials,
+    string? DocumentTypeSuggestion,
+    string? ShortSummary,
+    int PageCount,
+    bool LooksScanned,
+    List<string> Warnings,
+    string? Model,
+    long DurationMs,
+    bool ExtractedByLlm);
 
 [ApiController]
 [Route("api/llm")]
@@ -1336,6 +1350,209 @@ public sealed class LlmAssistantController : ControllerBase
             model = llmResult.Model ?? model,
             durationMs = llmResult.DurationMs
         });
+    }
+
+    /// <summary>
+    /// Extracts structured metadata candidates from a Tax Refund supporting PDF using PdfPig
+    /// and local Ollama qwen3:14b. Never auto-saves or modifies database records.
+    /// </summary>
+    [HttpPost("extract-document-metadata")]
+    public async Task<IActionResult> ExtractDocumentMetadata(
+        [FromBody] ExtractDocumentMetadataRequest request,
+        CancellationToken ct)
+    {
+        if (request == null || request.CaseId == Guid.Empty || request.DocumentId == Guid.Empty)
+        {
+            return BadRequest(new { error = "شناسه پرونده و سند الزامی است." });
+        }
+
+        var streamResult = await _taxRefundService.GetDocumentStreamAsync(request.CaseId, request.DocumentId, ct);
+        if (streamResult.IsFailure)
+        {
+            return NotFound(new { error = streamResult.Error ?? "سند پیوست یافت نشد." });
+        }
+
+        DocumentTextExtractionResult extracted;
+        await using (streamResult.Value.Stream)
+        {
+            extracted = RefundDocumentTextExtractor.ExtractFromStream(streamResult.Value.Stream);
+        }
+
+        if (extracted.LooksScanned)
+        {
+            var warnings = new List<string>();
+            if (!string.IsNullOrWhiteSpace(extracted.Warning))
+            {
+                warnings.Add(extracted.Warning);
+            }
+
+            return Ok(new ExtractedDocumentMetadataDto(
+                LetterNumber: null,
+                IssueDateJalali: null,
+                IssuingAuthority: null,
+                AmountRials: null,
+                DocumentTypeSuggestion: null,
+                ShortSummary: null,
+                PageCount: extracted.PageCount,
+                LooksScanned: true,
+                Warnings: warnings,
+                Model: null,
+                DurationMs: 0,
+                ExtractedByLlm: false));
+        }
+
+        if (!_options.Enabled)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "سرویس هوش مصنوعی محلی در حال حاضر غیرفعال است."
+            });
+        }
+
+        var redactedText = PiiRedactor.Redact(extracted.Text).RedactedText;
+        var model = string.IsNullOrWhiteSpace(_options.Model) ? "qwen3:14b" : _options.Model;
+        var inputHash = ComputeSha256Hex($"doc_meta:v1:{model}:{request.DocumentId}:{redactedText}");
+
+        const string systemPrompt =
+            "شما استخراج‌کننده دقیق فراداده از اسناد رسمی اداره کل امور مالیاتی هستید. " +
+            "فقط یک شیء JSON معتبر بدون هیچ متن اضافه برگردانید با این کلیدها: " +
+            "{\"letterNumber\": string|null, \"issueDateJalali\": string|null, \"issuingAuthority\": string|null, \"amountRials\": number|null, \"documentTypeSuggestion\": string|null, \"shortSummary\": string|null}. " +
+            "قوانین الزامی: ۱) اگر مقداری در متن وجود ندارد null قرار دهید. ۲) هیچ عدد یا تاریخ جدیدی اختراع نکنید. ۳) shortSummary حداکثر دو جمله کوتاه فارسی باشد.";
+
+        var llmResult = await _llm.ChatAsync(
+            systemPrompt: systemPrompt,
+            userPrompt: redactedText,
+            numPredict: 260,
+            temperature: 0.0,
+            think: false,
+            ct: ct);
+
+        await TryLogInteractionAsync(
+            featureKey: "extract_document_metadata",
+            model: llmResult.Model ?? model,
+            inputHash: inputHash,
+            promptSummary: $"case={request.CaseId} doc={request.DocumentId} pages={extracted.PageCount} chars={extracted.Text.Length}",
+            durationMs: llmResult.DurationMs,
+            succeeded: llmResult.Success,
+            errorCode: llmResult.Error,
+            ct: ct);
+
+        if (!llmResult.Success)
+        {
+            var message = llmResult.Error == "LLM_BUSY"
+                ? "سرویس هوش مصنوعی موقتاً مشغول است؛ لطفاً چند لحظه بعد تلاش کنید."
+                : "سرویس هوش مصنوعی محلی موقتاً در دسترس نیست.";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = message });
+        }
+
+        var warningsList = new List<string>();
+        string? letterNumber = null;
+        string? issueDateJalali = null;
+        string? issuingAuthority = null;
+        long? amountRials = null;
+        string? documentTypeSuggestion = null;
+        string? shortSummary = null;
+
+        try
+        {
+            var cleanedJson = StripCodeFences(llmResult.Content);
+            using var jsonDoc = JsonDocument.Parse(cleanedJson);
+            var root = jsonDoc.RootElement;
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                letterNumber = GetOptionalString(root, "letterNumber");
+                issueDateJalali = GetOptionalString(root, "issueDateJalali");
+                issuingAuthority = GetOptionalString(root, "issuingAuthority");
+                documentTypeSuggestion = GetOptionalString(root, "documentTypeSuggestion");
+                shortSummary = GetOptionalString(root, "shortSummary");
+
+                if (root.TryGetProperty("amountRials", out var amtEl))
+                {
+                    if (amtEl.ValueKind == JsonValueKind.Number && amtEl.TryGetInt64(out var amt))
+                    {
+                        amountRials = amt;
+                    }
+                    else if (amtEl.ValueKind == JsonValueKind.String && long.TryParse(amtEl.GetString()?.Replace(",", ""), out var parsedAmt))
+                    {
+                        amountRials = parsedAmt;
+                    }
+                }
+            }
+            else
+            {
+                warningsList.Add("پاسخ هوش مصنوعی ساختار JSON معتبر نداشت.");
+            }
+        }
+        catch (JsonException)
+        {
+            warningsList.Add("تحلیل ساختار JSON پاسخ هوش مصنوعی ناموفق بود؛ لطفاً دوباره تلاش کنید.");
+        }
+
+        // Numeric fidelity check against extracted PDF text
+        var candidateNumbersText = string.Join(" ", new[]
+        {
+            letterNumber,
+            issueDateJalali,
+            amountRials?.ToString()
+        }.Where(s => !string.IsNullOrWhiteSpace(s)));
+
+        if (!string.IsNullOrWhiteSpace(candidateNumbersText))
+        {
+            var fidelity = NumericFidelityValidator.Validate(candidateNumbersText, extracted.Text);
+            if (fidelity.UnmatchedNumbers.Count > 0)
+            {
+                warningsList.Add($"مقادیر عددی نیازمند تطبیق دستی با متن سند: {string.Join("، ", fidelity.UnmatchedNumbers)}");
+            }
+        }
+
+        return Ok(new ExtractedDocumentMetadataDto(
+            LetterNumber: letterNumber,
+            IssueDateJalali: issueDateJalali,
+            IssuingAuthority: issuingAuthority,
+            AmountRials: amountRials,
+            DocumentTypeSuggestion: documentTypeSuggestion,
+            ShortSummary: shortSummary,
+            PageCount: extracted.PageCount,
+            LooksScanned: false,
+            Warnings: warningsList,
+            Model: llmResult.Model ?? model,
+            DurationMs: llmResult.DurationMs,
+            ExtractedByLlm: true));
+    }
+
+    private static string StripCodeFences(string raw)
+    {
+        var trimmed = (raw ?? string.Empty).Trim();
+        if (trimmed.StartsWith("```", StringComparison.Ordinal))
+        {
+            var firstNewLine = trimmed.IndexOf('\n');
+            if (firstNewLine >= 0)
+            {
+                trimmed = trimmed[(firstNewLine + 1)..];
+            }
+            if (trimmed.EndsWith("```", StringComparison.Ordinal))
+            {
+                trimmed = trimmed[..^3];
+            }
+            trimmed = trimmed.Trim();
+        }
+        var firstBrace = trimmed.IndexOf('{');
+        var lastBrace = trimmed.LastIndexOf('}');
+        if (firstBrace >= 0 && lastBrace > firstBrace)
+        {
+            return trimmed[firstBrace..(lastBrace + 1)];
+        }
+        return trimmed;
+    }
+
+    private static string? GetOptionalString(JsonElement obj, string propertyName)
+    {
+        if (!obj.TryGetProperty(propertyName, out var el) || el.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+        var val = el.GetString()?.Trim();
+        return string.IsNullOrWhiteSpace(val) ? null : val;
     }
 
     private async Task<string?> TryGetCachedResponseAsync(

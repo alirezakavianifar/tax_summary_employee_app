@@ -315,4 +315,32 @@ export const llmApi = {
     )
     return res.data
   },
+
+  async extractDocumentMetadata(
+    caseId: string,
+    documentId: string,
+    signal?: AbortSignal
+  ): Promise<ExtractedDocumentMetadataDto> {
+    const res = await apiClient.post<ExtractedDocumentMetadataDto>(
+      '/llm/extract-document-metadata',
+      { caseId, documentId },
+      { signal, timeout: 310_000 }
+    )
+    return res.data
+  },
+}
+
+export interface ExtractedDocumentMetadataDto {
+  letterNumber: string | null
+  issueDateJalali: string | null
+  issuingAuthority: string | null
+  amountRials: number | null
+  documentTypeSuggestion: string | null
+  shortSummary: string | null
+  pageCount: number
+  looksScanned: boolean
+  warnings: string[]
+  model: string | null
+  durationMs: number
+  extractedByLlm: boolean
 }
