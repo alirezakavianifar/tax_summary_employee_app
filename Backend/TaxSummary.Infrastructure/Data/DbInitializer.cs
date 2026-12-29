@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using TaxSummary.Domain.Common;
 using TaxSummary.Domain.Entities;
 using TaxSummary.Domain.ValueObjects;
 using TaxSummary.Infrastructure.Services;
@@ -654,6 +655,125 @@ public static class DbInitializer
         }
     }
 
+    public static async Task<int> MergeDuplicateOfficesAsync(
+        TaxSummaryDbContext context,
+        Dictionary<string, Office>? officeMap = null)
+    {
+        var allOffices = await context.Offices.ToListAsync();
+        var duplicateGroups = allOffices
+            .Select(o => new { Office = o, Key = OfficeNameNormalizer.GetCanonicalKey(o.Code) })
+            .Where(x => !string.IsNullOrEmpty(x.Key))
+            .GroupBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1)
+            .ToList();
+
+        if (duplicateGroups.Count == 0)
+        {
+            return 0;
+        }
+
+        var userOfficeCounts = await context.UserOffices
+            .GroupBy(uo => uo.OfficeId)
+            .Select(g => new { OfficeId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.OfficeId, x => x.Count);
+
+        var employeeCounts = await context.Employees
+            .Where(e => e.OfficeId != null)
+            .GroupBy(e => e.OfficeId!.Value)
+            .Select(g => new { OfficeId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.OfficeId, x => x.Count);
+
+        var mergedCount = 0;
+
+        foreach (var group in duplicateGroups)
+        {
+            var ordered = group
+                .Select(x => x.Office)
+                .OrderByDescending(o => userOfficeCounts.GetValueOrDefault(o.Id, 0))
+                .ThenByDescending(o => employeeCounts.GetValueOrDefault(o.Id, 0))
+                .ThenByDescending(o => OfficeNameNormalizer.PrefersPersianScript(o.Code))
+                .ThenBy(o => o.Code.Length)
+                .ThenBy(o => o.CreatedAt)
+                .ToList();
+
+            var winner = ordered[0];
+            var losers = ordered.Skip(1).ToList();
+            var loserIds = losers.Select(l => l.Id).ToHashSet();
+
+            // 1. Repoint Employees.OfficeId
+            var empsToMove = await context.Employees
+                .Where(e => e.OfficeId != null && loserIds.Contains(e.OfficeId.Value))
+                .ToListAsync();
+            foreach (var emp in empsToMove)
+            {
+                emp.SetOffice(winner.Id);
+            }
+
+            // 2. Repoint UserOffices.OfficeId (deduplicating (UserId, OfficeId))
+            var existingWinnerUserIds = (await context.UserOffices
+                .Where(uo => uo.OfficeId == winner.Id)
+                .Select(uo => uo.UserId)
+                .ToListAsync())
+                .ToHashSet();
+
+            var loserUserOffices = await context.UserOffices
+                .Where(uo => loserIds.Contains(uo.OfficeId))
+                .ToListAsync();
+            foreach (var uo in loserUserOffices)
+            {
+                context.UserOffices.Remove(uo);
+                if (existingWinnerUserIds.Add(uo.UserId))
+                {
+                    context.UserOffices.Add(UserOffice.Create(uo.UserId, winner.Id));
+                }
+            }
+
+            // 3. Repoint TaxRefundCases, SanimAuditAssessments, SavedReportPresets
+            var refundsToMove = await context.TaxRefundCases
+                .Where(r => r.OfficeId != null && loserIds.Contains(r.OfficeId.Value))
+                .ToListAsync();
+            foreach (var r in refundsToMove)
+            {
+                context.Entry(r).Property("OfficeId").CurrentValue = winner.Id;
+            }
+
+            var sanimToMove = await context.SanimAuditAssessments
+                .Where(s => s.OfficeId != null && loserIds.Contains(s.OfficeId.Value))
+                .ToListAsync();
+            foreach (var s in sanimToMove)
+            {
+                context.Entry(s).Property("OfficeId").CurrentValue = winner.Id;
+            }
+
+            var presetsToMove = await context.SavedReportPresets
+                .Where(p => p.OfficeId != null && loserIds.Contains(p.OfficeId.Value))
+                .ToListAsync();
+            foreach (var p in presetsToMove)
+            {
+                context.Entry(p).Property("OfficeId").CurrentValue = winner.Id;
+            }
+
+            // 4. Update in-memory map if caller provided it, then delete loser Offices
+            foreach (var loser in losers)
+            {
+                if (officeMap != null)
+                {
+                    officeMap[loser.Code.Trim()] = winner;
+                }
+                context.Offices.Remove(loser);
+                mergedCount++;
+            }
+        }
+
+        if (mergedCount > 0)
+        {
+            await context.SaveChangesAsync();
+            Console.WriteLine($"[DbInitializer] Merged {mergedCount} duplicate Office record(s).");
+        }
+
+        return mergedCount;
+    }
+
     private static async Task SeedOfficesAndUserOfficesAsync(TaxSummaryDbContext context)
     {
         // 1. Gather all distinct department / service unit names from Employees and PayrollDepartmentEntries
@@ -671,9 +791,18 @@ public static class DbInitializer
 
         var allCodes = empUnits.Union(payrollUnits, StringComparer.OrdinalIgnoreCase).ToList();
 
-        // 2. Ensure each exists in Offices table
+        // 2. Ensure each exists in Offices table (canonical-key aware to avoid Arabic/Persian or prefix duplicates)
         var existingOffices = await context.Offices.ToListAsync();
         var existingOfficeMap = existingOffices.ToDictionary(o => o.Code.Trim(), o => o, StringComparer.OrdinalIgnoreCase);
+        var existingCanonicalMap = new Dictionary<string, Office>(StringComparer.OrdinalIgnoreCase);
+        foreach (var off in existingOffices)
+        {
+            var ck = OfficeNameNormalizer.GetCanonicalKey(off.Code);
+            if (!string.IsNullOrEmpty(ck) && !existingCanonicalMap.ContainsKey(ck))
+            {
+                existingCanonicalMap[ck] = off;
+            }
+        }
 
         var newOffices = new List<Office>();
 
@@ -704,12 +833,25 @@ public static class DbInitializer
 
         foreach (var code in allCodes)
         {
-            if (!existingOfficeMap.ContainsKey(code))
+            var canonicalKey = OfficeNameNormalizer.GetCanonicalKey(code);
+            if (existingOfficeMap.ContainsKey(code))
             {
-                var name = code.StartsWith("اداره") ? code : $"اداره {code}";
-                var office = Office.Create(code, name);
-                newOffices.Add(office);
-                existingOfficeMap[code] = office;
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(canonicalKey) && existingCanonicalMap.TryGetValue(canonicalKey, out var canonicalMatch))
+            {
+                existingOfficeMap[code] = canonicalMatch;
+                continue;
+            }
+
+            var name = code.StartsWith("اداره") ? code : $"اداره {code}";
+            var office = Office.Create(code, name);
+            newOffices.Add(office);
+            existingOfficeMap[code] = office;
+            if (!string.IsNullOrEmpty(canonicalKey))
+            {
+                existingCanonicalMap[canonicalKey] = office;
             }
         }
 
@@ -718,6 +860,9 @@ public static class DbInitializer
             await context.Offices.AddRangeAsync(newOffices);
             await context.SaveChangesAsync();
         }
+
+        // 2b. Idempotently merge any pre-existing duplicate Offices (e.g., Arabic ي/ك or prefix variants)
+        await MergeDuplicateOfficesAsync(context, existingOfficeMap);
 
         // 3. Link Employees to OfficeId if not set
         var employeesWithoutOffice = await context.Employees

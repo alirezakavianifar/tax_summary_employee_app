@@ -198,6 +198,16 @@ public class PersonnelImportService : IPersonnelImportService
                 o => o,
                 StringComparer.OrdinalIgnoreCase);
 
+            var officeMapByCanonical = new Dictionary<string, Office>(StringComparer.OrdinalIgnoreCase);
+            foreach (var o in existingOffices)
+            {
+                var ck = TaxSummary.Domain.Common.OfficeNameNormalizer.GetCanonicalKey(o.Code);
+                if (!string.IsNullOrEmpty(ck) && !officeMapByCanonical.ContainsKey(ck))
+                {
+                    officeMapByCanonical[ck] = o;
+                }
+            }
+
             var officesCreated = 0;
             var uniqueOfficesInFile = officeMappings.Values
                 .Where(v => !string.IsNullOrWhiteSpace(v))
@@ -210,11 +220,13 @@ public class PersonnelImportService : IPersonnelImportService
                 var normRaw = NormalizePersian(rawOffice);
                 var stdCode = StandardizeOfficeCode(rawOffice);
                 var stdName = StandardizeOfficeName(rawOffice);
+                var canonicalKey = TaxSummary.Domain.Common.OfficeNameNormalizer.GetCanonicalKey(rawOffice);
 
                 if (!officeMapByCode.ContainsKey(normRaw) &&
                     !officeMapByCode.ContainsKey(stdCode) &&
                     !officeMapByName.ContainsKey(normRaw) &&
-                    !officeMapByName.ContainsKey(NormalizePersian(stdName)))
+                    !officeMapByName.ContainsKey(NormalizePersian(stdName)) &&
+                    (string.IsNullOrEmpty(canonicalKey) || !officeMapByCanonical.ContainsKey(canonicalKey)))
                 {
                     var newOffice = Office.Create(stdCode, stdName, $"ایجاد خودکار از اکسل تخصیص اداره: {rawOffice}");
                     _context.Offices.Add(newOffice);
@@ -222,6 +234,10 @@ public class PersonnelImportService : IPersonnelImportService
                     officeMapByCode[normRaw] = newOffice;
                     officeMapByCode[stdCode] = newOffice;
                     officeMapByName[NormalizePersian(stdName)] = newOffice;
+                    if (!string.IsNullOrEmpty(canonicalKey))
+                    {
+                        officeMapByCanonical[canonicalKey] = newOffice;
+                    }
                     officesCreated++;
                 }
             }
@@ -242,6 +258,8 @@ public class PersonnelImportService : IPersonnelImportService
                 if (officeMapByName.TryGetValue(norm, out var off3)) return off3;
                 var stdName = NormalizePersian(StandardizeOfficeName(rawOffice));
                 if (officeMapByName.TryGetValue(stdName, out var off4)) return off4;
+                var canonicalKey = TaxSummary.Domain.Common.OfficeNameNormalizer.GetCanonicalKey(rawOffice);
+                if (!string.IsNullOrEmpty(canonicalKey) && officeMapByCanonical.TryGetValue(canonicalKey, out var off5)) return off5;
                 return null;
             }
 
