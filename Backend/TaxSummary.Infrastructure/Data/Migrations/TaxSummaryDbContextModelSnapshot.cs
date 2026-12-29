@@ -246,6 +246,121 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                     b.ToTable("Employees", (string)null);
                 });
 
+            modelBuilder.Entity("TaxSummary.Domain.Entities.LlmEmbeddingEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClauseLabel")
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Dimensions")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceKey")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TextExcerpt")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("VectorBlob")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceType", "SourceKey", "Model")
+                        .IsUnique();
+
+                    b.ToTable("LlmEmbeddingEntries", (string)null);
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.LlmInteractionLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CachedResponse")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DurationMs")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FeatureKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InputHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PromptSummary")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Role")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Username")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("FeatureKey", "InputHash");
+
+                    b.ToTable("LlmInteractionLogs", (string)null);
+                });
+
             modelBuilder.Entity("TaxSummary.Domain.Entities.MenuSetting", b =>
                 {
                     b.Property<Guid>("Id")
@@ -439,6 +554,70 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                     b.ToTable("PayrollCycles", (string)null);
                 });
 
+            modelBuilder.Entity("TaxSummary.Domain.Entities.PayrollCycleTableConfig", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfigJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("PayrollCycleTableConfigs");
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.PayrollDepartmentApprovalAction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ActionType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FromStepKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PayrollDepartmentEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PerformedByRole")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("PerformedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ToStepKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PayrollDepartmentEntryId")
+                        .HasDatabaseName("IX_PayrollDepartmentApprovalActions_EntryId");
+
+                    b.ToTable("PayrollDepartmentApprovalActions", (string)null);
+                });
+
             modelBuilder.Entity("TaxSummary.Domain.Entities.PayrollDepartmentEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -462,6 +641,13 @@ namespace TaxSummary.Infrastructure.Data.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("CurrentWorkflowStepKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("CurrentWorkflowStepOrder")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("DepartmentName")
                         .IsRequired()
@@ -651,6 +837,106 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                     b.HasIndex("CreatedByUserId");
 
                     b.ToTable("PayrollRuns", (string)null);
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.PayrollValidationRules", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("EnableMinOvertimeThreshold")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("EnableMinWelfareThreshold")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("MaxOvertimeHoursLabor")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("MaxOvertimeHoursStandard")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("MaxWelfarePercentage")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("MinOvertimeHoursThreshold")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("MinWelfarePercentageThreshold")
+                        .HasColumnType("REAL");
+
+                    b.Property<bool>("RequireIntegerOvertime")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("PayrollValidationRules", (string)null);
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.PayrollWorkflowStep", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AllowedRoles")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsMandatory")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("StepKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("StepOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StepKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_PayrollWorkflowSteps_StepKey");
+
+                    b.HasIndex("StepOrder")
+                        .HasDatabaseName("IX_PayrollWorkflowSteps_StepOrder");
+
+                    b.ToTable("PayrollWorkflowSteps", (string)null);
                 });
 
             modelBuilder.Entity("TaxSummary.Domain.Entities.PerformanceCapability", b =>
@@ -1876,6 +2162,241 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                     b.ToTable("SystemSettings", (string)null);
                 });
 
+            modelBuilder.Entity("TaxSummary.Domain.Entities.TaxDebt.TaxSqlStatementSource", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ColumnMappingJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CustomSqlQuery")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ObjectName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("QueryMode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SchemaName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConnectionId");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.ToTable("TaxSqlStatementSources", (string)null);
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.TaxDebt.TaxStatementDossier", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("CalculatedPenaltyTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EconomicCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NationalId")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("NetBalance")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceFileName")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SourceType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("SqlConnectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SqlSourceConfigJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TaxOffice")
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TaxSource")
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TaxpayerName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("TotalCredit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("TotalDebit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TotalRowCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("YearsSpan")
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("NationalId");
+
+                    b.ToTable("TaxStatementDossiers", (string)null);
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.TaxDebt.TaxStatementEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApplyDate")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("Credit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("Debit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DebtType")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Direction")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("DossierId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Entity")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Period")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RowOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SettleDate")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SettleMark")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TaxYear")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TxnId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TxnType")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ValueDate")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DossierId", "RowOrder");
+
+                    b.ToTable("TaxStatementEntries", (string)null);
+                });
+
             modelBuilder.Entity("TaxSummary.Domain.Entities.TaxFinalityStage", b =>
                 {
                     b.Property<int>("Id")
@@ -2475,6 +2996,17 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                     b.Navigation("FinalizedBy");
                 });
 
+            modelBuilder.Entity("TaxSummary.Domain.Entities.PayrollDepartmentApprovalAction", b =>
+                {
+                    b.HasOne("TaxSummary.Domain.Entities.PayrollDepartmentEntry", "PayrollDepartmentEntry")
+                        .WithMany("ApprovalActions")
+                        .HasForeignKey("PayrollDepartmentEntryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PayrollDepartmentEntry");
+                });
+
             modelBuilder.Entity("TaxSummary.Domain.Entities.PayrollDepartmentEntry", b =>
                 {
                     b.HasOne("TaxSummary.Domain.Entities.User", "ApprovedBy")
@@ -2605,6 +3137,37 @@ namespace TaxSummary.Infrastructure.Data.Migrations
                     b.Navigation("ReportDefinition");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.TaxDebt.TaxSqlStatementSource", b =>
+                {
+                    b.HasOne("TaxSummary.Domain.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.TaxDebt.TaxStatementDossier", b =>
+                {
+                    b.HasOne("TaxSummary.Domain.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.TaxDebt.TaxStatementEntry", b =>
+                {
+                    b.HasOne("TaxSummary.Domain.Entities.TaxDebt.TaxStatementDossier", "Dossier")
+                        .WithMany("Entries")
+                        .HasForeignKey("DossierId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dossier");
                 });
 
             modelBuilder.Entity("TaxSummary.Domain.Entities.TaxRefundApprovalAction", b =>
@@ -2924,7 +3487,14 @@ namespace TaxSummary.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("TaxSummary.Domain.Entities.PayrollDepartmentEntry", b =>
                 {
+                    b.Navigation("ApprovalActions");
+
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("TaxSummary.Domain.Entities.TaxDebt.TaxStatementDossier", b =>
+                {
+                    b.Navigation("Entries");
                 });
 
             modelBuilder.Entity("TaxSummary.Domain.Entities.TaxRefundCase", b =>

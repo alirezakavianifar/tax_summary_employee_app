@@ -1,7 +1,8 @@
 # LLM & Chatbot Integration Analysis — Tax Summary Employee Platform
 
 > **Scope:** Strategic, architectural, and module-by-module analysis of integrating a **strictly offline, CPU-only Large Language Model (LLM) powered by Ollama** into the Tax Summary Employee Platform (`سامانه یکپارچه امور سازمانی و مالیاتی اداره کل امور مالیاتی`).
-> **Constraints:** Zero outbound internet on production Windows Server 2019/2022, **no GPU (CPU-only inference)**, sensitive taxpayer/employee PII, English documentation.
+> **Constraints:** Zero outbound internet on production Windows Server 2019/2022, **no GPU (CPU-only inference)**, **~18 GB total RAM / 10 vCPUs**, sensitive taxpayer/employee PII, English documentation.
+> **Installed Baseline:** `qwen3:14b` (`bdbd181c33f2`, **9.3 GB**) + `qwen3-embedding:0.6b` (`ac6da0dfba84`, **639 MB**) in `E:\Ollama\Models` on **Ollama `0.40.26`** (see [`.agents/skills/tax-ollama-llm/SKILL.md`](file:///e:/projects/tax_summary_employee_app/.agents/skills/tax-ollama-llm/SKILL.md)).
 > **Status:** Analysis & Reference Blueprint (no application source code modified).
 
 ---
@@ -34,9 +35,11 @@
 ### Verdict
 This platform is an **exceptionally strong candidate for selective, hybrid (deterministic + small offline LLM) augmentation**, especially where staff currently perform repetitive Persian mapping, drafting, explanation, and search tasks around well-built numerical engines.
 
-However, because production runs **strictly offline on CPU-only Windows Server hardware**, **design discipline is decisive**:
-- **High-value sweet spot:** Compact prompts (`num_ctx: 2048–4096`), structured JSON outputs (`format` schema constrained), short Persian drafts (`150–400` tokens), and **embedding-based retrieval/search** (`bge-m3` or `qwen3-embedding:0.6b`, which run near-instantaneously on CPU).
-- **Poor fit on CPU-only:** Heavy open-ended multi-turn chat across dozens of concurrent users, sending raw multi-thousand-row tables into context, or running large Vision-Language Models (VLMs) on scanned multi-page PDFs (use **local Tesseract `fas` OCR** first, then pass extracted text to a small text LLM).
+However, because production runs **strictly offline on CPU-only Windows Server hardware (~18 GB RAM)**, **design discipline is decisive**:
+- **Installed two-model baseline (`E:\Ollama\Models`):** **`qwen3:14b`** (unified model for both structured JSON and formal Persian prose, always with `"think": false`) + **`qwen3-embedding:0.6b`** (compact 639 MB multilingual embedding model for instant CPU-side search and RAG).
+- **High-value sweet spot:** Compact prompts (`num_ctx: 2048–4096`), structured JSON outputs (`format` schema constrained, `"think": false`), short Persian drafts (`128–512` tokens), and **embedding-based retrieval/search** (`qwen3-embedding:0.6b`, near-instant on CPU).
+- **Trade-off with `qwen3:14b` on CPU:** Higher Persian accuracy and stronger NL→T-SQL/pivot reasoning than 3B–4B models, at the cost of slower CPU decoding and ~10.5–12.5 GB RAM usage. Enforce serialized concurrency (`OLLAMA_NUM_PARALLEL=1`), generous HTTP timeouts (`180–300 s`), `keep_alive: "5m"`–`"10m"`, and cancelable UI states.
+- **Poor fit on CPU-only:** Heavy open-ended multi-turn chat across dozens of concurrent users, sending raw multi-thousand-row tables into context, or running large Vision-Language Models (VLMs) on scanned multi-page PDFs (use **local Tesseract `fas` OCR** first, then pass extracted text to `qwen3:14b`).
 
 ### Executive Priority Matrix (All 7 Modules)
 
@@ -115,14 +118,14 @@ For a **CPU-only offline** enterprise tax system, choosing the right interaction
 | **2. Hybrid Semantic Header & Schema Mapper** | `SemanticAuditFieldMapper.cs` and `TaxpayerDrilldownFieldResolver.cs` rely on ordered `Contains` rules. Abbreviated, typoed, or new Sanim headers fall through unmapped and require manual editing in `ExcelReportUploadModal.tsx` / `ReportTweakDrawer.tsx`. | Run deterministic rules **first**. Send *only unmapped/low-confidence column headers* (+ 1–2 redacted sample values) to Ollama to suggest the semantic role & Persian label. | **Very High:** Tiny prompt (<400 tokens), fast even on a 3B–4B CPU model; always shown as a suggested mapping for human confirmation. |
 | **3. Report Catalog Semantic Search** | `/reporting/standard` grows across system, Excel (`cd_*`), and SQL Server reports. Exact keyword search misses conceptual matches. | Embed report title, description, category, and column labels into SQLite on create/update using **`qwen3-embedding:0.6b` or `bge-m3`**. Answer *"کدام گزارش پرونده‌های توافقی ماده ۲۳۸ را دارد؟"* instantly with RBAC filtering. | **Instant on CPU:** Embedding search requires **no generative decoding** and respects `ReportDefinition` role restrictions. |
 | **4. Executive KPI & Anomaly Briefing** | `ReportingDashboardPage`, `CombinedExecutiveKpiView`, `ReportExecutiveKpiTab`, and `SqlServerSummaryTab` present dense numbers/charts without narrative interpretation. | Backend computes top/bottom offices, YoY deltas, and stale reports (`ReportFreshnessEvaluator.cs`). Small LLM turns those **pre-computed numbers** into a 4–6 bullet Persian executive briefing. | **High:** Never feed raw rows; feed ~15–25 pre-aggregated KPI lines. Cache summary per dataset refresh (`LastDataRefreshedAt`). |
-| **5. Read-Only SQL `SELECT` Draft Helper** | `SqlServerReportModal.tsx` (1,706 lines) requires Admins to write raw T-SQL `SELECT` queries manually. | Given *only* table/column schema metadata (no row values), drafts a read-only `SELECT` query in T-SQL. | **Medium:** Small 3B–4B models make more SQL mistakes than 7B–8B+ models. Always enforce `ForbiddenSqlKeywordsRegex`, dry-run `TOP 10`, and require Admin review before saving. |
+| **5. Read-Only SQL `SELECT` Draft Helper** | `SqlServerReportModal.tsx` (1,706 lines) requires Admins to write raw T-SQL `SELECT` queries manually. | Given *only* table/column schema metadata (no row values), drafts a read-only `SELECT` query in T-SQL. | **Good with `qwen3:14b` (`think: false`):** Noticeably stronger T-SQL accuracy than 3B–4B models. Always enforce `ForbiddenSqlKeywordsRegex`, dry-run `TOP 10`, and require Admin review before saving. |
 
 ### 4.2 Mechanized Tax Refunds (`/refunds`, Articles 242 & 243 ق.م.م)
 **Priority: P1 — Highest Time Savings per Dossier**
 
 | Use Case | Current Pain Point | LLM Value & Workflow | CPU Feasibility & Guardrail |
 |---|---|---|---|
-| **1. Co-Author for `گزارش توجیهی` (Justification Report)** | `TaxRefundService.BuildJustificationReportDto` (L1404) fills rigid templates across the 5-tab `JustificationReportEditorModal.tsx` (`auditExaminationFindings`, `legalGroundsAndReasoning`, `inquiriesAndDebtClearanceSummary`, `receiptsVerificationNotes`, `auditorConclusion`). | Generates cohesive, formal administrative Persian paragraphs incorporating exact calculated values, debt clearance results, and receipt references—editable directly in the 5 tabs. | **High (per-tab generation):** Generate **one section at a time** (~120–250 tokens each) so CPU latency stays short (5–20 s per tab). Inject all numbers, dates, and IBANs strictly from `RefundCalculationEngine`; verify numeric fidelity via regex post-check before displaying. |
+| **1. Co-Author for `گزارش توجیهی` (Justification Report)** | `TaxRefundService.BuildJustificationReportDto` (L1404) fills rigid templates across the 5-tab `JustificationReportEditorModal.tsx` (`auditExaminationFindings`, `legalGroundsAndReasoning`, `inquiriesAndDebtClearanceSummary`, `receiptsVerificationNotes`, `auditorConclusion`). | Generates cohesive, formal administrative Persian paragraphs incorporating exact calculated values, debt clearance results, and receipt references—editable directly in the 5 tabs. | **High (per-tab generation):** Generate **one section at a time** (~120–250 tokens, `"think": false`) so CPU latency stays predictable on `qwen3:14b`. Inject all numbers, dates, and IBANs strictly from `RefundCalculationEngine`; verify numeric fidelity via regex post-check before displaying. |
 | **2. Pre-Approval Completeness & Consistency Check** | Before Stage 6 (`OfficeHeadApproved`, where cases become **immutable**), reviewers must manually read `refundReason`, inquiry `description`, `transitionNotes`, and `WorkflowReturnModal` reasons. | Flags contradictions or missing details (e.g., *"علت درخواست استرداد با شرح نامه استعلام بدهی هم‌خوانی ندارد یا شماره نامه ذکر نشده"*), producing a compact advisory checklist. | **High:** Short text input, structured JSON checklist output. Strictly advisory—never blocks or triggers state transitions automatically. |
 | **3. Local RAG Q&A on Art. 242/243 & Circulars** | Staff consult Direct Taxes Act articles, internal circulars, and `TaxSource` / `FinalityStage` legal descriptions outside the app. | Offline embedding index (`bge-m3` / `qwen3-embedding:0.6b`) over approved official PDFs/DOCX circulars. Returns exact source clauses/page numbers first; optionally synthesizes a short answer. | **High:** Retrieval-first UX returns relevant legal excerpts in `<1 s` even while the CPU LLM summarizes (or even if generation is disabled). Mandatory citation check. |
 | **4. Supporting PDF Metadata Extraction** | `DocumentUploadModal.tsx` stores up to 25 MB PDFs with manual `title`/`description` entry and manual transcription into `InquiriesEditor.tsx`. | **Two-stage non-VLM CPU pipeline:** (1) Text PDFs via `UglyToad.PdfPig` (already installed!) or scanned PDFs via local **Tesseract OCR (`fas`)**; (2) Small LLM extracts structured JSON (`letterNumber`, `shamsiDate`, `issuingOffice`, `debtAmountRials`) to pre-fill forms. | **Medium (requires OCR binary for scans):** Avoid VLMs on CPU-only servers. Always display extracted fields beside `PdfViewerModal.tsx` for human confirmation. |
@@ -200,10 +203,10 @@ flowchart LR
 
 ### Architectural Principles for CPU-Only Stability
 - **Loopback-Only Binding:** Bind Ollama to `127.0.0.1:11434` (`OLLAMA_HOST=127.0.0.1:11434`) so client browsers never call Ollama directly. Every request flows through ASP.NET Core JWT + RBAC + rate limiting.
-- **Zero Impact on `deployment_update.zip`:** Ollama binary and `OLLAMA_MODELS` directory reside outside the app publish folder (`D:\OllamaModels` or `C:\OllamaModels`). `build_deployment.ps1 -UpdateOnly` stays compact and never touches models.
+- **Zero Impact on `deployment_update.zip`:** Ollama binary and `E:\Ollama\Models` (or server `D:\OllamaModels`) reside outside the app publish folder. `build_deployment.ps1 -UpdateOnly` stays compact and never touches models.
 - **Graceful Degradation:** Every AI button detects `GET /api/llm/health` (cached status). When Ollama is stopped, disabled in settings, or overloaded, UI falls back cleanly to deterministic templates (`GenerateStatusDescription`, `BuildJustificationReportDto`, `SemanticAuditFieldMapper`, `AutoSuggestMapping`).
-- **Concurrency & Caching:** On CPU-only servers, set `OLLAMA_NUM_PARALLEL=1` (or max `2` on high-core Xeon boxes) and protect calls in .NET with a `SemaphoreSlim(1, 1)` plus a short queue timeout (`503 Service Unavailable` with friendly Persian *"سرویس هوش مصنوعی موقتا مشغول است؛ لطفا چند لحظه بعد تلاش کنید"*). Cache deterministic outputs (executive summaries, audit log summaries, embeddings) keyed by data hash + model tag.
-- **Embedding Search Lives Inside SQLite:** For catalog search, UI help, and small-to-medium circular collections (<50,000 chunks), store normalized `float[]` embeddings directly as `BLOB` in a dedicated SQLite table (or separate `taxsummary_ai.db` so backups of `taxsummary.db` stay slim!) and compute exact cosine similarity in C# in milliseconds—zero extra vector DB service required on Windows Server!
+- **Concurrency & Caching:** On CPU-only servers (~18 GB RAM), set `OLLAMA_NUM_PARALLEL=1` and `OLLAMA_MAX_LOADED_MODELS=2` (`qwen3:14b` + `qwen3-embedding:0.6b`), and protect generative calls in .NET with a **singleton** `LlmConcurrencyGate` (`SemaphoreSlim(1, 1)`) plus a short queue timeout (`503 Service Unavailable` with friendly Persian *"سرویس هوش مصنوعی موقتا مشغول است؛ لطفا چند لحظه بعد تلاش کنید"*). Cache deterministic outputs (executive summaries, audit log summaries, embeddings) keyed by data hash + model tag.
+- **Embedding Search Lives Inside SQLite:** For catalog search, UI help, and small-to-medium circular collections (<50,000 chunks), store normalized `float[]` embeddings directly as `BLOB` in `taxsummary.db` (default for unified EF Core migrations and backups; if embedding storage later grows large, split into `taxsummary_ai.db` and update `build_deployment.ps1` / `APPLY_UPDATE.bat` to preserve it alongside `taxsummary.db`) and compute exact cosine similarity in C# in milliseconds—zero extra vector DB service required on Windows Server!
 
 ---
 
@@ -216,21 +219,74 @@ Before enabling Phase 1 in production, resolve these prerequisites:
 | **1** | **CORS Hardening** | [`Program.cs`](file:///e:/projects/tax_summary_employee_app/Backend/TaxSummary.Api/Program.cs#L93-L101) | Replace `SetIsOriginAllowed(_ => true)` + `AllowCredentials()` with explicit `Cors:AllowedOrigins` matching `appsettings.json` (while verifying intranet IPs). |
 | **2** | **JWT Secret Management** | [`appsettings.json`](file:///e:/projects/tax_summary_employee_app/Backend/TaxSummary.Api/appsettings.json#L6-L8) | Remove hardcoded fallback `JwtSettings:SecretKey` in production deployments; rely on `JWT_SECRET_KEY` environment variable or DPAPI-protected store. |
 | **3** | **LLM RBAC Action Keys** | `DefaultMenuSettings.cs`, `MenuSettingsContext.tsx` | Register granular permissions (`action_ai_assistant`, `action_ai_draft_narrative`, `action_ai_nl_reporting`, `action_ai_audit_summary`) so Admins enable features role-by-role. |
-| **4** | **Prompt & Response Audit Trail** | New `LlmInteractionLog` (in `taxsummary_ai.db` or `taxsummary.db`) | Log user ID, role, feature key, model tag, latency ms, token counts, success/fallback, and **redacted/hashed** prompt summary (never store secrets or raw unmasked taxpayer dumps). |
-| **5** | **Dedicated `LlmRateLimitPolicy`** | `Program.cs` | Add a stricter per-user rate limit (e.g., `6–10 req/min`) separate from `GeneralPolicy` (`100 req/min`) to prevent one user from saturating CPU threads. |
+| **4** | **Prompt & Response Audit Trail** | New `LlmInteractionLog` (default: `taxsummary.db` via EF Core migration) | Log user ID, role, feature key, model tag, latency ms, token counts, success/fallback, and **redacted/hashed** prompt summary (never store secrets or raw unmasked taxpayer dumps). If later split to `taxsummary_ai.db`, ensure `build_deployment.ps1` / `APPLY_UPDATE.bat` preserves it. |
+| **5** | **Dedicated `LlmPolicy` Rate Limiter** | [`Program.cs`](file:///e:/projects/tax_summary_employee_app/Backend/TaxSummary.Api/Program.cs#L114-L155) | Add a stricter **per-user** rate limit (`6–10 req/min`, partitioned by authenticated user ID claim with IP fallback—not IP-only like `GeneralPolicy`, since office staff share LAN/NAT IPs). |
 | **6** | **PII Minimization (`PiiRedactor`)** | New Infrastructure service | Strip `ShebaNumber`, mobile numbers, national IDs, and taxpayer names before prompting whenever the task only needs ratios, statuses, or column headers (e.g., substitute `[MODI_1]` / `[IBAN_REDACTED]` and re-hydrate deterministically). |
 | **7** | **Numeric Fidelity Guard** | New Application validator | Extract digits (normalizing Persian `۰-۹` / Arabic `٠-٩` → `0-9`) from generated narratives and warn/flag the UI if any currency/day number does not appear in the injected ground-truth DTO. |
 | **8** | **Persian Normalization Consistency** | Reuse `SemanticAuditFieldMapper.Normalize` | Normalize `ي→ی`, `ك→ک`, `أ/إ/آ→ا`, ZWNJ (`\u200c`), and digits before embedding, prompting, and post-validating JSON fields. |
 
 ---
 
-## 8. Prioritized Phased Roadmap & Success Metrics
+## 8. Prioritized Step-by-Step Verification-Gated Roadmap & Success Metrics
 
 ```mermaid
 flowchart LR
-    P0["Phase 0: Foundation (1–2 wks)\nCORS/Secret Hardening + Offline Ollama Setup\n+ ILlmProvider + PiiRedactor + MenuSettings Flags"] --> P1["Phase 1: Low-Risk Quick Wins (2–3 wks)\nstatusDescription & Justification Drafts\n+ KPI & Audit Log Summaries\n+ Embedding Catalog Search"]
-    P1 --> P2["Phase 2: Structured Copilot & RAG (3–5 wks)\nNL to Pivot/Filter/Builder JSON\n+ Hybrid Header Mapper\n+ Art. 242/243 Circulars RAG"]
-    P2 --> P3["Phase 3: Deeper Workflows (4+ wks)\nTesseract OCR + PDF Metadata Extract\n+ Tax Debt Credit Fallback\n+ Payroll Anomalies & What-If Helper"]
+    P0["Phase 0: Foundation (1–2 wks)\nSteps 0.1–0.6"] --> P1["Phase 1: Low-Risk Quick Wins (2–3 wks)\nSteps 1.1–1.4"]
+    P1 --> P2["Phase 2: Structured Copilot & RAG (3–5 wks)\nSteps 2.1–2.4"]
+    P2 --> P3["Phase 3: Deeper Workflows (4+ wks)\nSteps 3.1–3.3"]
+```
+
+> **Mandatory Rule:** Do **not** proceed to the next step until the current step's **Verification Gate** passes. Keep `Ollama:Enabled` set to `false` until Phase 0 completes end-to-end.
+
+### Phase 0 — Foundation & Hardening
+
+| Step | Action / Scope | Verification Gate (must pass before next step) |
+|---|---|---|
+| **0.1** | Verify local Ollama runtime & models (`qwen3:14b` + `qwen3-embedding:0.6b` in `E:\Ollama\Models`, loopback-only `127.0.0.1:11434`). | `ollama list` shows both models; `POST /api/chat` (`think: false`) returns valid Persian; `POST /api/embed` returns 1024-dim vector; zero outbound egress. |
+| **0.2** | Harden CORS in [`Program.cs`](file:///e:/projects/tax_summary_employee_app/Backend/TaxSummary.Api/Program.cs#L93-L101) (use `Cors:AllowedOrigins` instead of `SetIsOriginAllowed(_ => true)`) and remove hardcoded production JWT fallback reliance. | `dotnet build Backend\TaxSummary.sln --nologo -v q` passes; allowed origin succeeds and disallowed origin is rejected. |
+| **0.3** | Add `"Ollama"` config section (`Enabled: false`), `OllamaOptions`, singleton `LlmConcurrencyGate`, `ILlmProvider` (`Backend/TaxSummary.Application/Services/Llm/ILlmProvider.cs`), and `OllamaLlmProvider` registered in [`DependencyInjection.cs`](file:///e:/projects/tax_summary_employee_app/Backend/TaxSummary.Infrastructure/DependencyInjection.cs). | Unit tests with mocked `HttpMessageHandler` verify `think: false`, timeout, `LLM_DISABLED`, and `LLM_BUSY` when concurrency limit (`1`) is saturated. |
+| **0.4** | Implement `PiiRedactor`, numeric fidelity validator (normalizing Persian `۰-۹` / Arabic `٠-٩` → `0-9`), `LlmInteractionLog` in `taxsummary.db` (EF migration), and **per-user** `LlmPolicy` rate limiter in `Program.cs`. | Unit tests verify IBAN/mobile/national-ID redaction, hallucinated-number detection, and per-user partition key fallback; `dotnet test` passes. |
+| **0.5** | Register `MenuSettings` action keys (`action_ai_assistant`, `action_ai_draft_narrative`, `action_ai_nl_reporting`, `action_ai_audit_summary`) and add `LlmAssistantController` (`GET /api/llm/health` with `[Authorize]`, `[EnableRateLimiting("LlmPolicy")]`, `[RequireModuleAccess(...)]`). | Unauthenticated returns `401`, forbidden role returns `403`, excess calls return `429`, and `Enabled: false` returns `{ enabled: false }`. |
+| **0.6** | Add `frontend/lib/api/llm.ts` and reusable `<AiActionButton />` (gated by `isActionVisible`, `AbortController` cancel button, graceful fallback when disabled). | `npx tsc --noEmit` and `npm run lint -- --quiet` pass; browser confirms button hides/disables cleanly when `Enabled: false`. |
+
+### Phase 1 — Low-Risk Quick Wins (Embedded One-Click Features)
+
+| Step | Action / Scope | Verification Gate (must pass before next step) |
+|---|---|---|
+| **1.1** | Employee `statusDescription` official rewrite on `/reports/[id]/edit` with side-by-side Apply / Discard preview (fallback: `Employee.GenerateStatusDescription()`). | Numeric fidelity check = 100% on 5 sample employees; stopping Ollama falls back cleanly to deterministic template with no JS/HTTP 500 error. |
+| **1.2** | Tax Refund `گزارش توجیهی` per-tab drafting in `JustificationReportEditorModal.tsx` (`think: false`, `num_predict: 250`). | Tested on 5 sanitized refund cases: zero invented Rial amounts/dates/letter numbers; Stage 6+ immutability untouched. |
+| **1.3** | Executive KPI & Audit Log forensic summaries cached in `LlmInteractionLog` by data hash + model tag. | Repeat request hits cache (`< 100 ms`); `[REDACTED]` markers stay intact; `dotnet test` + `npx tsc --noEmit` pass. |
+| **1.4** | Report catalog semantic search powered by `qwen3-embedding:0.6b` (SQLite `BLOB` + C# cosine similarity + RBAC filter). | Unauthorized roles never see restricted reports in search results; search p95 `≤ 2 s`. |
+
+### Phase 2 — Structured Copilot & Local RAG
+
+| Step | Action / Scope | Verification Gate (must pass before next step) |
+|---|---|---|
+| **2.1** | NL → structured `PivotRequestDto` / `ReportBuilderRequestDto` / Filter JSON with strict column allowlist validator. | ≥ 95% schema validity on 30 golden Persian queries; invented field names are safely rejected without executing SQL. |
+| **2.2** | Hybrid semantic column header mapper (runs `SemanticAuditFieldMapper.cs` / `AutoSuggestMapping` first; sends only unmapped headers to `qwen3:14b`). | Human-confirmation-only UI; recall improves over heuristic baseline with zero regressions on already-matched headers. |
+| **2.3** | Art. 242/243 & circular local RAG (`qwen3-embedding:0.6b` retrieval-first + optional `qwen3:14b` summary). | Top-3 citation precision ≥ 90% reviewed by senior tax officer; exact source clause/page displays before generated summary. |
+| **2.4** | Auditor 360° coaching prose & NL what-if simulation helper (`AuditorPerformanceService` computes all scores/ranks). | Zero score discrepancy vs. deterministic `AuditorPerformanceService`; prose only reflects injected DTO values. |
+
+### Phase 3 — Deeper Workflows
+
+| Step | Action / Scope | Verification Gate (must pass before next step) |
+|---|---|---|
+| **3.1** | Supporting PDF metadata extraction (`PdfPig` + optional local Tesseract `fas` OCR → `qwen3:14b` JSON pre-fill alongside `PdfViewerModal.tsx`). | Extracted fields never auto-save; human confirmation required before writing to inquiry records. |
+| **3.2** | Tax Debt unclassified credit/offset fallback (deduplicated unique descriptions only) + 18-field SQL mapping fallback. | Regex-matched rows bypass LLM completely; `TaxDebtCalculationEngine` remains authoritative. |
+| **3.3** | Payroll pre-finalization anomaly briefing & rule Q&A (`PayrollValidationRules` stays authoritative). | No autonomous cycle/stage transitions; phase-boundary `build_deployment.ps1 -UpdateOnly` succeeds and excludes Ollama/models. |
+
+### Standard Per-Step Exit Commands
+
+```powershell
+# Backend verification (after every C# step)
+dotnet build Backend\TaxSummary.sln --nologo -v q
+dotnet test Backend\TaxSummary.sln --nologo -v q
+
+# Frontend verification (after every TS/React step)
+cd frontend; npx tsc --noEmit; npm run lint -- --quiet; cd ..
+
+# Phase-boundary update package check (must NOT contain Ollama or model blobs)
+powershell -ExecutionPolicy Bypass -File .\build_deployment.ps1 -UpdateOnly
 ```
 
 ### Target Evaluation Metrics (Golden Test Set Required)
@@ -242,7 +298,7 @@ Build a small offline golden benchmark (`30–50` sanitized Persian examples per
 | **Structured JSON Validity** | **≥ 95%** first-pass valid schema | Ollama `format` schema + C# `JsonSerializer` + allowlist validator |
 | **Header Mapping Recall Improvement** | **+25–40%** over heuristic misses | Tested on 20 non-standard Sanim/Excel header sets |
 | **RAG Citation Precision (Art. 242/243)** | **≥ 90%** relevant top-3 retrieved clauses | Human expert review by senior tax officer |
-| **CPU p95 Latency (8-core Xeon class)** | **≤ 2 s** (embeddings), **≤ 12 s** (short JSON), **≤ 30 s** (draft paragraph) | Logged in `LlmInteractionLog.DurationMs` |
+| **CPU p95 Latency (18 GB RAM / 10-vCPU class, `qwen3:14b`)** | **≤ 2 s** (embeddings), **≤ 30–60 s** (short JSON, `think: false`), **≤ 60–120 s** (draft paragraph, `num_predict: 200–350`) | Logged in `LlmInteractionLog.DurationMs` |
 | **User Accept / Edit Rate** | **≥ 70%** drafted texts kept with minor edits | Track button clicks: *Apply* vs. *Regenerate* vs. *Discard* |
 | **External Network Egress** | **0 bytes** | Verified via Windows Firewall outbound block on Ollama host |
 
@@ -250,7 +306,7 @@ Build a small offline golden benchmark (`30–50` sanitized Persian examples per
 
 ## Appendix A — Sample Persian Prompts & JSON Schemas (Top 3 Use Cases)
 
-> Keep system prompts **short and directive** on CPU-only models (`num_ctx: 2048–4096`) to minimize prompt-evaluation latency. Set `temperature: 0` (or `0.1` for drafting) and always pass Ollama's `format` JSON schema parameter for structured tasks.
+> Keep system prompts **short and directive** on CPU-only models (`num_ctx: 2048–4096`) to minimize prompt-evaluation latency. Set `temperature: 0` (or `0.1–0.15` for drafting), always pass **`"think": false`** for `qwen3:14b` on direct/structured calls to suppress hidden chain-of-thought reasoning blocks, and pass Ollama's `format` JSON schema parameter for structured tasks.
 
 ### A.1 Use Case 1: NL → Structured `PivotRequestDto` (Reporting Studio)
 
@@ -398,45 +454,47 @@ Generate **one tab/section per call** (e.g., `legalGroundsAndReasoning`) so CPU 
 
 ### B.1 Recommended Ollama Models (CPU-Only & Persian-Capable)
 
-| Role | Recommended Model Tag | Approx. Disk / RAM (`Q4_K_M` + `num_ctx=4096`) | Persian Quality | Expected CPU Speed (approx.) | Best Use in This App |
+| Role | Model Tag | Approx. Disk / RAM (`Q4_K_M` + `num_ctx=2048–4096`) | Persian Quality | Expected CPU Speed (approx.) | Best Use in This App |
 |---|---|---|---|---|---|
-| **Fast Default Structured/Short Draft** | `qwen2.5:3b` *(or small `qwen3` 1.7B–4B tag)* | ~2.0–2.8 GB disk / ~3.5–5 GB RAM | Good (strong multilingual syntax & JSON) | ~8–18 tok/s | Header mapping, NL→JSON filters, audit diff summaries, credit classification |
-| **Persian Prose Specialist** | `mshojaei77/gemma3persian` *(Gemma 3 4B fine-tune)* | ~3.0–3.5 GB disk / ~5–6 GB RAM | Very Good (native-tuned Persian tone) | ~5–12 tok/s | `statusDescription`, `گزارش توجیهی` paragraphs, executive KPI briefings |
-| **Higher-Accuracy Option (If ≥16–32 GB RAM & fast CPU)** | `qwen2.5:7b` *(or `qwen3:8b` Q4_K_M)* | ~4.7–5.5 GB disk / ~7–10 GB RAM | Very Good (strongest reasoning/SQL) | ~2.5–6 tok/s | NL→T-SQL drafts, complex multi-condition pivots (use async/single-user queue) |
-| **Multilingual Embeddings (RAG / Search)** | `bge-m3` | ~1.2 GB disk / ~2 GB RAM | Excellent across 100+ languages incl. Persian | Very fast (~tens of chunks/sec) | Art. 242/243 circulars RAG, deep semantic search |
-| **Ultra-Light Embeddings (Minimal RAM)** | `qwen3-embedding:0.6b` | ~0.64 GB disk / ~1–1.5 GB RAM | Very Good (32K context, compact) | Extremely fast | Report catalog search, UI help search, low-RAM servers |
-| **Not Recommended on CPU-Only** | `14B+`, `32B`, or `VLMs` | 10–25+ GB RAM | High | `<1–2 tok/s` (poor UX) | Defer until GPU hardware is available |
+| **Installed Unified Chat / JSON / Draft Model** | **`qwen3:14b`** *(installed: `bdbd181c33f2`)* | **9.3 GB disk / ~10.5–12.5 GB RAM** | **High** (strong Persian prose, JSON & T-SQL) | ~1.5–3.5 tok/s *(use `think: false` + tight `num_predict`)* | Single unified model for structured JSON, NL→T-SQL, `گزارش توجیهی`, `statusDescription`, and summaries |
+| **Installed Embeddings (RAG / Search)** | **`qwen3-embedding:0.6b`** *(installed: `ac6da0dfba84`)* | **639 MB disk / ~1–1.5 GB RAM** | Very Good (32K context, compact) | Extremely fast | Report catalog search, UI help search, Art. 242/243 circulars RAG |
+| **Lighter Optional Alternative (Low-RAM Only)** | `qwen2.5:3b` *(or small `qwen3` 1.7B–4B tag)* | ~2.0–2.8 GB disk / ~3.5–5 GB RAM | Good (strong multilingual syntax & JSON) | ~8–18 tok/s | Only if deploying to smaller 8–12 GB RAM servers where `qwen3:14b` is too tight |
+| **Optional Persian Prose Alternative** | `mshojaei77/gemma3persian` *(Gemma 3 4B fine-tune)* | ~3.0–3.5 GB disk / ~5–6 GB RAM | Very Good (native-tuned Persian tone) | ~5–12 tok/s | Optional lighter drafting model on low-RAM servers |
+| **Optional Mid-Size Alternative** | `qwen2.5:7b` *(or `qwen3:8b` Q4_K_M)* | ~4.7–5.5 GB disk / ~7–10 GB RAM | Very Good | ~2.5–6 tok/s | Faster middle ground if `qwen3:14b` CPU latency feels too slow |
+| **Optional Larger Embeddings** | `bge-m3` | ~1.2 GB disk / ~2 GB RAM | Excellent across 100+ languages incl. Persian | Very fast (~tens of chunks/sec) | Upgrade option if deeper multilingual RAG accuracy is needed |
 
-> **Practical Two-Model Combo for a Typical 16 GB RAM CPU Server:**
-> - **Chat/JSON:** `qwen2.5:3b` (keep warm in RAM for snappy JSON & summaries) **OR** `mshojaei77/gemma3persian` if prose quality is prioritized over JSON speed.
-> - **Embeddings:** `qwen3-embedding:0.6b` (~0.64 GB) or `bge-m3` (~1.2 GB).
-> - **Avoid loading 3+ generative models simultaneously** on CPU servers to prevent model-swap disk thrashing (which adds 5–15 seconds per switch).
+> **Active Installed Combo (18 GB Total RAM, CPU-Only):**
+> - **Generative (JSON + Persian Drafting):** `qwen3:14b` (always pass `"think": false`, `num_ctx: 2048–4096`, `keep_alive: "5m"`–`"10m"`).
+> - **Embeddings:** `qwen3-embedding:0.6b` (639 MB — fits comfortably alongside `qwen3:14b` on 18 GB RAM).
+> - **Avoid loading a second generative model** on 18 GB RAM to prevent OS paging and model-swap disk thrashing.
 
 ### B.2 Recommended Server Sizing Tiers
 
-| Server Profile | RAM Available for Ollama | Recommended Combo | Concurrency Setting |
+| Server Profile | Total / Free RAM | Recommended Combo | Concurrency Setting |
 |---|---|---|---|
 | **Minimum (Pilot)** | 8 GB free RAM | `qwen2.5:3b` + `qwen3-embedding:0.6b` | `OLLAMA_NUM_PARALLEL=1`, `num_ctx=2048` |
-| **Standard Recommended** | 16 GB free RAM | `qwen2.5:3b` (or `gemma3persian`) + `bge-m3` | `OLLAMA_NUM_PARALLEL=1`, `num_ctx=4096` |
-| **High-Spec CPU Server** | 32+ GB free RAM (multi-channel DDR5/Xeon) | `qwen2.5:7b` (or `qwen3:8b`) + `bge-m3` | `OLLAMA_NUM_PARALLEL=2`, `num_ctx=4096` |
+| **Current Dev & Target Prod (Installed)** | **~18 GB total RAM** | **`qwen3:14b` + `qwen3-embedding:0.6b`** | `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=2`, `num_ctx=2048–4096`, `think: false` |
+| **High-Spec CPU Server** | 32+ GB free RAM (multi-channel DDR5/Xeon) | `qwen3:14b` + `qwen3-embedding:0.6b` *(or `bge-m3`)* | `OLLAMA_NUM_PARALLEL=1–2`, `num_ctx=4096` |
 
 ### B.3 Essential Ollama Environment Variables & Request Options
 
 ```powershell
 # Server-level environment variables (set for the Ollama task/service)
 OLLAMA_HOST=127.0.0.1:11434        # Loopback only — never expose port 11434 on LAN
-OLLAMA_MODELS=D:\OllamaModels      # Outside deployment/ and app folders
+OLLAMA_MODELS=E:\Ollama\Models     # Local dev path (use e.g. D:\OllamaModels on server, outside deployment\)
 OLLAMA_NUM_PARALLEL=1              # Prevents CPU thrashing across concurrent requests
-OLLAMA_MAX_LOADED_MODELS=2         # Keep 1 chat model + 1 embedding model warm
-OLLAMA_KEEP_ALIVE=30m              # Avoid cold-start reload penalty during work hours
+OLLAMA_MAX_LOADED_MODELS=2         # Keep qwen3:14b + qwen3-embedding:0.6b warm (do NOT load a 2nd chat model)
+OLLAMA_KEEP_ALIVE=5m               # Release ~10–12 GB RAM when idle while avoiding cold reloads during active bursts
 ```
 
 And per-request `options` sent from ASP.NET Core:
-- `num_ctx`: `2048` (mapping/classification/audit diffs) or `4096` (drafting/RAG). Never leave at 32K+ on CPU.
-- `num_predict`: `150–400` cap to prevent runaway CPU loops.
-- `temperature`: `0` (JSON/mapping/extraction) or `0.15` (formal Persian prose).
+- `think`: **`false`** (required for `qwen3:14b` on direct answers, Persian drafts, and strict JSON so CPU isn't wasted generating hidden reasoning tokens).
+- `stream`: **`false`** when parsing structured JSON responses.
+- `num_ctx`: `2048` (default: mapping/classification/audit diffs/JSON) or `4096` (longer RAG/drafting). Never leave at 32K+ on CPU.
+- `num_predict`: `128–512` cap to prevent runaway CPU loops.
+- `temperature`: `0`–`0.1` (JSON/mapping/extraction) or `0.15` (formal Persian prose).
 - `num_thread`: leave default or tune to **physical cores − 1** (so ASP.NET Core, SQLite, and Next.js stay responsive).
-- For `qwen3` reasoning-capable tags, disable verbose chain-of-thought (`think: false` where supported) for short JSON tasks so CPU isn't wasted generating hidden reasoning tokens!
+- `HttpClient.Timeout`: **`180–300` seconds** for `qwen3:14b` on CPU.
 
 ---
 
@@ -448,62 +506,68 @@ Because the production server has **no internet access**, use an internet-connec
 
 1. **On the Online Windows Staging PC — Pull Models:**
    ```powershell
-   ollama pull qwen2.5:3b
-   ollama pull mshojaei77/gemma3persian
+   ollama pull qwen3:14b
    ollama pull qwen3-embedding:0.6b
    # Verify downloaded tags and approximate sizes:
    ollama list
    ```
 2. **Locate & Export `blobs` and `manifests` (Critical: copy BOTH):**
-   - Default path: `%USERPROFILE%\.ollama\models` (or custom `$env:OLLAMA_MODELS`).
+   - Local dev path: `E:\Ollama\Models` (default is `%USERPROFILE%\.ollama\models`).
    - Copy **both** subfolders (`blobs\` and `manifests\`) onto approved transfer media (USB / internal file share).
    - **Also grab the Ollama Windows installer** (`OllamaSetup.exe`) from the staging machine for offline installation on the server.
    > [!WARNING]
-   > **Two Common Windows Air-Gap Pitfalls:**
+   > **Three Common Windows Air-Gap Pitfalls:**
    > 1. **Missing `manifests\` causes silent deletion:** If `blobs\` are copied without matching `manifests\`, Ollama treats the weights as orphaned and **automatically deletes them** on startup.
    > 2. **Avoid pulling on Linux/WSL2 for a Windows server:** Linux stores blob filenames with colons (`sha256:abc...`), which are illegal on NTFS (`sha256-abc...`). Always pull on **native Windows** when deploying to Windows Server.
+   > 3. **Ollama Desktop v0.40+ `db.sqlite` override:** `%LOCALAPPDATA%\Ollama\db.sqlite` (`settings.models`) overrides the `OLLAMA_MODELS` environment variable on startup. Configure **both** `OLLAMA_MODELS` and `settings.models` when using Ollama Desktop.
 3. **On the Offline Production Windows Server — Install & Import:**
    - Install `OllamaSetup.exe` (do not rely on system-tray auto-start under a user session if running headless on reboot).
-   - Create `D:\OllamaModels` (outside `deployment\` so `APPLY_UPDATE.bat` never touches it).
-   - Copy both `blobs\` and `manifests\` into `D:\OllamaModels\`.
-   - Set machine-level environment variables (`OLLAMA_HOST=127.0.0.1:11434`, `OLLAMA_MODELS=D:\OllamaModels`, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=2`).
+   - Create `E:\Ollama\Models` (or `D:\OllamaModels`, outside `deployment\` so `APPLY_UPDATE.bat` never touches it).
+   - Copy both `blobs\` and `manifests\` into `E:\Ollama\Models\`.
+   - Set machine-level environment variables (`OLLAMA_HOST=127.0.0.1:11434`, `OLLAMA_MODELS=E:\Ollama\Models`, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=2`, `OLLAMA_KEEP_ALIVE=5m`).
    - Register Ollama as a **Windows Task Scheduler** task (`TaxSummary-Ollama`, matching the existing `TaxSummary-Backend` / `TaxSummary-Frontend` pattern in `manage-autostart.ps1`): run `ollama.exe serve` as `SYSTEM` on `AtStartup` with `ExecutionTimeLimit = [TimeSpan]::Zero` and restart on failure.
 4. **Verify Strictly Offline:**
    ```powershell
    ollama list
    # Confirm loopback-only binding & zero outbound dependency:
    Invoke-RestMethod http://127.0.0.1:11434/api/tags
-   # Quick Persian smoke test:
-   ollama run qwen2.5:3b "یک جمله رسمی فارسی درباره اهمیت انضباط مالیاتی بنویس."
+   # Quick Persian smoke test (direct, no thinking block):
+   $body = @{
+     model = "qwen3:14b"
+     messages = @(@{ role = "user"; content = "یک جمله رسمی فارسی درباره اهمیت انضباط مالیاتی بنویس." })
+     stream = $false
+     think = $false
+     keep_alive = "5m"
+     options = @{ temperature = 0.15; num_ctx = 2048; num_predict = 128 }
+   } | ConvertTo-Json -Depth 5
+   Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:11434/api/chat" -ContentType "application/json" -Body $body -TimeoutSec 180
    ```
    - Optional hardening: add a **Windows Firewall outbound block rule** for `ollama.exe` and `ollama_llama_server.exe` to guarantee zero external traffic.
    - Record SHA-256 checksums of transferred archives as part of standard IT release verification.
 
 ### C.2 Starter Backend Blueprint (Clean Architecture, ASP.NET Core 8)
 
-Follows the exact layer boundaries of this repository (`Application` → `Infrastructure` → `Api`):
+Follows the exact layer boundaries of this repository (`Application` → `Infrastructure` → `Api`) and matches [`.agents/skills/tax-ollama-llm/SKILL.md`](file:///e:/projects/tax_summary_employee_app/.agents/skills/tax-ollama-llm/SKILL.md):
 
-#### 1. Configuration (`appsettings.json` section — off by default)
+#### 1. Configuration (`appsettings.json` section — unified `"Ollama"` schema, off by default)
 ```json
-"Llm": {
+"Ollama": {
   "Enabled": false,
-  "Provider": "Ollama",
   "BaseUrl": "http://127.0.0.1:11434",
-  "ChatModel": "qwen2.5:3b",
-  "DraftModel": "mshojaei77/gemma3persian",
+  "Model": "qwen3:14b",
   "EmbeddingModel": "qwen3-embedding:0.6b",
-  "TimeoutSeconds": 60,
+  "TimeoutSeconds": 180,
   "MaxConcurrentRequests": 1,
   "NumCtx": 2048,
-  "KeepAlive": "30m"
+  "KeepAlive": "5m"
 }
 ```
 
-#### 2. `Backend/TaxSummary.Application/Interfaces/ILlmProvider.cs`
+#### 2. `Backend/TaxSummary.Application/Services/Llm/ILlmProvider.cs`
 ```csharp
 using System.Text.Json;
 
-namespace TaxSummary.Application.Interfaces;
+namespace TaxSummary.Application.Services.Llm;
 
 public sealed record LlmChatResult(bool Success, string Content, string? Model, long DurationMs, string? Error = null);
 public sealed record LlmEmbeddingResult(bool Success, float[] Vector, string? Error = null);
@@ -518,6 +582,7 @@ public interface ILlmProvider
         JsonElement? jsonSchemaFormat = null,
         int numPredict = 300,
         double temperature = 0.0,
+        bool think = false,
         CancellationToken ct = default);
     Task<LlmEmbeddingResult> EmbedAsync(string text, CancellationToken ct = default);
 }
@@ -529,23 +594,34 @@ using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
-using TaxSummary.Application.Interfaces;
+using TaxSummary.Application.Services.Llm;
 
 namespace TaxSummary.Infrastructure.Services.Llm;
+
+/// <summary>Register as Singleton so concurrent requests share one CPU gate.</summary>
+public sealed class LlmConcurrencyGate : IDisposable
+{
+    private readonly SemaphoreSlim _semaphore;
+    public LlmConcurrencyGate(IOptions<OllamaOptions> options)
+        => _semaphore = new SemaphoreSlim(Math.Max(1, options.Value.MaxConcurrentRequests));
+    public Task<bool> WaitAsync(TimeSpan timeout, CancellationToken ct) => _semaphore.WaitAsync(timeout, ct);
+    public void Release() => _semaphore.Release();
+    public void Dispose() => _semaphore.Dispose();
+}
 
 public sealed class OllamaLlmProvider : ILlmProvider
 {
     private readonly HttpClient _http;
-    private readonly LlmOptions _options;
-    private readonly SemaphoreSlim _gate;
+    private readonly OllamaOptions _options;
+    private readonly LlmConcurrencyGate _gate;
 
-    public OllamaLlmProvider(HttpClient http, IOptions<LlmOptions> options)
+    public OllamaLlmProvider(HttpClient http, IOptions<OllamaOptions> options, LlmConcurrencyGate gate)
     {
         _http = http;
         _options = options.Value;
+        _gate = gate;
         _http.BaseAddress = new Uri(_options.BaseUrl);
         _http.Timeout = TimeSpan.FromSeconds(_options.TimeoutSeconds);
-        _gate = new SemaphoreSlim(Math.Max(1, _options.MaxConcurrentRequests));
     }
 
     public async Task<bool> IsHealthyAsync(CancellationToken ct = default)
@@ -566,6 +642,7 @@ public sealed class OllamaLlmProvider : ILlmProvider
         JsonElement? jsonSchemaFormat = null,
         int numPredict = 300,
         double temperature = 0.0,
+        bool think = false,
         CancellationToken ct = default)
     {
         if (!_options.Enabled)
@@ -579,8 +656,9 @@ public sealed class OllamaLlmProvider : ILlmProvider
         {
             var payload = new Dictionary<string, object?>
             {
-                ["model"] = modelOverride ?? _options.ChatModel,
+                ["model"] = modelOverride ?? _options.Model,
                 ["stream"] = false,
+                ["think"] = think,
                 ["keep_alive"] = _options.KeepAlive,
                 ["messages"] = new[]
                 {
@@ -601,7 +679,7 @@ public sealed class OllamaLlmProvider : ILlmProvider
             resp.EnsureSuccessStatusCode();
             using var doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
             var content = doc.RootElement.GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
-            var model = doc.RootElement.TryGetProperty("model", out var m) ? m.GetString() : _options.ChatModel;
+            var model = doc.RootElement.TryGetProperty("model", out var m) ? m.GetString() : _options.Model;
             return new LlmChatResult(true, content.Trim(), model, sw.ElapsedMilliseconds);
         }
         catch (Exception ex)
@@ -634,7 +712,12 @@ public sealed class OllamaLlmProvider : ILlmProvider
     }
 }
 ```
-> **Note:** Register `OllamaLlmProvider` as a singleton-managed gate (inject a singleton `LlmConcurrencyGate` if using typed `AddHttpClient<ILlmProvider, OllamaLlmProvider>()`, because typed `HttpClient` registrations are transient by default!). Also enforce `[Authorize]`, `[EnableRateLimiting("LlmPolicy")]`, and `MenuSettings` action checks on `LlmAssistantController`.
+> **DI, Auth & Rate-Limit Registration:**
+> - In [`DependencyInjection.cs`](file:///e:/projects/tax_summary_employee_app/Backend/TaxSummary.Infrastructure/DependencyInjection.cs):
+>   - `services.Configure<OllamaOptions>(configuration.GetSection("Ollama"));`
+>   - `services.AddSingleton<LlmConcurrencyGate>();`
+>   - `services.AddHttpClient<ILlmProvider, OllamaLlmProvider>();`
+> - On `LlmAssistantController`, enforce `[Authorize]`, `[EnableRateLimiting("LlmPolicy")]` (partitioned by authenticated user ID claim with IP fallback in `Program.cs`), and `[RequireModuleAccess(...)]` ([`RequireModuleAccessAttribute.cs`](file:///e:/projects/tax_summary_employee_app/Backend/TaxSummary.Api/Attributes/RequireModuleAccessAttribute.cs)) paired with `MenuSettings` action keys.
 
 ### C.3 Minimal Next.js 14 RTL UI Pattern
 

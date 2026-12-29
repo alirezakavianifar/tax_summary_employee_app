@@ -20,6 +20,12 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import { taxRefundApi } from '@/lib/api/taxRefund'
+import { AiActionButton } from '@/components/common/AiActionButton'
+import {
+  llmApi,
+  type DraftJustificationSectionResponse,
+  type JustificationSectionKey,
+} from '@/lib/api/llm'
 import { JustificationReport, UpdateJustificationReportInput } from '@/types/taxRefund'
 
 interface JustificationReportEditorModalProps {
@@ -69,6 +75,75 @@ export function JustificationReportEditorModal({
   const [administrationHeadApprovalText, setAdministrationHeadApprovalText] = useState('')
   const [isFinalized, setIsFinalized] = useState(false)
   const [auditorSignatureDate, setAuditorSignatureDate] = useState('')
+  const [sectionPreviews, setSectionPreviews] = useState<
+    Partial<Record<JustificationSectionKey, DraftJustificationSectionResponse>>
+  >({})
+
+  const clearSectionPreview = (section: JustificationSectionKey) => {
+    setSectionPreviews((prev) => {
+      const next = { ...prev }
+      delete next[section]
+      return next
+    })
+  }
+
+  const renderAiSectionAssist = (
+    section: JustificationSectionKey,
+    label: string,
+    onApply: (text: string) => void
+  ) => {
+    if (isFinalized) return null
+    const preview = sectionPreviews[section]
+    return (
+      <div className="space-y-2 mt-2">
+        <AiActionButton
+          actionKey="action_ai_draft_narrative"
+          label={label}
+          onRun={async (signal) => {
+            const res = await llmApi.draftJustificationSection(caseId, section, signal)
+            setSectionPreviews((prev) => ({ ...prev, [section]: res }))
+          }}
+        />
+        {preview && (
+          <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/50 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-indigo-900">
+                پیشنهاد هوش مصنوعی محلی ({preview.model})
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onApply(preview.draft)
+                    clearSectionPreview(section)
+                  }}
+                  className="px-2.5 py-1 text-[11px] font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg"
+                >
+                  اعمال متن
+                </button>
+                <button
+                  type="button"
+                  onClick={() => clearSectionPreview(section)}
+                  className="px-2.5 py-1 text-[11px] font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg"
+                >
+                  انصراف
+                </button>
+              </div>
+            </div>
+            {preview.warningUnmatchedNumbers?.length > 0 && (
+              <div className="p-2 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg">
+                هشدار راستی‌آزمایی اعداد: مقادیر زیر در داده‌های مرجع یافت نشدند:{' '}
+                <span className="font-bold font-mono">{preview.warningUnmatchedNumbers.join('، ')}</span>
+              </div>
+            )}
+            <div className="p-2.5 text-xs leading-6 text-gray-800 bg-white border border-indigo-100 rounded-lg whitespace-pre-wrap">
+              {preview.draft}
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   const populateFromDto = (data: JustificationReport) => {
     setReportNumber(data.reportNumber || '')
@@ -402,6 +477,7 @@ export function JustificationReportEditorModal({
                       className="w-full p-4 border border-gray-300 rounded-2xl text-xs leading-6 text-gray-900 bg-white focus:ring-2 focus:ring-purple-500 outline-none font-sans"
                       placeholder="متن بندهای ۱ و ۲ گزارش توجیهی..."
                     />
+                    {renderAiSectionAssist('auditExaminationFindings', 'بازنویسی رسمی یافته‌ها با هوش مصنوعی', setAuditExaminationFindings)}
                   </div>
                 </div>
               )}
@@ -426,6 +502,7 @@ export function JustificationReportEditorModal({
                       className="w-full p-4 border border-gray-300 rounded-2xl text-xs leading-6 text-gray-900 bg-white focus:ring-2 focus:ring-purple-500 outline-none font-sans"
                       placeholder="استناد به قوانین و مقررات استرداد..."
                     />
+                    {renderAiSectionAssist('legalGroundsAndReasoning', 'بازنویسی استدلال قانونی با هوش مصنوعی', setLegalGroundsAndReasoning)}
                   </div>
                 </div>
               )}
@@ -450,6 +527,7 @@ export function JustificationReportEditorModal({
                       className="w-full p-4 border border-gray-300 rounded-2xl text-xs leading-6 text-gray-900 bg-white focus:ring-2 focus:ring-purple-500 outline-none font-sans"
                       placeholder="شرح بررسی استعلامات..."
                     />
+                    {renderAiSectionAssist('inquiriesAndDebtClearanceSummary', 'بازنویسی خلاصه استعلامات با هوش مصنوعی', setInquiriesAndDebtClearanceSummary)}
                   </div>
                 </div>
               )}
@@ -474,6 +552,7 @@ export function JustificationReportEditorModal({
                       className="w-full p-4 border border-gray-300 rounded-2xl text-xs leading-6 text-gray-900 bg-white focus:ring-2 focus:ring-purple-500 outline-none font-sans"
                       placeholder="تایید صحت قبوض پرداختی..."
                     />
+                    {renderAiSectionAssist('receiptsVerificationNotes', 'بازنویسی ملاحظات قبوض با هوش مصنوعی', setReceiptsVerificationNotes)}
                   </div>
 
                   <div>
@@ -487,6 +566,7 @@ export function JustificationReportEditorModal({
                       className="w-full p-4 border border-gray-300 rounded-2xl text-xs leading-6 text-gray-900 bg-white focus:ring-2 focus:ring-purple-500 outline-none font-sans"
                       placeholder="جمع‌بندی کارشناس ارشد..."
                     />
+                    {renderAiSectionAssist('auditorConclusion', 'بازنویسی نتیجه‌گیری نهایی با هوش مصنوعی', setAuditorConclusion)}
                   </div>
                 </div>
               )}

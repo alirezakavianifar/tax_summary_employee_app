@@ -6,6 +6,8 @@ import Link from 'next/link'
 import { reportsApi } from '@/lib/api/reports'
 import type { EmployeeReportDto, UpdateEmployeeReportDto } from '@/lib/api/types'
 import { PhotoUpload } from '@/components/PhotoUpload'
+import { AiActionButton } from '@/components/common/AiActionButton'
+import { llmApi, type DraftStatusResponse } from '@/lib/api/llm'
 import { useAuth } from '@/contexts/AuthContext'
 
 export default function EditReportPage({ params }: { params: { id: string } }) {
@@ -16,6 +18,7 @@ export default function EditReportPage({ params }: { params: { id: string } }) {
   const [photoFile, setPhotoFile] = useState<File | null>(null)
   const [currentPhotoUrl, setCurrentPhotoUrl] = useState<string | undefined>(undefined)
   const [generatingDescription, setGeneratingDescription] = useState(false)
+  const [aiDraftPreview, setAiDraftPreview] = useState<DraftStatusResponse | null>(null)
   const { user } = useAuth()
   const isAdmin = user?.role === 'Admin'
 
@@ -134,6 +137,11 @@ export default function EditReportPage({ params }: { params: { id: string } }) {
     } finally {
       setGeneratingDescription(false)
     }
+  }
+
+  const handleAiDraftDescription = async (signal: AbortSignal) => {
+    const res = await llmApi.draftStatus(params.id, signal)
+    setAiDraftPreview(res)
   }
 
   const handleCapabilityChange = (index: number, field: string, value: boolean | number) => {
@@ -307,24 +315,31 @@ export default function EditReportPage({ params }: { params: { id: string } }) {
               توضیحات وضعیت
             </h2>
             <div>
-              <div className="flex justify-between items-center mb-2">
+              <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
                 <label className="block text-sm font-bold text-gray-700">توضیحات</label>
                 {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={handleGenerateDescription}
-                    disabled={generatingDescription}
-                    className="text-xs bg-blue-50 text-blue-600 px-3 py-1 rounded-full border border-blue-200 hover:bg-blue-100 disabled:opacity-50 flex items-center gap-1 transition-colors"
-                  >
-                    {generatingDescription ? (
-                      <>
-                        <span className="animate-spin inline-block w-3 h-3 border-2 border-blue-600 border-t-transparent rounded-full"></span>
-                        در حال تولید...
-                      </>
-                    ) : (
-                      'تولید خودکار توضیحات ✨'
-                    )}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <AiActionButton
+                      actionKey="action_ai_draft_narrative"
+                      label="بازنویسی رسمی با هوش مصنوعی"
+                      onRun={handleAiDraftDescription}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleGenerateDescription}
+                      disabled={generatingDescription}
+                      className="text-xs bg-blue-50 text-blue-600 px-3 py-1 rounded-full border border-blue-200 hover:bg-blue-100 disabled:opacity-50 flex items-center gap-1 transition-colors"
+                    >
+                      {generatingDescription ? (
+                        <>
+                          <span className="animate-spin inline-block w-3 h-3 border-2 border-blue-600 border-t-transparent rounded-full"></span>
+                          در حال تولید...
+                        </>
+                      ) : (
+                        'تولید خودکار توضیحات ✨'
+                      )}
+                    </button>
+                  </div>
                 )}
               </div>
               <textarea
@@ -335,6 +350,43 @@ export default function EditReportPage({ params }: { params: { id: string } }) {
                 placeholder="توضیحات مربوط به وضعیت فعلی کارمند را وارد کنید..."
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent resize-vertical"
               />
+              {aiDraftPreview && (
+                <div className="mt-3 p-4 rounded-lg border border-indigo-200 bg-indigo-50/50 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-indigo-900">
+                      پیشنهاد بازنویسی هوش مصنوعی محلی ({aiDraftPreview.model})
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormData(prev => ({ ...prev, statusDescription: aiDraftPreview.draft }))
+                          setAiDraftPreview(null)
+                        }}
+                        className="px-3 py-1 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors"
+                      >
+                        اعمال متن
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiDraftPreview(null)}
+                        className="px-3 py-1 text-xs font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg transition-colors"
+                      >
+                        انصراف
+                      </button>
+                    </div>
+                  </div>
+                  {aiDraftPreview.warningUnmatchedNumbers?.length > 0 && (
+                    <div className="p-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-md">
+                      هشدار راستی‌آزمایی اعداد: مقادیر زیر در داده‌های مرجع یافت نشدند — لطفاً پیش از اعمال بررسی فرمایید:{' '}
+                      <span className="font-bold font-mono">{aiDraftPreview.warningUnmatchedNumbers.join('، ')}</span>
+                    </div>
+                  )}
+                  <div className="p-3 text-sm leading-7 text-gray-800 bg-white border border-indigo-100 rounded-md whitespace-pre-wrap">
+                    {aiDraftPreview.draft}
+                  </div>
+                </div>
+              )}
               <p className="text-xs text-gray-500 mt-1">حداکثر 2000 کاراکتر</p>
             </div>
           </div>

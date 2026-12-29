@@ -8,10 +8,12 @@ description: >-
 
 See [`llm_integration_analysis.md`](../../../llm_integration_analysis.md) for module-by-module use cases, Persian prompt templates, and architecture context.
 
-## Local Server & Model
+## Local Server & Models
 
 - **Endpoint:** `http://127.0.0.1:11434` (loopback only — zero outbound internet egress)
-- **Installed model:** `qwen3:14b` (`bdbd181c33f2`, 9.3 GB)
+- **Installed models:**
+  - `qwen3:14b` (`bdbd181c33f2`, **9.3 GB**) — unified generative model (JSON + Persian prose, always pass `"think": false` for direct/structured output)
+  - `qwen3-embedding:0.6b` (`ac6da0dfba84`, **639 MB**) — multilingual embeddings for catalog search, help bot, and Art. 242/243 RAG
 - **Model directory:** `E:\Ollama\Models`
   - Configured in **both** User env var `OLLAMA_MODELS` **and** `%LOCALAPPDATA%\Ollama\db.sqlite` (`settings.models`). On Ollama Desktop v0.40+, `db.sqlite` overrides the environment variable on startup.
 - **Runtime:** Ollama `0.40.26`, **CPU-only** server (no GPU), **18 GB total RAM**.
@@ -66,9 +68,12 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:11434/api/chat" `
 
 ```json
 "Ollama": {
+  "Enabled": false,
   "BaseUrl": "http://127.0.0.1:11434",
   "Model": "qwen3:14b",
+  "EmbeddingModel": "qwen3-embedding:0.6b",
   "TimeoutSeconds": 180,
+  "MaxConcurrentRequests": 1,
   "NumCtx": 2048,
   "KeepAlive": "5m"
 }

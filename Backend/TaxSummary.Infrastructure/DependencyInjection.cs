@@ -166,6 +166,12 @@ public static class DependencyInjection
         services.AddScoped<TaxSummary.Infrastructure.Services.TaxDebt.TaxDebtExcelExportService>();
         services.AddScoped<TaxSummary.Application.Services.TaxDebt.ITaxDebtAnalysisService, TaxSummary.Infrastructure.Services.TaxDebt.TaxDebtAnalysisService>();
 
+        // Register Local Offline Ollama LLM Client (disabled by default via Ollama:Enabled)
+        services.Configure<TaxSummary.Infrastructure.Services.Llm.OllamaOptions>(
+            configuration.GetSection(TaxSummary.Infrastructure.Services.Llm.OllamaOptions.SectionName));
+        services.AddSingleton<TaxSummary.Infrastructure.Services.Llm.LlmConcurrencyGate>();
+        services.AddHttpClient<TaxSummary.Application.Services.Llm.ILlmProvider, TaxSummary.Infrastructure.Services.Llm.OllamaLlmProvider>();
+
         return services;
     }
 }

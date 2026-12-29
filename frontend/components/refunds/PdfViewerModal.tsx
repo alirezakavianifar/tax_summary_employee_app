@@ -13,9 +13,14 @@ import {
   Calendar,
   User,
   HardDrive,
+  Sparkles,
+  Copy,
+  Check,
+  AlertTriangle,
 } from 'lucide-react'
 import { TaxRefundDocument, TaxRefundDocumentTypeLabels } from '@/types/taxRefund'
 import { taxRefundApi } from '@/lib/api/taxRefund'
+import { llmApi, ExtractedDocumentMetadataDto } from '@/lib/api/llm'
 
 interface PdfViewerModalProps {
   document: TaxRefundDocument | null
@@ -30,6 +35,10 @@ export function PdfViewerModal({ document, caseId, isOpen, onClose }: PdfViewerM
   const [downloading, setDownloading] = useState(false)
   const [blobUrl, setBlobUrl] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [extracting, setExtracting] = useState(false)
+  const [extractedMeta, setExtractedMeta] = useState<ExtractedDocumentMetadataDto | null>(null)
+  const [extractError, setExtractError] = useState<string | null>(null)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const iframeRef = useRef<HTMLIFrameElement>(null)
 
   useEffect(() => {
@@ -75,7 +84,37 @@ export function PdfViewerModal({ document, caseId, isOpen, onClose }: PdfViewerM
     }
   }, [isOpen, caseId, document?.id])
 
+  useEffect(() => {
+    setExtractedMeta(null)
+    setExtractError(null)
+    setCopiedKey(null)
+  }, [document?.id, isOpen])
+
   if (!isOpen || !document) return null
+
+  const handleExtractMetadata = async () => {
+    try {
+      setExtracting(true)
+      setExtractError(null)
+      const data = await llmApi.extractDocumentMetadata(caseId, document.id)
+      setExtractedMeta(data)
+    } catch (err: any) {
+      const msg = err?.response?.data?.error || err?.message || 'خطا در استخراج هوشمند فراداده سند'
+      setExtractError(msg)
+    } finally {
+      setExtracting(false)
+    }
+  }
+
+  const handleCopyField = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopiedKey(key)
+      setTimeout(() => setCopiedKey(null), 1500)
+    } catch {
+      // Clipboard API may be unavailable on non-HTTPS origins
+    }
+  }
 
   const typeInfo = TaxRefundDocumentTypeLabels[document.documentType] || {
     label: document.documentTypeDescription || 'سند پیوست',
@@ -163,6 +202,16 @@ export function PdfViewerModal({ document, caseId, isOpen, onClose }: PdfViewerM
           {/* Action Buttons */}
           <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0 justify-end">
             <button
+              onClick={handleExtractMetadata}
+              disabled={extracting || isLoading}
+              title="استخراج هوشمند فراداده سند (بدون ذخیره خودکار)"
+              className="p-2 sm:px-3 sm:py-2 bg-amber-500/90 hover:bg-amber-500 text-slate-950 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {extracting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              <span className="hidden sm:inline">استخراج هوشمند</span>
+            </button>
+
+            <button
               onClick={handlePrint}
               title="چاپ سند"
               className="p-2 sm:px-3 sm:py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5"
@@ -216,38 +265,133 @@ export function PdfViewerModal({ document, caseId, isOpen, onClose }: PdfViewerM
           </div>
         )}
 
-        {/* Main PDF Viewer Frame */}
-        <div className="relative flex-1 bg-gray-100 min-h-0 flex flex-col items-center justify-center">
-          {isLoading && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-gray-50/90 z-10 space-y-3">
-              <Loader2 className="w-10 h-10 animate-spin text-purple-700" />
-              <p className="text-xs font-bold text-gray-700">در حال دریافت و آماده‌سازی فایل PDF...</p>
+        {/* Main PDF Viewer Frame + Optional AI Extraction Review Panel */}
+        <div className="relative flex-1 bg-gray-100 min-h-0 flex flex-col lg:flex-row">
+          <div className="relative flex-1 min-h-0 flex flex-col items-center justify-center">
+            {isLoading && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-gray-50/90 z-10 space-y-3">
+                <Loader2 className="w-10 h-10 animate-spin text-purple-700" />
+                <p className="text-xs font-bold text-gray-700">در حال دریافت و آماده‌سازی فایل PDF...</p>
+              </div>
+            )}
+
+            {loadError ? (
+              <div className="p-8 text-center max-w-md bg-white rounded-2xl shadow-sm border border-rose-200 m-4">
+                <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-3">
+                  <FileText className="w-6 h-6" />
+                </div>
+                <h4 className="text-sm font-bold text-gray-900 mb-1">عدم امکان پیش‌نمایش مستقیم</h4>
+                <p className="text-xs text-gray-500 mb-4">{loadError}</p>
+                <button
+                  onClick={handleDownload}
+                  className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  دانلود فایل PDF جهت مشاهده
+                </button>
+              </div>
+            ) : blobUrl ? (
+              <iframe
+                ref={iframeRef}
+                src={blobUrl}
+                className="w-full h-full border-0"
+                title={document.title}
+              />
+            ) : null}
+          </div>
+
+          {(extractedMeta || extractError) && (
+            <div className="w-full lg:w-80 xl:w-96 border-t lg:border-t-0 lg:border-r border-slate-200 bg-white overflow-y-auto p-4 space-y-3 flex-shrink-0">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  فراداده پیشنهادی هوش مصنوعی
+                </div>
+                <button
+                  onClick={() => {
+                    setExtractedMeta(null)
+                    setExtractError(null)
+                  }}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+                  title="بستن و نادیده‌گرفتن"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                <span>پیشنهاد هوش مصنوعی — بدون ذخیره خودکار. لطفاً مقادیر را با متن سند تطبیق دهید.</span>
+              </div>
+
+              {extractError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                  {extractError}
+                </div>
+              )}
+
+              {extractedMeta && (
+                <div className="space-y-2.5">
+                  {extractedMeta.warnings.length > 0 && (
+                    <div className="p-2.5 rounded-xl bg-orange-50 border border-orange-200 text-orange-800 text-[11px] space-y-1">
+                      {extractedMeta.warnings.map((w, idx) => (
+                        <p key={idx}>• {w}</p>
+                      ))}
+                    </div>
+                  )}
+
+                  {!extractedMeta.looksScanned && (
+                    <>
+                      {[
+                        { key: 'letterNumber', label: 'شماره نامه', value: extractedMeta.letterNumber },
+                        { key: 'issueDateJalali', label: 'تاریخ جلالی', value: extractedMeta.issueDateJalali },
+                        { key: 'issuingAuthority', label: 'مرجع صادرکننده', value: extractedMeta.issuingAuthority },
+                        {
+                          key: 'amountRials',
+                          label: 'مبلغ (ریال)',
+                          value: extractedMeta.amountRials != null ? extractedMeta.amountRials.toLocaleString('fa-IR') : null,
+                          rawCopy: extractedMeta.amountRials != null ? String(extractedMeta.amountRials) : null,
+                        },
+                        { key: 'documentTypeSuggestion', label: 'نوع سند پیشنهادی', value: extractedMeta.documentTypeSuggestion },
+                        { key: 'shortSummary', label: 'خلاصه کوتاه', value: extractedMeta.shortSummary },
+                      ].map((field) => (
+                        <div key={field.key} className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/60">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-bold text-slate-500">{field.label}</span>
+                            {field.value && (
+                              <button
+                                onClick={() => handleCopyField(field.key, field.rawCopy ?? field.value!)}
+                                className="inline-flex items-center gap-1 text-[10px] text-purple-700 hover:text-purple-900"
+                              >
+                                {copiedKey === field.key ? (
+                                  <>
+                                    <Check className="w-3 h-3" />
+                                    کپی شد
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" />
+                                    کپی
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-900 mt-1 break-words">
+                            {field.value || <span className="text-slate-400">یافت نشد</span>}
+                          </div>
+                        </div>
+                      ))}
+                      <div className="text-[10px] text-slate-400 flex items-center justify-between pt-1">
+                        <span>{extractedMeta.pageCount} صفحه بررسی شد</span>
+                        <span>{Math.round(extractedMeta.durationMs / 1000)} ثانیه</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )}
-
-          {loadError ? (
-            <div className="p-8 text-center max-w-md bg-white rounded-2xl shadow-sm border border-rose-200 m-4">
-              <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-3">
-                <FileText className="w-6 h-6" />
-              </div>
-              <h4 className="text-sm font-bold text-gray-900 mb-1">عدم امکان پیش‌نمایش مستقیم</h4>
-              <p className="text-xs text-gray-500 mb-4">{loadError}</p>
-              <button
-                onClick={handleDownload}
-                className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors"
-              >
-                <Download className="w-4 h-4" />
-                دانلود فایل PDF جهت مشاهده
-              </button>
-            </div>
-          ) : blobUrl ? (
-            <iframe
-              ref={iframeRef}
-              src={blobUrl}
-              className="w-full h-full border-0"
-              title={document.title}
-            />
-          ) : null}
         </div>
       </div>
     </div>
