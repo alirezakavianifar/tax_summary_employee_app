@@ -689,7 +689,8 @@ public static class DbInitializer
         {
             var ordered = group
                 .Select(x => x.Office)
-                .OrderByDescending(o => userOfficeCounts.GetValueOrDefault(o.Id, 0))
+                .OrderByDescending(o => OfficeNameNormalizer.IsCanonicalSixDigitCode(o.Code))
+                .ThenByDescending(o => userOfficeCounts.GetValueOrDefault(o.Id, 0))
                 .ThenByDescending(o => employeeCounts.GetValueOrDefault(o.Id, 0))
                 .ThenByDescending(o => OfficeNameNormalizer.PrefersPersianScript(o.Code))
                 .ThenBy(o => o.Code.Length)
