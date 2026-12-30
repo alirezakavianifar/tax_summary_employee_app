@@ -1380,6 +1380,8 @@ function StandardReportDetailContent() {
             skeletonLoading={effectiveVisuals.skeletonLoading}
             rowHighlightMode={effectiveVisuals.rowHighlightMode}
             accentDataBarClass={effectiveVisuals.palette.dataBarBg}
+            tableHeaderBg={effectiveVisuals.tableHeaderBg}
+            tableHeaderText={effectiveVisuals.tableHeaderText}
             enableColumnFilters={true}
             pivotFilters={filters.pivotFilters || []}
             baseFilters={filters}

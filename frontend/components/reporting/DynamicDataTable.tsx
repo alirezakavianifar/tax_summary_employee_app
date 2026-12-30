@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-react'
 import { toPersianDigits } from '@/lib/jalali'
-import { getSemanticBadgeClass } from '@/lib/constants/reportVisuals'
+import { getSemanticBadgeClass, resolveTableHeaderColors } from '@/lib/constants/reportVisuals'
 import { AuditorScorecardDrawer } from './AuditorScorecardDrawer'
 import { ColumnFilterPopover } from './ColumnFilterPopover'
 
@@ -63,6 +63,8 @@ interface DynamicDataTableProps {
   skeletonLoading?: boolean
   rowHighlightMode?: ReportRowHighlightMode
   accentDataBarClass?: string
+  tableHeaderBg?: string | null
+  tableHeaderText?: string | null
   enableColumnFilters?: boolean
   pivotFilters?: PivotFilterCondition[]
   baseFilters?: ReportFilterParameters
@@ -103,6 +105,8 @@ export function DynamicDataTable({
   skeletonLoading = true,
   rowHighlightMode = 'zebra',
   accentDataBarClass = 'bg-amber-500/15',
+  tableHeaderBg = null,
+  tableHeaderText = null,
   enableColumnFilters = false,
   pivotFilters = [],
   baseFilters,
@@ -586,79 +590,94 @@ export function DynamicDataTable({
           )}
 
           <table className="w-full text-xs text-right border-collapse print-table">
-            <thead className={effectiveFullscreen ? 'sticky top-0 z-10 shadow-xs' : ''}>
-              <tr className="bg-slate-900 text-white select-none">
-                <th className="py-3 px-3.5 text-center font-bold text-[11px] text-slate-400 w-12 border-b border-slate-800 whitespace-nowrap">
-                  #
-                </th>
-                {visibleColumns.map((col) => {
-                  const isCurrentSort = sortBy?.toLowerCase() === col.fieldName.toLowerCase()
-                  const activeColFilter = pivotFilterMap.get(col.fieldName.toLowerCase())
-                  const isFiltered = Boolean(activeColFilter && activeColFilter.selectedValues.length > 0)
-                  const isPopoverOpen =
-                    openFilter?.column.fieldName.toLowerCase() === col.fieldName.toLowerCase()
-                  return (
-                    <th
-                      key={col.fieldName}
-                      onClick={() => col.isSortable !== false && onSortChange && onSortChange(col.fieldName)}
-                      className={`py-3 px-3 font-bold text-[11px] border-b border-slate-800 ${wrapClass} ${getAlignmentClass(
-                        col.alignment
-                      )} ${
-                        col.isSortable !== false && onSortChange
-                          ? 'cursor-pointer hover:bg-slate-800/80 transition-colors'
-                          : ''
-                      }`}
-                    >
-                      <div className={`inline-flex items-center gap-1.5 ${getAlignmentClass(col.alignment)}`}>
-                        <span>{col.persianLabel}</span>
-                        <span className="inline-flex items-center gap-0.5 shrink-0 no-print">
-                          {col.isSortable !== false && onSortChange && (
-                            <span className="text-slate-400">
-                              {isCurrentSort ? (
-                                sortDescending ? (
-                                  <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
+          {(() => {
+            const headerColors = resolveTableHeaderColors(tableHeaderBg, tableHeaderText)
+            const headerStyle: React.CSSProperties = {
+              backgroundColor: headerColors.bg,
+              color: headerColors.text,
+              borderBottomColor: headerColors.border,
+            }
+            const hoverClass = headerColors.isLight
+              ? 'cursor-pointer hover:bg-black/5 transition-colors'
+              : 'cursor-pointer hover:bg-white/10 transition-colors'
+
+            return (
+              <thead className={effectiveFullscreen ? 'sticky top-0 z-10 shadow-xs' : ''}>
+                <tr className="select-none" style={headerStyle}>
+                  <th
+                    style={{ ...headerStyle, color: headerColors.mutedIcon }}
+                    className="py-3 px-3.5 text-center font-bold text-[11px] w-12 border-b whitespace-nowrap"
+                  >
+                    #
+                  </th>
+                  {visibleColumns.map((col) => {
+                    const isCurrentSort = sortBy?.toLowerCase() === col.fieldName.toLowerCase()
+                    const activeColFilter = pivotFilterMap.get(col.fieldName.toLowerCase())
+                    const isFiltered = Boolean(activeColFilter && activeColFilter.selectedValues.length > 0)
+                    const isPopoverOpen =
+                      openFilter?.column.fieldName.toLowerCase() === col.fieldName.toLowerCase()
+                    return (
+                      <th
+                        key={col.fieldName}
+                        style={headerStyle}
+                        onClick={() => col.isSortable !== false && onSortChange && onSortChange(col.fieldName)}
+                        className={`py-3 px-3 font-bold text-[11px] border-b ${wrapClass} ${getAlignmentClass(
+                          col.alignment
+                        )} ${col.isSortable !== false && onSortChange ? hoverClass : ''}`}
+                      >
+                        <div className={`inline-flex items-center gap-1.5 ${getAlignmentClass(col.alignment)}`}>
+                          <span>{col.persianLabel}</span>
+                          <span className="inline-flex items-center gap-0.5 shrink-0 no-print">
+                            {col.isSortable !== false && onSortChange && (
+                              <span style={{ color: headerColors.mutedIcon }}>
+                                {isCurrentSort ? (
+                                  sortDescending ? (
+                                    <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
+                                  ) : (
+                                    <ArrowUp className="w-3.5 h-3.5 text-amber-400" />
+                                  )
                                 ) : (
-                                  <ArrowUp className="w-3.5 h-3.5 text-amber-400" />
-                                )
-                              ) : (
-                                <ArrowUpDown className="w-3 h-3 opacity-40 hover:opacity-100" />
-                              )}
-                            </span>
-                          )}
-                          {canShowColumnFilter && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                const rect = e.currentTarget.getBoundingClientRect()
-                                setOpenFilter((prev) =>
-                                  prev?.column.fieldName.toLowerCase() === col.fieldName.toLowerCase()
-                                    ? null
-                                    : { column: col, rect }
-                                )
-                              }}
-                              className={`p-1 rounded-md transition-colors cursor-pointer ${
-                                isFiltered || isPopoverOpen
-                                  ? 'bg-amber-500/25 text-amber-300 ring-1 ring-amber-400/50'
-                                  : 'text-slate-400 opacity-60 hover:opacity-100 hover:bg-slate-700 hover:text-white'
-                              }`}
-                              title={
-                                isFiltered
-                                  ? `فیلتر فعال (${toPersianDigits(activeColFilter!.selectedValues.length)} مقدار) — کلیک برای ویرایش`
-                                  : `فیلتر ستون ${col.persianLabel}`
-                              }
-                              aria-label={`فیلتر ستون ${col.persianLabel}`}
-                            >
-                              <Filter className="w-3 h-3" />
-                            </button>
-                          )}
-                        </span>
-                      </div>
-                    </th>
-                  )
-                })}
-              </tr>
-            </thead>
+                                  <ArrowUpDown className="w-3 h-3 opacity-60 hover:opacity-100" />
+                                )}
+                              </span>
+                            )}
+                            {canShowColumnFilter && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  const rect = e.currentTarget.getBoundingClientRect()
+                                  setOpenFilter((prev) =>
+                                    prev?.column.fieldName.toLowerCase() === col.fieldName.toLowerCase()
+                                      ? null
+                                      : { column: col, rect }
+                                  )
+                                }}
+                                style={isFiltered || isPopoverOpen ? undefined : { color: headerColors.mutedIcon }}
+                                className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                  isFiltered || isPopoverOpen
+                                    ? 'bg-amber-500/25 text-amber-500 ring-1 ring-amber-400/60'
+                                    : 'opacity-70 hover:opacity-100 hover:bg-black/10'
+                                }`}
+                                title={
+                                  isFiltered
+                                    ? `فیلتر فعال (${toPersianDigits(activeColFilter!.selectedValues.length)} مقدار) — کلیک برای ویرایش`
+                                    : `فیلتر ستون ${col.persianLabel}`
+                                }
+                                aria-label={`فیلتر ستون ${col.persianLabel}`}
+                              >
+                                <Filter className="w-3 h-3" />
+                              </button>
+                            )}
+                          </span>
+                        </div>
+                      </th>
+                    )
+                  })}
+                </tr>
+              </thead>
+            )
+          })()}
 
             <tbody className="divide-y divide-slate-100">
               {isLoading && rows.length === 0 && skeletonLoading ? (

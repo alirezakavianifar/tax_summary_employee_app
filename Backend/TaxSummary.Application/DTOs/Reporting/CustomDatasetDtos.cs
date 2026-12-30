@@ -147,6 +147,11 @@ public class ReportViewSettingsDto
     /// بازنویسی اختیاری عناوین و برچسب‌های رابط کاربری گزارش (ویرایش درجا توسط مدیر)
     /// </summary>
     public Dictionary<string, string>? CustomLabels { get; set; }
+
+    /// <summary>
+    /// ستون اختیاری برای استخراج تاریخ آخرین بروزرسانی داده (null = تشخیص خودکار، "none" = غیرفعال، یا نام فیلد ستون)
+    /// </summary>
+    public string? UpdateDateField { get; set; }
 }
 
 public class ReportSrsMetricsConfigDto
@@ -212,4 +217,6 @@ public class ReportVisualSettingsDto
     public bool? ShowDataBars { get; set; }
     public bool? SemanticBadges { get; set; }
     public string? RowHighlightMode { get; set; } // "zebra" | "clean" | "spotlight"
+    public string? TableHeaderBg { get; set; }    // Optional hex color (e.g., "#0f172a")
+    public string? TableHeaderText { get; set; }  // Optional hex color; auto-contrast if omitted
 }

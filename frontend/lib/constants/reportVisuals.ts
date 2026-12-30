@@ -399,6 +399,8 @@ export interface ResolvedReportVisuals {
   semanticBadges: boolean
   skeletonLoading: boolean
   rowHighlightMode: ReportRowHighlightMode
+  tableHeaderBg: string | null
+  tableHeaderText: string | null
   cardContainerClass: string
   showTopBanner: boolean
 }
@@ -504,9 +506,46 @@ export function resolveEffectiveReportVisuals(options: {
     semanticBadges: policy.enableSemanticBadges && (override?.semanticBadges ?? defaults.semanticBadges ?? true),
     skeletonLoading: policy.enableSkeletonLoading && effectiveMotionMode !== 'minimal',
     rowHighlightMode: override?.rowHighlightMode || defaults.rowHighlightMode || 'zebra',
+    tableHeaderBg: override?.tableHeaderBg || null,
+    tableHeaderText: override?.tableHeaderText || null,
     cardContainerClass: `${surfaceClass} ${hoverClass}`,
     showTopBanner: !options.isInactive && cardStyle === 'top-banner',
   }
+}
+
+export const TABLE_HEADER_COLOR_PRESETS: Array<{ label: string; bg: string }> = [
+  { label: 'سرمه‌ای تیره (پیش‌فرض)', bg: '#0f172a' },
+  { label: 'آبی درباری', bg: '#1e3a5f' },
+  { label: 'سبزآبی (تیل)', bg: '#0f766e' },
+  { label: 'خاکستری سربی', bg: '#334155' },
+  { label: 'بنفش تیره', bg: '#4c1d95' },
+  { label: 'زمردی تیره', bg: '#065f46' },
+  { label: 'کهربایی تیره', bg: '#78350f' },
+  { label: 'خاکستری روشن', bg: '#f1f5f9' },
+]
+
+function parseHexRgb(hex: string): [number, number, number] | null {
+  const clean = hex.trim().replace(/^#/, '')
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ]
+}
+
+export function resolveTableHeaderColors(
+  bgHex?: string | null,
+  textHex?: string | null
+): { bg: string; text: string; isLight: boolean; border: string; mutedIcon: string } {
+  const bg = bgHex && parseHexRgb(bgHex) ? bgHex.trim() : '#0f172a'
+  const rgb = parseHexRgb(bg) ?? [15, 23, 42]
+  const luminance = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255
+  const isLight = luminance > 0.62
+  const text = textHex && parseHexRgb(textHex) ? textHex.trim() : isLight ? '#0f172a' : '#ffffff'
+  const border = isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.12)'
+  const mutedIcon = isLight ? 'rgba(15, 23, 42, 0.55)' : 'rgba(255, 255, 255, 0.55)'
+  return { bg, text, isLight, border, mutedIcon }
 }
 
 export function getSemanticBadgeClass(rawValue: string): string {

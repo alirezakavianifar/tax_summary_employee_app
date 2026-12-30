@@ -41,6 +41,8 @@ import {
   REPORT_THEME_PALETTES,
   ROW_HIGHLIGHT_OPTIONS,
   TABLE_DENSITY_OPTIONS,
+  TABLE_HEADER_COLOR_PRESETS,
+  resolveTableHeaderColors,
   resolveEffectiveReportVisuals,
 } from '@/lib/constants/reportVisuals'
 import { MENU_ICON_OPTIONS, resolveMenuIcon } from '@/lib/icons/menuIcons'
@@ -283,6 +285,34 @@ export function ReportViewSettingsEditor({
         </select>
         <p className="text-[11px] text-slate-500">
           {ACTOR_MODE_OPTIONS.find((o) => o.value === (value.actorMode || 'auto'))?.hint}
+        </p>
+      </div>
+
+      {/* Optional Update Date Column Override */}
+      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
+        <label className="block text-xs font-bold text-slate-800">
+          ستون تاریخ بروزرسانی داده (برای نشانگر تازگی کارت گزارش)
+        </label>
+        <select
+          value={value.updateDateField ?? ''}
+          onChange={(e) =>
+            onChange({
+              ...value,
+              updateDateField: e.target.value === '' ? null : e.target.value,
+            })
+          }
+          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 focus:border-purple-500 focus:outline-hidden"
+        >
+          <option value="">تشخیص خودکار (مثال: تاریخ بروزرسانی / LastUpdated)</option>
+          <option value="none">غیرفعال — فقط از تاریخ ثبت/ویرایش گزارش استفاده شود</option>
+          {columns.map((col) => (
+            <option key={col.fieldName} value={col.fieldName}>
+              {col.persianLabel} ({col.fieldName})
+            </option>
+          ))}
+        </select>
+        <p className="text-[10px] text-slate-500">
+          اگر گزارش دارای ستونی مانند «تاریخ بروزرسانی» باشد، جدیدترین تاریخ آن ستون برای نشانگر تازگی کارت استفاده می‌شود.
         </p>
       </div>
 
@@ -621,6 +651,65 @@ export function ReportViewSettingsEditor({
                       ))}
                     </select>
                   </div>
+                </div>
+
+                {/* Table Header Color Picker */}
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-700">رنگ نوار سرستون جدول:</span>
+                    {(visualDraft.tableHeaderBg || visualDraft.tableHeaderText) && (
+                      <button
+                        type="button"
+                        onClick={() => updateVisual({ tableHeaderBg: null, tableHeaderText: null })}
+                        className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        بازگشت به پیش‌فرض
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {TABLE_HEADER_COLOR_PRESETS.map((preset) => {
+                      const active = (visualDraft.tableHeaderBg || '#0f172a').toLowerCase() === preset.bg.toLowerCase()
+                      return (
+                        <button
+                          key={preset.bg}
+                          type="button"
+                          onClick={() => updateVisual({ tableHeaderBg: preset.bg, tableHeaderText: null })}
+                          title={preset.label}
+                          style={{ backgroundColor: preset.bg }}
+                          className={`w-6 h-6 rounded-lg border transition cursor-pointer ${
+                            active
+                              ? 'ring-2 ring-amber-500 ring-offset-1 border-white'
+                              : 'border-slate-300/80 hover:scale-105'
+                          }`}
+                        />
+                      )
+                    })}
+                    <label
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-300 bg-white text-[10px] font-bold text-slate-700 cursor-pointer hover:bg-slate-50"
+                      title="انتخاب رنگ دلخواه"
+                    >
+                      <input
+                        type="color"
+                        value={visualDraft.tableHeaderBg || '#0f172a'}
+                        onChange={(e) => updateVisual({ tableHeaderBg: e.target.value, tableHeaderText: null })}
+                        className="w-4 h-4 rounded border-0 p-0 cursor-pointer bg-transparent"
+                      />
+                      <span>دلخواه</span>
+                    </label>
+                  </div>
+                  {(() => {
+                    const preview = resolveTableHeaderColors(visualDraft.tableHeaderBg, visualDraft.tableHeaderText)
+                    return (
+                      <div
+                        style={{ backgroundColor: preview.bg, color: preview.text, borderColor: preview.border }}
+                        className="rounded-lg border px-3 py-1.5 text-[11px] font-bold flex items-center justify-between"
+                      >
+                        <span>پیش‌نمایش سرستون: نام مودی</span>
+                        <span className="font-mono text-[10px] opacity-80" dir="ltr">{preview.bg}</span>
+                      </div>
+                    )
+                  })()}
                 </div>
 
                 {/* Icon Picker */}

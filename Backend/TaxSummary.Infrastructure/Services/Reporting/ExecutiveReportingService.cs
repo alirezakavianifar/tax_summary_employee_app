@@ -268,6 +268,8 @@ public class ExecutiveReportingService : IExecutiveReportingService
 
             await EnrichRowsWithSrsPointsIfEnabledAsync(report, columns, rows, ct);
 
+            await TrySyncLastDataRefreshedFromRowsAsync(report, columns, rows, parameters, ct);
+
             // Audit log execution asynchronously (fire & forget style safe handling)
             try
             {
@@ -2434,6 +2436,79 @@ public class ExecutiveReportingService : IExecutiveReportingService
         IsVisible = true,
         DisplayOrder = 0
     };
+
+    private async Task TrySyncLastDataRefreshedFromRowsAsync(
+        ReportDefinition report,
+        List<ReportColumnMetadataDto> columns,
+        List<Dictionary<string, object?>> rows,
+        ReportFilterParametersDto parameters,
+        CancellationToken ct)
+    {
+        try
+        {
+            if (rows.Count == 0 || columns.Count == 0)
+            {
+                return;
+            }
+
+            string? updateDateOverride = null;
+            if (!string.IsNullOrWhiteSpace(report.ConfigurationJson))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(report.ConfigurationJson);
+                    if (doc.RootElement.TryGetProperty("viewSettings", out var vs)
+                        && vs.ValueKind == JsonValueKind.Object
+                        && vs.TryGetProperty("updateDateField", out var udf)
+                        && udf.ValueKind == JsonValueKind.String)
+                    {
+                        updateDateOverride = udf.GetString();
+                    }
+                }
+                catch
+                {
+                    // Ignore malformed config JSON and fall back to auto-detection
+                }
+            }
+
+            var targetCol = ReportUpdateDateExtractor.FindUpdateDateColumn(columns, updateDateOverride);
+            if (targetCol == null)
+            {
+                return;
+            }
+
+            var detectedUtc = ReportUpdateDateExtractor.ExtractLatestDateUtc(rows, targetCol.FieldName);
+            if (!detectedUtc.HasValue)
+            {
+                return;
+            }
+
+            var isUnfilteredFirstPage =
+                parameters.PageNumber <= 1
+                && string.IsNullOrWhiteSpace(parameters.SearchTerm)
+                && !parameters.OfficeId.HasValue
+                && (parameters.ColumnFilters == null || parameters.ColumnFilters.Count == 0)
+                && (parameters.PivotFilters == null || parameters.PivotFilters.Count == 0);
+
+            var current = report.LastDataRefreshedAt;
+            var shouldUpdate =
+                !current.HasValue
+                || detectedUtc.Value.Date > current.Value.Date
+                || (isUnfilteredFirstPage && detectedUtc.Value.Date != current.Value.Date);
+
+            if (!shouldUpdate)
+            {
+                return;
+            }
+
+            report.MarkDataRefreshed(detectedUtc.Value);
+            await _reportingRepository.UpdateReportDefinitionAsync(report, ct);
+        }
+        catch
+        {
+            // Never fail report execution if best-effort update-date sync encounters an exception
+        }
+    }
 
     private async Task EnrichRowsWithSrsPointsIfEnabledAsync(
         ReportDefinition report,

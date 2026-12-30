@@ -109,6 +109,8 @@ export interface ReportVisualSettings {
   showDataBars?: boolean | null
   semanticBadges?: boolean | null
   rowHighlightMode?: ReportRowHighlightMode | null
+  tableHeaderBg?: string | null
+  tableHeaderText?: string | null
 }
 
 export interface TaxpayerDrilldownConfig {
@@ -151,6 +153,7 @@ export interface ReportViewSettings {
   visualSettings?: ReportVisualSettings | null
   srsMetricsConfig?: ReportSrsMetricsConfig | null
   customLabels?: Record<string, string> | null
+  updateDateField?: string | null
 }
 
 export interface UpdateReportMetadataRequest {
