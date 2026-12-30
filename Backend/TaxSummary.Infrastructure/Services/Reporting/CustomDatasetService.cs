@@ -1151,30 +1151,58 @@ public class CustomDatasetService : ICustomDatasetService
 
             var filterParams = request.FilterParameters ?? new ReportFilterParametersDto();
             var (baseWhereSql, sqlParams) = BuildCustomDatasetWhereClause(config, validColumns, filterParams);
-            var whereClauses = new List<string>
-            {
-                baseWhereSql,
-                $"[{col.FieldName}] IS NOT NULL",
-                $"TRIM(CAST([{col.FieldName}] AS TEXT)) <> ''"
-            };
+            var castExpr = $"TRIM(CAST([{col.FieldName}] AS TEXT))";
+            var emptyCond = $"([{col.FieldName}] IS NULL OR {castExpr} = '' OR {castExpr} = '-')";
+            var nonEmptyCond = $"([{col.FieldName}] IS NOT NULL AND {castExpr} <> '' AND {castExpr} <> '-')";
+            var whereClauses = new List<string> { baseWhereSql, nonEmptyCond };
+            var extraParams = new List<SqliteParameter>();
 
-            if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            var searchTrimmed = request.SearchTerm?.Trim() ?? string.Empty;
+            var hasSearch = !string.IsNullOrEmpty(searchTrimmed);
+            if (hasSearch)
             {
-                whereClauses.Add($"CAST([{col.FieldName}] AS TEXT) LIKE @FieldSearchTerm");
-                sqlParams.Add(new SqliteParameter("@FieldSearchTerm", $"%{request.SearchTerm.Trim()}%"));
+                var variants = SqlServerReportService.BuildSearchTermVariants(searchTrimmed);
+                var likeClauses = new List<string>(variants.Count);
+                for (var vi = 0; vi < variants.Count; vi++)
+                {
+                    var pName = $"@FieldSearchTerm_{vi}";
+                    likeClauses.Add($"CAST([{col.FieldName}] AS TEXT) LIKE {pName}");
+                    extraParams.Add(new SqliteParameter(pName, $"%{variants[vi]}%"));
+                }
+                whereClauses.Add($"({string.Join(" OR ", likeClauses)})");
             }
 
             var limit = Math.Clamp(request.Limit, 1, 500);
             var values = new List<string>();
+
+            var emptyLabelMatchesSearch = !hasSearch || PivotMatrixBuilder.EmptyLabel.Contains(searchTrimmed, StringComparison.OrdinalIgnoreCase);
+            if (emptyLabelMatchesSearch)
+            {
+                using var emptyCmd = connection.CreateCommand();
+                emptyCmd.CommandText = $@"
+                    SELECT EXISTS (
+                        SELECT 1 FROM [{config.DatasetTableName}]
+                        WHERE {baseWhereSql} AND {emptyCond}
+                    );";
+                foreach (var p in sqlParams) emptyCmd.Parameters.Add(new SqliteParameter(p.ParameterName, p.Value));
+                var hasEmptyObj = await emptyCmd.ExecuteScalarAsync(ct);
+                if (hasEmptyObj != null && Convert.ToInt32(hasEmptyObj) == 1)
+                {
+                    values.Add(PivotMatrixBuilder.EmptyLabel);
+                }
+            }
+
+            var remainingLimit = Math.Max(1, limit - values.Count);
             using var cmd = connection.CreateCommand();
             cmd.CommandText = $@"
-                SELECT DISTINCT TRIM(CAST([{col.FieldName}] AS TEXT)) AS Val
+                SELECT DISTINCT {castExpr} AS Val
                 FROM [{config.DatasetTableName}]
                 WHERE {string.Join(" AND ", whereClauses)}
                 ORDER BY Val ASC
                 LIMIT @Limit;";
             foreach (var p in sqlParams) cmd.Parameters.Add(new SqliteParameter(p.ParameterName, p.Value));
-            cmd.Parameters.Add(new SqliteParameter("@Limit", limit));
+            foreach (var p in extraParams) cmd.Parameters.Add(p);
+            cmd.Parameters.Add(new SqliteParameter("@Limit", remainingLimit));
 
             using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))

@@ -114,15 +114,15 @@ export function ColumnFilterPopover({
       .then((res) => {
         if (cancelled) return
         const fetched = Array.isArray(res) ? res : []
-        // Ensure any currently active selections remain visible even if list was capped
-        if (!debouncedSearch && activeCondition?.selectedValues?.length) {
+        // Ensure any currently active selections remain visible only when no search term is active
+        if (!debouncedSearch && activeCondition?.selectedValues?.length && hasExplicitSelection) {
           const merged = new Set(fetched)
           for (const sv of activeCondition.selectedValues) {
             if (!merged.has(sv)) fetched.push(sv)
           }
         }
         setValues(fetched)
-        if (!hasExplicitSelection && !debouncedSearch) {
+        if (!hasExplicitSelection) {
           setSelectedSet(new Set(fetched))
         }
       })
@@ -233,27 +233,36 @@ export function ColumnFilterPopover({
     onClose()
   }
 
-  const handleApply = () => {
-    const selectedValues = Array.from(selectedSet)
+  const isSearchMode = debouncedSearch.length > 0
+  const effectiveSelectedValues = useMemo(() => {
+    if (isSearchMode) {
+      return values.filter((v) => selectedSet.has(v))
+    }
+    return Array.from(selectedSet)
+  }, [isSearchMode, values, selectedSet])
 
-    // If nothing explicitly changed or user selected every unfiltered value, clear filter
+  const handleApply = () => {
+    if (effectiveSelectedValues.length === 0) {
+      return
+    }
+
+    // If user selected every unfiltered value (and list wasn't capped), clear filter
     if (
-      selectedValues.length === 0 ||
-      (!debouncedSearch &&
-        values.length > 0 &&
-        values.length < MAX_FETCH_VALUES &&
-        selectedValues.length === values.length &&
-        values.every((v) => selectedSet.has(v)))
+      !isSearchMode &&
+      values.length > 0 &&
+      values.length < MAX_FETCH_VALUES &&
+      effectiveSelectedValues.length === values.length &&
+      values.every((v) => selectedSet.has(v))
     ) {
       onApply(null)
       onClose()
       return
     }
 
-    const includesEmpty = selectedSet.has(EMPTY_VALUE_LABEL)
+    const includesEmpty = effectiveSelectedValues.includes(EMPTY_VALUE_LABEL)
     onApply({
       fieldName: column.fieldName,
-      selectedValues,
+      selectedValues: effectiveSelectedValues,
       includeNullOrEmpty: includesEmpty,
       dateGranularity: null,
     })
@@ -441,23 +450,30 @@ export function ColumnFilterPopover({
       </div>
 
       {/* Footer Actions */}
-      <div className="px-3 py-2.5 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={handleApply}
-          disabled={isLoading || Boolean(error)}
-          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs"
-        >
-          <Check className="w-3.5 h-3.5" />
-          <span>تایید</span>
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-600 font-bold text-xs border border-slate-200 transition-colors cursor-pointer"
-        >
-          انصراف
-        </button>
+      <div className="px-3 py-2.5 border-t border-slate-100 bg-slate-50/80 flex flex-col gap-1.5 shrink-0">
+        {!isLoading && !error && effectiveSelectedValues.length === 0 && (
+          <div className="text-[10px] text-amber-700 text-center">
+            حداقل یک مقدار انتخاب کنید یا برای حذف فیلتر از دکمه «پاک» استفاده کنید.
+          </div>
+        )}
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={handleApply}
+            disabled={isLoading || Boolean(error) || effectiveSelectedValues.length === 0}
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs"
+          >
+            <Check className="w-3.5 h-3.5" />
+            <span>تایید</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-600 font-bold text-xs border border-slate-200 transition-colors cursor-pointer"
+          >
+            انصراف
+          </button>
+        </div>
       </div>
     </div>,
     document.body

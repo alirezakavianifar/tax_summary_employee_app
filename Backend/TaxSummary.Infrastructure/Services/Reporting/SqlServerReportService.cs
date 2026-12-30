@@ -1595,19 +1595,52 @@ public class SqlServerReportService : ISqlServerReportService
 
             var qCol = QuoteIdentifier(col.OriginalHeader);
             var limit = Math.Clamp(request.Limit, 1, 500);
-            var extraWhere = new List<string> { ctx.WhereSql, $"{qCol} IS NOT NULL", $"LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(300)))) <> N''" };
+            var castExpr = $"LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(500))))";
+            var emptyCond = $"({qCol} IS NULL OR {castExpr} = N'' OR {castExpr} = N'-')";
+            var nonEmptyCond = $"({qCol} IS NOT NULL AND {castExpr} <> N'' AND {castExpr} <> N'-')";
+            var extraWhere = new List<string> { ctx.WhereSql, nonEmptyCond };
             var extraParams = new List<(string Name, object Value)>(ctx.Parameters);
 
-            if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+            var searchTrimmed = request.SearchTerm?.Trim() ?? string.Empty;
+            var hasSearch = !string.IsNullOrEmpty(searchTrimmed);
+            if (hasSearch)
             {
-                extraWhere.Add($"CAST({qCol} AS NVARCHAR(300)) LIKE @FieldSearchTerm");
-                extraParams.Add(("@FieldSearchTerm", $"%{request.SearchTerm.Trim()}%"));
+                var variants = BuildSearchTermVariants(searchTrimmed);
+                var likeClauses = new List<string>(variants.Count);
+                for (var vi = 0; vi < variants.Count; vi++)
+                {
+                    var pName = $"@FieldSearchTerm_{vi}";
+                    likeClauses.Add($"CAST({qCol} AS NVARCHAR(500)) LIKE {pName}");
+                    extraParams.Add((pName, $"%{variants[vi]}%"));
+                }
+                extraWhere.Add($"({string.Join(" OR ", likeClauses)})");
             }
 
             var values = new List<string>();
+
+            // Include (خالی) when NULL/empty/'-' rows exist in the scoped dataset
+            var emptyLabelMatchesSearch = !hasSearch || PivotMatrixBuilder.EmptyLabel.Contains(searchTrimmed, StringComparison.OrdinalIgnoreCase);
+            if (emptyLabelMatchesSearch)
+            {
+                await using var emptyCmd = ctx.Connection.CreateCommand();
+                emptyCmd.CommandText = $@"
+                    SELECT CASE WHEN EXISTS (
+                        SELECT 1 FROM {ctx.SourceExpression}
+                        WHERE {ctx.WhereSql} AND {emptyCond}
+                    ) THEN 1 ELSE 0 END;";
+                emptyCmd.CommandTimeout = ctx.CommandTimeout;
+                AddParameters(emptyCmd, ctx.Parameters);
+                var hasEmptyObj = await emptyCmd.ExecuteScalarAsync(ct);
+                if (hasEmptyObj != null && Convert.ToInt32(hasEmptyObj) == 1)
+                {
+                    values.Add(PivotMatrixBuilder.EmptyLabel);
+                }
+            }
+
+            var remainingLimit = Math.Max(1, limit - values.Count);
             await using var cmd = ctx.Connection.CreateCommand();
             cmd.CommandText = $@"
-                SELECT DISTINCT TOP ({limit}) LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(300)))) AS Val
+                SELECT DISTINCT TOP ({remainingLimit}) {castExpr} AS Val
                 FROM {ctx.SourceExpression}
                 WHERE {string.Join(" AND ", extraWhere)}
                 ORDER BY Val ASC;";
@@ -4132,7 +4165,7 @@ public class SqlServerReportService : ISqlServerReportService
                 var qCol = QuoteIdentifier(col.OriginalHeader);
                 if (string.Equals(trimmed, PivotMatrixBuilder.EmptyLabel, StringComparison.OrdinalIgnoreCase))
                 {
-                    whereClauses.Add($"({qCol} IS NULL OR LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(500)))) = N'')");
+                    whereClauses.Add($"({qCol} IS NULL OR LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(500)))) = N'' OR LTRIM(RTRIM(CAST({qCol} AS NVARCHAR(500)))) = N'-')");
                 }
                 else if (col.DataType == "date" && Regex.IsMatch(CustomDatasetFieldHelper.ToEnglishDigits(trimmed), @"^\d{4}(/\d{2})?$"))
                 {
@@ -4174,7 +4207,7 @@ public class SqlServerReportService : ISqlServerReportService
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            var wantsEmpty = selected.Any(s => string.Equals(s, PivotMatrixBuilder.EmptyLabel, StringComparison.OrdinalIgnoreCase));
+            var wantsEmpty = pf.IncludeNullOrEmpty || selected.Any(s => string.Equals(s, PivotMatrixBuilder.EmptyLabel, StringComparison.OrdinalIgnoreCase));
             var nonEmptySelected = selected
                 .Where(s => !string.Equals(s, PivotMatrixBuilder.EmptyLabel, StringComparison.OrdinalIgnoreCase))
                 .ToList();
@@ -4222,6 +4255,36 @@ public class SqlServerReportService : ISqlServerReportService
             else
                 whereClauses.Add(matchCond);
         }
+    }
+
+    public static List<string> BuildSearchTermVariants(string searchTerm)
+    {
+        var variants = new HashSet<string>(StringComparer.Ordinal);
+        var trimmed = (searchTerm ?? string.Empty).Trim();
+        if (trimmed.Length == 0) return new List<string>();
+
+        var persianScript = trimmed.Replace('\u064A', '\u06CC').Replace('\u0649', '\u06CC').Replace('\u0643', '\u06A9');
+        var arabicScript = trimmed.Replace('\u06CC', '\u064A').Replace('\u06A9', '\u0643');
+
+        foreach (var s in new[] { trimmed, persianScript, arabicScript })
+        {
+            variants.Add(s);
+            variants.Add(CustomDatasetFieldHelper.ToEnglishDigits(s));
+            variants.Add(ToPersianDigits(s));
+        }
+
+        return variants.ToList();
+    }
+
+    private static string ToPersianDigits(string input)
+    {
+        var chars = input.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (chars[i] >= '0' && chars[i] <= '9')
+                chars[i] = (char)('\u06F0' + (chars[i] - '0'));
+        }
+        return new string(chars);
     }
 
     private static void AppendSqlPivotDateFilter(
