@@ -40,6 +40,7 @@ public class PayrollExcelExportService : IPayrollExcelExportService
                 break;
         }
 
+        Common.PersianExcelStyleHelper.ApplyStandardWorkbookFormatting(package);
         var bytes = package.GetAsByteArray();
         return Task.FromResult(bytes);
     }

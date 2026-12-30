@@ -200,6 +200,7 @@ export default function StandardReportsCatalogPage() {
   const canCreateSqlReport = isActionVisible('action_reporting_create_sql_report', 'module_reporting')
   const canEditReport = isActionVisible('action_reporting_edit_custom_dataset', 'module_reporting')
   const canDeleteReport = isActionVisible('action_reporting_delete_custom_dataset', 'module_reporting')
+  const canPreviewReport = isAdmin || isActionVisible('action_reporting_preview_report', 'module_reporting')
   const [pinTargetReport, setPinTargetReport] = useState<ReportDefinition | null>(null)
   const [pinTitle, setPinTitle] = useState('')
   const [pinSubmitting, setPinSubmitting] = useState(false)
@@ -1449,14 +1450,16 @@ export default function StandardReportsCatalogPage() {
                       )
                     )}
 
-                    <IconTooltipAction
-                      label="پیش‌نمایش"
-                      ariaLabel={`پیش‌نمایش سریع گزارش ${report.title}`}
-                      onClick={() => setPreviewReport(report)}
-                      className="text-sky-700 bg-sky-50 hover:bg-sky-600 hover:text-white shadow-2xs"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </IconTooltipAction>
+                    {canPreviewReport && (
+                      <IconTooltipAction
+                        label="پیش‌نمایش"
+                        ariaLabel={`پیش‌نمایش سریع گزارش ${report.title}`}
+                        onClick={() => setPreviewReport(report)}
+                        className="text-sky-700 bg-sky-50 hover:bg-sky-600 hover:text-white shadow-2xs"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </IconTooltipAction>
+                    )}
 
                     <Link
                       href={`/reporting/standard/${report.code}`}
@@ -1476,7 +1479,7 @@ export default function StandardReportsCatalogPage() {
       {/* Quick Preview Modal (does NOT mark report viewed) */}
       <ReportQuickPreviewModal
         report={previewReport}
-        isOpen={Boolean(previewReport)}
+        isOpen={canPreviewReport && Boolean(previewReport)}
         onClose={() => setPreviewReport(null)}
       />
 

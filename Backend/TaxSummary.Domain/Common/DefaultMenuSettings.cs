@@ -61,6 +61,7 @@ public static class DefaultMenuSettings
             MenuSetting.Create("action_reporting_create_sql_report", "ایجاد گزارش زنده از SQL Server", "/reporting/standard?modal=sql-server", "module_reporting", "Database", true, false, 8, "اتصال به پایگاه داده SQL Server، انتخاب جدول یا نما و ساخت گزارش زنده", null, "Admin,DirectorGeneral,Manager"),
             MenuSetting.Create("action_reporting_edit_custom_dataset", "ویرایش و سفارشی‌سازی گزارش‌های پویا", "/reporting/standard", "module_reporting", "SlidersHorizontal", true, false, 9, "امکان ویرایش ستون‌ها، عناوین، فیلترها و مشخصات گزارش‌های بارگذاری شده از اکسل", null, "Admin,DirectorGeneral,Manager"),
             MenuSetting.Create("action_reporting_delete_custom_dataset", "حذف گزارش‌ها و پایگاه‌های داده سفارشی", "/reporting/standard", "module_reporting", "Trash2", true, false, 10, "امکان حذف فیزیکی گزارش‌ها و پاک‌سازی جداول داده مربوطه از پایگاه داده", null, "Admin"),
+            MenuSetting.Create("action_reporting_preview_report", "پیش‌نمایش سریع گزارش‌ها", "/reporting/standard", "module_reporting", "Eye", true, false, 11, "امکان مشاهده پیش‌نمایش سریع ۵ ردیف نمونه گزارش از روی کارت کاتالوگ", null, AllGeneralRoles),
 
             // 6. Tax Debt & Statement Analysis Module & Actions
             MenuSetting.Create("module_tax_debt", "تحلیل بدهی مالیاتی", "/tax-debt", null, "FileSpreadsheet", true, false, 6, "میزکار تحلیل صورت وضعیت مالیاتی، تجمیع بدهی‌ها، تهاتر و محاسبه جرایم دیرکرد", null, AllGeneralRoles, "cyan", "تحلیل بدهی و جرایم"),

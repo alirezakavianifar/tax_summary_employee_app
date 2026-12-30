@@ -82,6 +82,7 @@ public class TaxDebtExcelExportService
             }
         }
 
+        Common.PersianExcelStyleHelper.ApplyStandardWorkbookFormatting(package);
         return package.GetAsByteArray();
     }
 
@@ -402,7 +403,7 @@ public class TaxDebtExcelExportService
         var safeName = sheetName.Length > 31 ? sheetName[..31] : sheetName;
         var ws = package.Workbook.Worksheets.Add(safeName);
         ws.View.RightToLeft = true;
-        ws.Cells.Style.Font.Name = "Tahoma";
+        ws.Cells.Style.Font.Name = Common.PersianExcelStyleHelper.BodyFontName;
         ws.Cells.Style.Font.Size = 10;
 
         int totalCols = Math.Max(headers.Count, 1);

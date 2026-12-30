@@ -18,6 +18,7 @@ import { ExportActionMenu } from '@/components/reporting/ExportActionMenu'
 import { IconTooltipAction, FloatingTooltipBadge } from '@/components/reporting/IconTooltipAction'
 import {
   ArrowRight,
+  Info,
   FileSpreadsheet,
   RefreshCw,
   AlertCircle,
@@ -623,120 +624,102 @@ function StandardReportDetailContent() {
         </div>
       </div>
 
-      {/* Unified Command Header Card */}
-      <div className={`bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/90 ${effectiveVisuals.palette.headerTopBorder} shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-2.5 no-print`}>
-        <div className="min-w-0">
-          {/* Breadcrumb + Code Badge + Type Label */}
-          <div className="flex items-center gap-2 mb-1 flex-wrap">
-            <Link
-              href="/reporting/standard"
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 hover:text-amber-700 transition-colors"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>کاتالوگ گزارش‌ها</span>
-            </Link>
-            <span className="text-slate-300">/</span>
-            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-              {reportDef?.code || code}
-            </span>
-            {isSqlServer ? (
-              <>
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
-                  {effectiveVisuals.showLiveBeacon ? (
-                    <span className="relative flex h-2 w-2 shrink-0">
-                      <span
-                        className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${effectiveVisuals.palette.liveDotPing}`}
-                      />
-                      <span
-                        className={`relative inline-flex rounded-full h-2 w-2 ${effectiveVisuals.palette.liveDotBg}`}
-                      />
-                    </span>
-                  ) : (
-                    <Database className="w-3 h-3 shrink-0" />
-                  )}
-                  <span>اتصال زنده SQL Server</span>
-                </span>
-                {lastRefreshedAt && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
-                    <Clock className="w-3 h-3 text-blue-600 shrink-0" />
-                    <span>
-                      بروزرسانی: {toPersianDigits(lastRefreshedAt)}
-                      {executionResult?.queryDurationMs !== undefined
-                        ? ` (${toPersianDigits(executionResult.queryDurationMs)} ms)`
-                        : ''}
-                    </span>
-                  </span>
-                )}
-              </>
-            ) : (
-              <span className="text-[11px] text-slate-400">
-                {isExcel ? 'گزارش اکسل سفارشی' : 'گزارش استاندارد مصوب'}
-              </span>
-            )}
-            {reportDef?.createdAt && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
-                <Calendar className="w-3 h-3 text-amber-600 shrink-0" />
-                <span>تاریخ ایجاد: {formatIsoToJalali(reportDef.createdAt, true)}</span>
-              </span>
-            )}
-            {reportDef?.expiresAt && (
-              <span
-                className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
-                  reportDef.isExpired
-                    ? 'text-rose-700 bg-rose-50 border-rose-200'
-                    : 'text-blue-700 bg-blue-50 border-blue-200'
-                }`}
-              >
-                <Clock className="w-3 h-3 shrink-0" />
-                <span>
-                  {reportDef.isExpired
-                    ? `منقضی شده (${formatIsoToJalali(reportDef.expiresAt, true)})`
-                    : `مهلت اعتبار: تا ${formatIsoToJalali(reportDef.expiresAt, true)}`}
-                </span>
-              </span>
-            )}
-          </div>
+      {/* Unified Compact Single-Row Command Header Card */}
+      <div className={`bg-white px-3 py-1.5 rounded-xl border border-slate-200/90 ${effectiveVisuals.palette.headerTopBorder} shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-2 no-print`}>
+        <div className="min-w-0 flex items-center gap-2 flex-wrap">
+          <Link
+            href="/reporting/standard"
+            title="بازگشت به کاتالوگ گزارش‌ها"
+            aria-label="بازگشت به کاتالوگ گزارش‌ها"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-slate-500 bg-slate-100 hover:bg-amber-50 hover:text-amber-700 border border-slate-200 transition-colors shrink-0"
+          >
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
 
-          {/* Title & Description */}
-          <div className="flex items-baseline gap-2 flex-wrap">
-            <h1 className="text-base sm:text-lg font-black text-slate-800 truncate">
+          <h1 className="text-sm sm:text-base font-black text-slate-800 truncate">
+            <InlineEditableText
+              value={reportDef?.title || executionResult?.reportTitle || 'گزارش آماری'}
+              defaultValue={reportDef?.title || executionResult?.reportTitle || 'گزارش آماری'}
+              isEditMode={isAdmin && isInlineEditMode}
+              allowEmpty={false}
+              maxLength={200}
+              onSave={async (nextTitle) => {
+                const updated = await reportingApi.updateReportMetadata(code, { title: nextTitle })
+                setReportDef(updated)
+                setSaveSuccess('عنوان گزارش با موفقیت ذخیره شد')
+                window.setTimeout(() => setSaveSuccess(null), 2500)
+              }}
+            />
+          </h1>
+
+          {isSqlServer && (
+            <span
+              title={`اتصال زنده SQL Server${lastRefreshedAt ? ` · بروزرسانی: ${toPersianDigits(lastRefreshedAt)}` : ''}${executionResult?.queryDurationMs !== undefined ? ` (${toPersianDigits(executionResult.queryDurationMs)} ms)` : ''}`}
+              className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 shrink-0"
+            >
+              {effectiveVisuals.showLiveBeacon ? (
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span
+                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${effectiveVisuals.palette.liveDotPing}`}
+                  />
+                  <span
+                    className={`relative inline-flex rounded-full h-2 w-2 ${effectiveVisuals.palette.liveDotBg}`}
+                  />
+                </span>
+              ) : (
+                <Database className="w-3 h-3 shrink-0" />
+              )}
+              <span className="hidden sm:inline">زنده</span>
+            </span>
+          )}
+
+          <span
+            title={[
+              `کد: ${reportDef?.code || code}`,
+              isSqlServer ? 'منبع: SQL Server زنده' : isExcel ? 'منبع: گزارش اکسل سفارشی' : 'منبع: گزارش استاندارد مصوب',
+              lastRefreshedAt
+                ? `بروزرسانی: ${toPersianDigits(lastRefreshedAt)}${executionResult?.queryDurationMs !== undefined ? ` (${toPersianDigits(executionResult.queryDurationMs)} ms)` : ''}`
+                : null,
+              reportDef?.createdAt ? `تاریخ ایجاد: ${formatIsoToJalali(reportDef.createdAt, true)}` : null,
+              reportDef?.expiresAt ? `مهلت اعتبار: تا ${formatIsoToJalali(reportDef.expiresAt, true)}` : null,
+            ]
+              .filter(Boolean)
+              .join(' | ')}
+            className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-slate-100 hover:bg-amber-50 text-slate-500 hover:text-amber-700 border border-slate-200 transition-colors cursor-help shrink-0"
+            aria-label="اطلاعات و تاریخچه گزارش"
+          >
+            <Info className="w-3.5 h-3.5" />
+          </span>
+
+          {reportDef?.expiresAt && reportDef.isExpired && (
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border text-rose-700 bg-rose-50 border-rose-200 shrink-0">
+              <Clock className="w-3 h-3 shrink-0" />
+              <span>منقضی شده ({formatIsoToJalali(reportDef.expiresAt, true)})</span>
+            </span>
+          )}
+
+          {(reportDef?.description || (isAdmin && isInlineEditMode)) && (
+            <span
+              className="text-xs text-slate-500 hidden xl:inline truncate max-w-md"
+              title={reportDef?.description || ''}
+            >
+              —{' '}
               <InlineEditableText
-                value={reportDef?.title || executionResult?.reportTitle || 'گزارش آماری'}
-                defaultValue={reportDef?.title || executionResult?.reportTitle || 'گزارش آماری'}
+                value={reportDef?.description || ''}
+                defaultValue=""
+                placeholder="افزودن توضیحات گزارش..."
                 isEditMode={isAdmin && isInlineEditMode}
-                allowEmpty={false}
-                maxLength={200}
-                onSave={async (nextTitle) => {
-                  const updated = await reportingApi.updateReportMetadata(code, { title: nextTitle })
+                allowEmpty={true}
+                maxLength={500}
+                onSave={async (nextDesc) => {
+                  const updated = await reportingApi.updateReportMetadata(code, { description: nextDesc })
                   setReportDef(updated)
-                  setSaveSuccess('عنوان گزارش با موفقیت ذخیره شد')
+                  setSaveSuccess('توضیحات گزارش با موفقیت ذخیره شد')
                   window.setTimeout(() => setSaveSuccess(null), 2500)
                 }}
               />
-            </h1>
-            {(reportDef?.description || (isAdmin && isInlineEditMode)) && (
-              <span
-                className="text-xs text-slate-500 hidden lg:inline truncate max-w-xl"
-                title={reportDef?.description || ''}
-              >
-                —{' '}
-                <InlineEditableText
-                  value={reportDef?.description || ''}
-                  defaultValue=""
-                  placeholder="افزودن توضیحات گزارش..."
-                  isEditMode={isAdmin && isInlineEditMode}
-                  allowEmpty={true}
-                  maxLength={500}
-                  onSave={async (nextDesc) => {
-                    const updated = await reportingApi.updateReportMetadata(code, { description: nextDesc })
-                    setReportDef(updated)
-                    setSaveSuccess('توضیحات گزارش با موفقیت ذخیره شد')
-                    window.setTimeout(() => setSaveSuccess(null), 2500)
-                  }}
-                />
-              </span>
-            )}
-          </div>
+            </span>
+          )}
         </div>
 
         {/* Unified Actions Bar (Export, Menu Pin, Tweak, Delete, Auto-Refresh, Refresh) */}

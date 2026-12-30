@@ -1004,6 +1004,7 @@ public class PayrollCycleService : IPayrollCycleService
         }
 
         ws.Cells.AutoFitColumns();
+        Common.PersianExcelStyleHelper.ApplyStandardWorkbookFormatting(package);
         return package.GetAsByteArray();
     }
 
@@ -1170,7 +1171,8 @@ public class PayrollCycleService : IPayrollCycleService
 
             ws.View.FreezePanes(5, 1);
             ws.Cells.AutoFitColumns();
-            return package.GetAsByteArray();
+            Common.PersianExcelStyleHelper.ApplyStandardWorkbookFormatting(package);
+        return package.GetAsByteArray();
         }
 
         foreach (var dept in cycle.DepartmentEntries.OrderBy(d => d.DepartmentName))
@@ -1265,6 +1267,7 @@ public class PayrollCycleService : IPayrollCycleService
             ws.Cells.AutoFitColumns();
         }
 
+        Common.PersianExcelStyleHelper.ApplyStandardWorkbookFormatting(package);
         return package.GetAsByteArray();
     }
 
@@ -1440,6 +1443,7 @@ public class PayrollCycleService : IPayrollCycleService
 
         ws.View.FreezePanes(5, 1);
         ws.Cells.AutoFitColumns();
+        Common.PersianExcelStyleHelper.ApplyStandardWorkbookFormatting(package);
         return package.GetAsByteArray();
     }
 

@@ -212,7 +212,8 @@ export function usePortalNavigation(options?: UsePortalNavigationOptions) {
     )
     const settingsByRoute = new Map<string, MenuSettingItem>()
     for (const item of settings) {
-      if (item.route) {
+      // Only index child action rows so root module rows never leak into action lookups
+      if (item.route && item.parentKey) {
         const lower = item.route.toLowerCase()
         const trimmed = lower.replace(/\/+$/, '') || '/'
         if (!settingsByRoute.has(lower)) settingsByRoute.set(lower, item)
@@ -234,7 +235,7 @@ export function usePortalNavigation(options?: UsePortalNavigationOptions) {
         ACTION_ROUTE_MAP[href] ||
         ''
       ).toLowerCase()
-      if (mappedKey && settingsByKey.has(mappedKey)) {
+      if (mappedKey) {
         return settingsByKey.get(mappedKey)
       }
       return (

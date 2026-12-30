@@ -387,6 +387,7 @@ public class TaxRefundExcelService : ITaxRefundExcelService
                     // If formulas encounter unresolvable refs in legacy sheet, preserve values
                 }
 
+                Common.PersianExcelStyleHelper.ApplyStandardWorkbookFormatting(package);
                 var bytes = package.GetAsByteArray();
                 return Result.Success(bytes);
             }

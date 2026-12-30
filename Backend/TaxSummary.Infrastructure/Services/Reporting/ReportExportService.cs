@@ -90,7 +90,7 @@ public class ReportExportService : IReportExportService
 
         // Enforce RTL Layout & Typography
         worksheet.View.RightToLeft = true;
-        worksheet.Cells.Style.Font.Name = "Vazirmatn";
+        worksheet.Cells.Style.Font.Name = Common.PersianExcelStyleHelper.BodyFontName;
         worksheet.Cells.Style.Font.Size = 10;
 
         int colCount = Math.Max(columns.Count, 1);
@@ -225,6 +225,7 @@ public class ReportExportService : IReportExportService
             }
         }
 
+        Common.PersianExcelStyleHelper.ApplyStandardWorkbookFormatting(package);
         return package.GetAsByteArray();
     }
 
@@ -328,7 +329,7 @@ public class ReportExportService : IReportExportService
         using var package = new ExcelPackage();
         var ws = package.Workbook.Worksheets.Add("جدول محوری");
         ws.View.RightToLeft = true;
-        ws.Cells.Style.Font.Name = "Vazirmatn";
+        ws.Cells.Style.Font.Name = Common.PersianExcelStyleHelper.BodyFontName;
         ws.Cells.Style.Font.Size = 10;
 
         var buckets = pivotResult.ColumnBuckets;
@@ -634,6 +635,7 @@ public class ReportExportService : IReportExportService
             AddNativeExcelPivotSheets(package, pivotResult, rawColumns, rawRows);
         }
 
+        Common.PersianExcelStyleHelper.ApplyStandardWorkbookFormatting(package);
         return package.GetAsByteArray();
     }
 
@@ -645,7 +647,7 @@ public class ReportExportService : IReportExportService
     {
         var wsRaw = package.Workbook.Worksheets.Add("داده‌های_مبنا");
         wsRaw.View.RightToLeft = true;
-        wsRaw.Cells.Style.Font.Name = "Vazirmatn";
+        wsRaw.Cells.Style.Font.Name = Common.PersianExcelStyleHelper.BodyFontName;
         wsRaw.Cells.Style.Font.Size = 9;
 
         // Deduplicate column headers because Excel PivotTable requires unique column headers
@@ -690,7 +692,7 @@ public class ReportExportService : IReportExportService
 
         var wsNativePivot = package.Workbook.Worksheets.Add("PivotTable_اکسل");
         wsNativePivot.View.RightToLeft = true;
-        wsNativePivot.Cells.Style.Font.Name = "Vazirmatn";
+        wsNativePivot.Cells.Style.Font.Name = Common.PersianExcelStyleHelper.BodyFontName;
         wsNativePivot.Cells[1, 1].Value = "جدول محوری تعاملی بومی اکسل (برای ویرایش فیلدها، روی جدول کلیک کنید)";
         wsNativePivot.Cells[1, 1].Style.Font.Bold = true;
         wsNativePivot.Cells[1, 1].Style.Font.Size = 11;

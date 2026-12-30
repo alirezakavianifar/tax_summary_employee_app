@@ -81,6 +81,7 @@ export const ACTION_ROUTE_MAP: Record<string, string> = {
   '/reporting/builder': 'action_reporting_builder',
   '/reporting/saved': 'action_reporting_saved',
   '/reporting/standard?modal=upload': 'action_reporting_create_custom_dataset',
+  'action_reporting_preview_report': 'action_reporting_preview_report',
   'action_reporting_create_custom_dataset': 'action_reporting_create_custom_dataset',
   '/reporting/standard?modal=sql-server': 'action_reporting_create_sql_report',
   'action_reporting_create_sql_report': 'action_reporting_create_sql_report',
@@ -164,11 +165,11 @@ export function MenuSettingsProvider({ children }: { children: React.ReactNode }
     return dict
   }, [settings])
 
-  // Dictionary lookup by Route
+  // Dictionary lookup by Route (exclude root module rows so parent modules never shadow child actions)
   const settingsByRoute = useMemo(() => {
     const dict: Record<string, MenuSettingItem> = {}
     for (const item of settings) {
-      if (item.route) {
+      if (item.route && item.parentKey) {
         dict[item.route.toLowerCase()] = item
         const trimmed = item.route.replace(/\/+$/, '').toLowerCase()
         if (trimmed) dict[trimmed] = item
@@ -242,9 +243,12 @@ export function MenuSettingsProvider({ children }: { children: React.ReactNode }
 
       // Check action by key or route
       const trimmedRoute = actionHrefOrKey.trim().replace(/\/+$/, '') || '/'
-      const actionKey = ACTION_ROUTE_MAP[trimmedRoute] || ACTION_ROUTE_MAP[actionHrefOrKey] || actionHrefOrKey
+      const mappedActionKey = ACTION_ROUTE_MAP[trimmedRoute] || ACTION_ROUTE_MAP[actionHrefOrKey]
+      const actionKey = mappedActionKey || actionHrefOrKey
       let item = settingsByKey[actionKey.toLowerCase()]
-      if (!item) {
+      // Only fall back to route lookup when no explicit key mapping exists,
+      // otherwise a denied child action would falsely match another row sharing the route.
+      if (!item && !mappedActionKey) {
         item = settingsByRoute[trimmedRoute.toLowerCase()] || settingsByRoute[actionHrefOrKey.toLowerCase()]
       }
 

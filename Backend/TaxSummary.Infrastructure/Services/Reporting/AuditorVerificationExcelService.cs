@@ -830,6 +830,7 @@ public class AuditorVerificationExcelService : IAuditorVerificationExcelService
             wsRank.Cells[rankHeaderRow, 1, rankEndRow, 20].AutoFitColumns();
         }
 
+        Common.PersianExcelStyleHelper.ApplyStandardWorkbookFormatting(package);
         return package.GetAsByteArray();
     }
 
