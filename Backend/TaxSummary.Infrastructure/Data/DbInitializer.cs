@@ -1909,6 +1909,14 @@ public static class DbInitializer
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS ""IX_LlmEmbeddingEntries_SourceType_SourceKey_Model"" ON ""LlmEmbeddingEntries"" (""SourceType"", ""SourceKey"", ""Model"");
 
+                CREATE TABLE IF NOT EXISTS ""UserReportViews"" (
+                    ""Id"" TEXT NOT NULL CONSTRAINT ""PK_UserReportViews"" PRIMARY KEY,
+                    ""UserId"" TEXT NOT NULL,
+                    ""ReportCode"" TEXT NOT NULL,
+                    ""LastViewedAtUtc"" TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_UserReportViews_UserId_ReportCode"" ON ""UserReportViews"" (""UserId"", ""ReportCode"");
+
                 UPDATE ""MenuSettings"" SET ""Route"" = '/tax-debt/delete' WHERE ""MenuKey"" = 'action_tax_debt_delete' AND ""Route"" = '/tax-debt';
             ";
             await command.ExecuteNonQueryAsync();

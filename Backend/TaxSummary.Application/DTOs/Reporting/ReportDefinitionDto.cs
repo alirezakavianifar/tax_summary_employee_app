@@ -28,6 +28,9 @@ public class ReportDefinitionDto
     public ReportViewSettingsDto? ViewSettings { get; set; }
     public ResolvedReportCapabilitiesDto ResolvedCapabilities { get; set; } = new();
     public ReportFreshnessStatusDto? Freshness { get; set; }
+    public bool IsUnseen { get; set; }
+    public string? UnseenStatus { get; set; } // "new" | "updated" | null
+    public DateTime? LastViewedAt { get; set; }
 }
 
 public class ReportFreshnessStatusDto

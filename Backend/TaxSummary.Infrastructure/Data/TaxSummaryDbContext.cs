@@ -55,6 +55,7 @@ public class TaxSummaryDbContext : DbContext
     // Reporting & BI Subsystem DbSets
     public DbSet<ReportDomainCategory> ReportCategories => Set<ReportDomainCategory>();
     public DbSet<ReportDefinition> ReportDefinitions => Set<ReportDefinition>();
+    public DbSet<UserReportView> UserReportViews => Set<UserReportView>();
     public DbSet<SavedReportPreset> SavedReportPresets => Set<SavedReportPreset>();
     public DbSet<ReportExecutionLog> ReportExecutionLogs => Set<ReportExecutionLog>();
     public DbSet<SanimAuditAssessment> SanimAuditAssessments => Set<SanimAuditAssessment>();

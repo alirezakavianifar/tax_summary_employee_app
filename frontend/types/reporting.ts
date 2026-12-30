@@ -186,6 +186,9 @@ export interface ReportDefinition {
   requiredRole?: string | null
   createdAt: string
   updatedAt?: string | null
+  isUnseen?: boolean
+  unseenStatus?: 'new' | 'updated' | null
+  lastViewedAt?: string | null
   isPinned: boolean
   pinnedAt?: string | null
   displayOrder?: number | null
@@ -560,6 +563,9 @@ export interface AdminReportFreshnessAlertItem {
   sourceKind: 'System' | 'Excel' | 'SqlServer'
   createdAt: string
   updatedAt?: string | null
+  isUnseen?: boolean
+  unseenStatus?: 'new' | 'updated' | null
+  lastViewedAt?: string | null
   expiresAt?: string | null
   freshness: ReportFreshnessStatus
 }

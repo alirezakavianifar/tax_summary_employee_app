@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { reportingApi } from '@/lib/api/reporting'
 import { ReportDefinition, DOMAIN_SOURCE_NAMES_FA, CATEGORY_NAMES_FA } from '@/types/reporting'
 import {
@@ -18,6 +19,7 @@ import {
   Calendar,
   Clock,
   CheckCircle2,
+  Eye,
   Plus,
   BookmarkCheck,
   X,
@@ -49,6 +51,7 @@ import { reportCategoriesApi, ReportCategoryItem } from '@/lib/api/reportCategor
 import { IconTooltipAction, FloatingTooltipBadge } from '@/components/reporting/IconTooltipAction'
 import { InlineCategoryPillsBar } from '@/components/reporting/InlineCategoryPillsBar'
 import { ExcelReportUploadModal } from '@/components/reporting/ExcelReportUploadModal'
+import { ReportQuickPreviewModal } from '@/components/reporting/ReportQuickPreviewModal'
 import { SqlServerReportModal } from '@/components/reporting/SqlServerReportModal'
 import { ReportTweakDrawer } from '@/components/reporting/ReportTweakDrawer'
 import { ReportViewSettingsModal } from '@/components/reporting/ReportViewSettingsModal'
@@ -95,6 +98,7 @@ const DOMAIN_FALLBACK_ICONS: Record<number, React.ComponentType<{ className?: st
 }
 
 export default function StandardReportsCatalogPage() {
+  const router = useRouter()
   const { user, isAuthenticated, isLoading: authLoading } = useAuth()
   const isAdmin = user?.role === 'Admin'
   const { branding, updateReportingCatalogHeader, reportVisualPolicy, prefersReducedMotion } = useBranding()
@@ -150,6 +154,7 @@ export default function StandardReportsCatalogPage() {
   const [reports, setReports] = useState<ReportDefinition[]>([])
   const [categories, setCategories] = useState<ReportCategoryItem[]>([])
   const [selectedSource, setSelectedSource] = useState<number | undefined>(undefined)
+  const [previewReport, setPreviewReport] = useState<ReportDefinition | null>(null)
   const [searchTerm, setSearchTerm] = useState<string>('')
   const [sortBy, setSortBy] = useState<'default' | 'newest' | 'oldest' | 'oldest_refresh' | 'title'>('default')
   const [isLoading, setIsLoading] = useState<boolean>(true)
@@ -565,12 +570,16 @@ export default function StandardReportsCatalogPage() {
     }
   }
 
+  const unseenReportsCount = reports.filter((r) => r.isActive && r.isUnseen).length
+
   const filteredReports = reports.filter((r) => {
     // Tab filter
     if (selectedSource === -1) {
       if (r.isActive) return false
     } else if (selectedSource === -2) {
       if (!r.isActive || !r.freshness?.needsAttention) return false
+    } else if (selectedSource === -3) {
+      if (!r.isActive || !r.isUnseen) return false
     } else {
       if (!r.isActive) return false
       if (selectedSource !== undefined && r.domainSource !== selectedSource) return false
@@ -907,6 +916,7 @@ export default function StandardReportsCatalogPage() {
         totalActiveCount={activeCount}
         inactiveCount={inactiveCount}
         needsUpdateCount={needsUpdateCount}
+        unseenCount={unseenReportsCount}
         draggingReportCode={draggingCode}
         onDropReportToCategory={handleDropReportToCategory}
         onCategoriesChanged={handleCategoriesChanged}
@@ -946,7 +956,7 @@ export default function StandardReportsCatalogPage() {
               <Settings className="w-3 h-3 text-amber-600" />
               <span>تنظیمات آستانه</span>
             </button>
-            <button
+        <button
               type="button"
               onClick={() => setIsAlertBannerDismissed(true)}
               aria-label="بستن اعلان"
@@ -1033,6 +1043,14 @@ export default function StandardReportsCatalogPage() {
               <div
                 key={report.code}
                 data-report-card={report.code}
+                onClick={(e) => {
+                  if (isDragging) return
+                  const selection = typeof window !== 'undefined' ? window.getSelection()?.toString() : ''
+                  if (selection && selection.trim().length > 0) return
+                  const target = e.target as HTMLElement | null
+                  if (target?.closest('button, a, input, select, textarea, [data-no-card-nav]')) return
+                  router.push(`/reporting/standard/${encodeURIComponent(report.code)}`)
+                }}
                 onDragOver={(e) => handleCardDragOver(e, report)}
                 onDragLeave={(e) => handleCardDragLeave(e, report)}
                 onDrop={(e) => handleCardDrop(e, report)}
@@ -1042,16 +1060,40 @@ export default function StandardReportsCatalogPage() {
                     ? { animationDelay: `${Math.min(cardIndex, 8) * 35}ms` }
                     : undefined
                 }
-                className={`min-w-0 group relative rounded-2xl p-5 border shadow-xs transition-all duration-200 flex flex-col justify-between ${
+                className={`min-w-0 group relative rounded-2xl p-5 border shadow-xs transition-all duration-200 flex flex-col justify-between cursor-pointer ${
                   visuals.cardContainerClass
                 } ${visuals.entranceAnimation ? 'animate-report-fade-up' : ''} ${
-                  report.isPinned && !isInactive ? 'ring-2 ring-amber-400/60 border-amber-300' : ''
+                  report.isPinned && !isInactive
+                    ? 'ring-2 ring-amber-400/60 border-amber-300'
+                    : !isInactive && report.unseenStatus === 'updated'
+                      ? 'ring-2 ring-indigo-400/60 border-indigo-300 bg-indigo-50/25'
+                      : !isInactive && report.unseenStatus === 'new'
+                        ? 'ring-2 ring-teal-400/60 border-teal-300 bg-teal-50/25'
+                        : ''
                 } ${
                   isDragging ? 'opacity-50' : ''
                 } ${isDragOver ? 'ring-2 ring-indigo-500 border-indigo-400 bg-indigo-50/30' : ''}`}
               >
                 {visuals.showTopBanner && (
                   <div className={`h-1.5 -mx-5 -mt-5 mb-4 rounded-t-2xl ${visuals.palette.topBannerGradient}`} />
+                )}
+                {!isInactive && report.isUnseen && (
+                  <div className="mb-2 flex items-center">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        report.unseenStatus === 'updated'
+                          ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
+                          : 'bg-teal-100 text-teal-800 border-teal-200'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          report.unseenStatus === 'updated' ? 'bg-indigo-600' : 'bg-teal-600'
+                        }`}
+                      />
+                      {report.unseenStatus === 'updated' ? 'بروزرسانی جدید' : 'دیده‌نشده'}
+                    </span>
+                  </div>
                 )}
                 <div>
                   {/* Badges */}
@@ -1299,7 +1341,10 @@ export default function StandardReportsCatalogPage() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     {/* Custom Report Actions: Direct Delete & Tweak */}
                     {isCustom ? (
                       <>
@@ -1404,6 +1449,15 @@ export default function StandardReportsCatalogPage() {
                       )
                     )}
 
+                    <IconTooltipAction
+                      label="پیش‌نمایش"
+                      ariaLabel={`پیش‌نمایش سریع گزارش ${report.title}`}
+                      onClick={() => setPreviewReport(report)}
+                      className="text-sky-700 bg-sky-50 hover:bg-sky-600 hover:text-white shadow-2xs"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                    </IconTooltipAction>
+
                     <Link
                       href={`/reporting/standard/${report.code}`}
                       className={`ms-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-xs whitespace-nowrap shrink-0 ${visuals.palette.runButton}`}
@@ -1418,6 +1472,13 @@ export default function StandardReportsCatalogPage() {
           })}
         </div>
       )}
+
+      {/* Quick Preview Modal (does NOT mark report viewed) */}
+      <ReportQuickPreviewModal
+        report={previewReport}
+        isOpen={Boolean(previewReport)}
+        onClose={() => setPreviewReport(null)}
+      />
 
       {/* Upload Wizard Modal */}
       <ExcelReportUploadModal

@@ -1,12 +1,15 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using TaxSummary.Api.Attributes;
 using TaxSummary.Application.DTOs.Reporting;
 using TaxSummary.Application.Services.Reporting;
 using TaxSummary.Domain.Entities;
+using TaxSummary.Domain.Entities.Reporting;
 using TaxSummary.Domain.Enums;
 using TaxSummary.Domain.Interfaces;
+using TaxSummary.Infrastructure.Data;
 
 namespace TaxSummary.Api.Controllers.Reporting;
 
@@ -23,15 +26,18 @@ public class StandardReportsController : ReportingControllerBase
     private readonly IExecutiveReportingService _reportingService;
     private readonly IReportingRepository _reportingRepository;
     private readonly ILogger<StandardReportsController> _logger;
+    private readonly TaxSummaryDbContext? _dbContext;
 
     public StandardReportsController(
         IExecutiveReportingService reportingService,
         IReportingRepository reportingRepository,
-        ILogger<StandardReportsController> logger)
+        ILogger<StandardReportsController> logger,
+        TaxSummaryDbContext? dbContext = null)
     {
         _reportingService = reportingService ?? throw new ArgumentNullException(nameof(reportingService));
         _reportingRepository = reportingRepository ?? throw new ArgumentNullException(nameof(reportingRepository));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _dbContext = dbContext;
     }
 
     /// <summary>
@@ -50,6 +56,44 @@ public class StandardReportsController : ReportingControllerBase
 
         if (result.IsFailure)
             return BadRequest(new { error = result.Error });
+
+        var userId = GetCurrentUserId();
+        if (_dbContext != null && userId != Guid.Empty && result.Value.Count > 0)
+        {
+            var views = await _dbContext.UserReportViews
+                .AsNoTracking()
+                .Where(v => v.UserId == userId)
+                .ToDictionaryAsync(v => v.ReportCode, v => v.LastViewedAtUtc, StringComparer.OrdinalIgnoreCase, ct);
+
+            foreach (var dto in result.Value)
+            {
+                var effectiveUpdated = DateTime.SpecifyKind(
+                    dto.Freshness?.EffectiveReferenceDate ?? dto.UpdatedAt ?? dto.CreatedAt,
+                    DateTimeKind.Utc);
+
+                if (!views.TryGetValue(dto.Code, out var lastViewedUtc))
+                {
+                    dto.IsUnseen = true;
+                    dto.UnseenStatus = "new";
+                    dto.LastViewedAt = null;
+                }
+                else
+                {
+                    var viewedUtc = DateTime.SpecifyKind(lastViewedUtc, DateTimeKind.Utc);
+                    dto.LastViewedAt = viewedUtc;
+                    if (effectiveUpdated > viewedUtc)
+                    {
+                        dto.IsUnseen = true;
+                        dto.UnseenStatus = "updated";
+                    }
+                    else
+                    {
+                        dto.IsUnseen = false;
+                        dto.UnseenStatus = null;
+                    }
+                }
+            }
+        }
 
         return Ok(result.Value);
     }
@@ -331,6 +375,44 @@ public class StandardReportsController : ReportingControllerBase
             return BadRequest(new { error = result.Error });
 
         return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// ثبت زمان آخرین مشاهده گزارش برای کاربر جاری (جهت رفع نشانگر دیده‌نشده / بروزرسانی جدید)
+    /// </summary>
+    [HttpPost("{code}/mark-viewed")]
+    [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
+    public async Task<IActionResult> MarkReportViewed(
+        [FromRoute] string code,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return BadRequest(new { error = "کد گزارش نامعتبر است." });
+
+        var userId = GetCurrentUserId();
+        if (userId == Guid.Empty)
+            return Unauthorized(new { error = "شناسه کاربر نامعتبر است." });
+
+        if (_dbContext == null)
+            return Ok(new { reportCode = code.Trim(), lastViewedAt = DateTime.UtcNow });
+
+        var normalizedCode = code.Trim();
+        var now = DateTime.UtcNow;
+
+        var existing = await _dbContext.UserReportViews
+            .FirstOrDefaultAsync(v => v.UserId == userId && v.ReportCode == normalizedCode, ct);
+
+        if (existing == null)
+        {
+            _dbContext.UserReportViews.Add(UserReportView.Create(userId, normalizedCode, now));
+        }
+        else
+        {
+            existing.MarkViewed(now);
+        }
+
+        await _dbContext.SaveChangesAsync(ct);
+        return Ok(new { reportCode = normalizedCode, lastViewedAt = now });
     }
 
     /// <summary>

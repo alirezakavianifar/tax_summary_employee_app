@@ -38,6 +38,7 @@ interface InlineCategoryPillsBarProps {
   totalActiveCount: number
   inactiveCount: number
   needsUpdateCount?: number
+  unseenCount?: number
   draggingReportCode: string | null
   onDropReportToCategory: (reportCode: string, targetCategoryId: number) => Promise<void>
   onCategoriesChanged: () => Promise<void>
@@ -80,6 +81,7 @@ export function InlineCategoryPillsBar({
   totalActiveCount,
   inactiveCount,
   needsUpdateCount = 0,
+  unseenCount = 0,
   draggingReportCode,
   onDropReportToCategory,
   onCategoriesChanged,
@@ -577,6 +579,29 @@ export function InlineCategoryPillsBar({
         })}
 
         {/* 3. Admin-only Needs Update & Archived/Inactive Pills */}
+        {(unseenCount > 0 || selectedSource === -3) && (
+          <button
+            type="button"
+            title="گزارش‌های دیده‌نشده و بروزرسانی‌های جدید"
+            onClick={() => onSelectSource(selectedSource === -3 ? undefined : -3)}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${resolveCategoryPillClasses(
+              {
+                themeKey: 'indigo',
+                shape: barConfig.shape,
+                fillStyle: barConfig.fillStyle,
+                isSelected: selectedSource === -3,
+              }
+            )}`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                selectedSource === -3 ? 'bg-white' : 'bg-indigo-500 animate-pulse'
+              }`}
+            />
+            <span>دیده‌نشده ({toPersianDigits(unseenCount)})</span>
+          </button>
+        )}
+
         {isAdmin && (
           <button
             type="button"

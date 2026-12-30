@@ -162,6 +162,14 @@ function StandardReportDetailContent() {
   const showSqlSummaryTab = reportDef?.resolvedCapabilities?.showSqlSummaryTab ?? isSqlServer
   const showTaxpayerDrilldownTab = reportDef?.resolvedCapabilities?.showTaxpayerDrilldownTab ?? false
 
+  // Record per-user view timestamp so catalog cards clear unseen/updated highlights
+  useEffect(() => {
+    if (!code) return
+    reportingApi.markReportViewed(code).catch(() => {
+      // Best-effort tracking; never disrupt report viewing
+    })
+  }, [code])
+
   useEffect(() => {
     if (!reportDef?.resolvedCapabilities) return
     const caps = reportDef.resolvedCapabilities

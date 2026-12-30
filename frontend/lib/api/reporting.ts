@@ -121,6 +121,13 @@ export const reportingApi = {
     return res.data
   },
 
+  async markReportViewed(code: string): Promise<{ reportCode: string; lastViewedAt: string }> {
+    const res = await apiClient.post<{ reportCode: string; lastViewedAt: string }>(
+      `${BASE_URL}/standard/${encodeURIComponent(code)}/mark-viewed`
+    )
+    return res.data
+  },
+
   async markReportRefreshed(code: string, payload?: MarkReportRefreshedRequest): Promise<ReportDefinition> {
     const res = await apiClient.post<ReportDefinition>(`${BASE_URL}/standard/${code}/mark-refreshed`, payload || {})
     return res.data
