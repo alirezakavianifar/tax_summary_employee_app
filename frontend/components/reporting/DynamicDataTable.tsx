@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   PivotFilterCondition,
   ReportColumnMetadata,
@@ -128,6 +128,57 @@ export function DynamicDataTable({
   const [showFullscreenFilters, setShowFullscreenFilters] = useState(false)
   const [singleLineCells, setSingleLineCells] = useState(false)
   const [activeDensity, setActiveDensity] = useState<ReportTableDensity>(density)
+  const tableScrollRef = useRef<HTMLDivElement | null>(null)
+  const topScrollRef = useRef<HTMLDivElement | null>(null)
+  const tableElRef = useRef<HTMLTableElement | null>(null)
+  const isSyncingScrollRef = useRef(false)
+  const [tableScrollWidth, setTableScrollWidth] = useState(0)
+  const [hasHorizontalOverflow, setHasHorizontalOverflow] = useState(false)
+  const [canScrollLeft, setCanScrollLeft] = useState(false)
+  const [canScrollRight, setCanScrollRight] = useState(false)
+
+  const updateHorizontalScrollState = useCallback(() => {
+    const el = tableScrollRef.current
+    if (!el) return
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth)
+    const absLeft = Math.abs(el.scrollLeft)
+    setTableScrollWidth(el.scrollWidth)
+    setHasHorizontalOverflow(maxScroll > 1)
+    setCanScrollRight(absLeft > 1)
+    setCanScrollLeft(maxScroll - absLeft > 1)
+  }, [])
+
+  const handleTableScroll = useCallback(() => {
+    const tableEl = tableScrollRef.current
+    const topEl = topScrollRef.current
+    if (!tableEl) return
+    if (!isSyncingScrollRef.current && topEl && topEl.scrollLeft !== tableEl.scrollLeft) {
+      isSyncingScrollRef.current = true
+      topEl.scrollLeft = tableEl.scrollLeft
+      requestAnimationFrame(() => {
+        isSyncingScrollRef.current = false
+      })
+    }
+    updateHorizontalScrollState()
+  }, [updateHorizontalScrollState])
+
+  const handleTopScroll = useCallback(() => {
+    const tableEl = tableScrollRef.current
+    const topEl = topScrollRef.current
+    if (!tableEl || !topEl) return
+    if (!isSyncingScrollRef.current && tableEl.scrollLeft !== topEl.scrollLeft) {
+      isSyncingScrollRef.current = true
+      tableEl.scrollLeft = topEl.scrollLeft
+      requestAnimationFrame(() => {
+        isSyncingScrollRef.current = false
+      })
+    }
+    updateHorizontalScrollState()
+  }, [updateHorizontalScrollState])
+
+  const scrollHorizontallyBy = useCallback((delta: number) => {
+    tableScrollRef.current?.scrollBy({ left: delta, behavior: 'smooth' })
+  }, [])
 
   useEffect(() => {
     setActiveDensity(density)
@@ -135,6 +186,17 @@ export function DynamicDataTable({
 
   const isControlledFullscreen = isFullscreen !== undefined
   const effectiveFullscreen = allowFullscreen && (isControlledFullscreen ? isFullscreen : internalFullscreen)
+
+  useEffect(() => {
+    updateHorizontalScrollState()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      updateHorizontalScrollState()
+    })
+    if (tableScrollRef.current) observer.observe(tableScrollRef.current)
+    if (tableElRef.current) observer.observe(tableElRef.current)
+    return () => observer.disconnect()
+  }, [updateHorizontalScrollState, columns.length, rows.length, activeDensity, effectiveFullscreen, singleLineCells])
 
   const setFullscreen = useCallback(
     (next: boolean) => {
@@ -527,14 +589,58 @@ export function DynamicDataTable({
           </div>
         )}
 
+        {/* Synced Top Horizontal Scrollbar (shown only when table overflows horizontally) */}
+        {hasHorizontalOverflow && (
+          <div
+            ref={topScrollRef}
+            onScroll={handleTopScroll}
+            className="overflow-x-auto overflow-y-hidden h-3 bg-slate-50 border-b border-slate-200/80 shrink-0 no-print"
+            aria-label="اسکرول افقی بالای جدول"
+          >
+            <div style={{ width: tableScrollWidth, height: 1 }} />
+          </div>
+        )}
+
         {/* Table Container */}
         <div
-          className={`relative overflow-x-auto ${
+          className={`relative ${
             effectiveFullscreen
-              ? 'flex-1 min-h-0 overflow-y-auto print:overflow-visible'
-              : 'min-h-[300px]'
+              ? 'flex-1 min-h-0 flex flex-col'
+              : ''
           }`}
         >
+          {hasHorizontalOverflow && canScrollLeft && (
+            <button
+              type="button"
+              onClick={() => scrollHorizontallyBy(-320)}
+              className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/90 hover:bg-amber-50 text-slate-700 hover:text-amber-700 border border-slate-200 shadow-md backdrop-blur-xs absolute left-2 top-1/2 -translate-y-1/2 z-20 transition-all cursor-pointer no-print"
+              title="مشاهده ستون‌های سمت چپ"
+              aria-label="اسکرول به چپ"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          )}
+          {hasHorizontalOverflow && canScrollRight && (
+            <button
+              type="button"
+              onClick={() => scrollHorizontallyBy(320)}
+              className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/90 hover:bg-amber-50 text-slate-700 hover:text-amber-700 border border-slate-200 shadow-md backdrop-blur-xs absolute right-2 top-1/2 -translate-y-1/2 z-20 transition-all cursor-pointer no-print"
+              title="مشاهده ستون‌های سمت راست"
+              aria-label="اسکرول به راست"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
+
+          <div
+            ref={tableScrollRef}
+            onScroll={handleTableScroll}
+            className={`relative overflow-x-auto overflow-y-auto print:max-h-none print:overflow-visible ${
+              effectiveFullscreen
+                ? 'flex-1 min-h-0'
+                : 'min-h-[300px] max-h-[calc(100vh-220px)]'
+            }`}
+          >
           {isLoading && (rows.length > 0 || !skeletonLoading) && (
             <div className="absolute inset-0 bg-white/70 backdrop-blur-xs flex items-center justify-center z-20">
               <div className="flex items-center gap-2 text-xs font-bold text-amber-600 bg-white px-4 py-2 rounded-xl shadow-md border border-slate-100">
@@ -589,7 +695,7 @@ export function DynamicDataTable({
             </div>
           )}
 
-          <table className="w-full text-xs text-right border-collapse print-table">
+          <table ref={tableElRef} className="w-full text-xs text-right border-collapse print-table">
           {(() => {
             const headerColors = resolveTableHeaderColors(tableHeaderBg, tableHeaderText)
             const headerStyle: React.CSSProperties = {
@@ -602,7 +708,7 @@ export function DynamicDataTable({
               : 'cursor-pointer hover:bg-white/10 transition-colors'
 
             return (
-              <thead className={effectiveFullscreen ? 'sticky top-0 z-10 shadow-xs' : ''}>
+              <thead className="sticky top-0 z-10 shadow-xs print:static">
                 <tr className="select-none" style={headerStyle}>
                   <th
                     style={{ ...headerStyle, color: headerColors.mutedIcon }}
@@ -814,7 +920,7 @@ export function DynamicDataTable({
 
             {/* Sticky Total Summary Aggregate Row */}
             {rows.length > 0 && summaryAggregates && Object.keys(summaryAggregates).length > 0 && (
-              <tfoot className={effectiveFullscreen ? 'sticky bottom-0 z-10 shadow-[0_-2px_8px_rgba(15,23,42,0.08)]' : ''}>
+              <tfoot className="sticky bottom-0 z-10 shadow-[0_-2px_8px_rgba(15,23,42,0.08)] print:static">
                 <tr className="bg-slate-100 font-bold border-t-2 border-double border-slate-300 text-slate-900">
                   <td className="py-3 px-3.5 text-center text-amber-700 whitespace-nowrap">∑</td>
                   {visibleColumns.map((col, idx) => {
@@ -838,6 +944,7 @@ export function DynamicDataTable({
               </tfoot>
             )}
           </table>
+          </div>
         </div>
 
         {/* Pagination & Row Count Footer */}
